@@ -194,6 +194,18 @@
 #define _DLIST_SET(Value1, Value2) (Value1 = (__list_node_t)Value2)
 #define _DLIST_GET(Value) ((__dlist_node_t *)(Value))
 
+#define _TEST_HANDLE(HANDLE, RETURN)  \
+    if (HANDLE == NULL)               \
+    {                                 \
+        _DBG_WRN(#HANDLE " nul");     \
+        RETURN;                       \
+    }                                 \
+    if (*(void **)HANDLE == NULL)     \
+    {                                 \
+        _DBG_WRN(#HANDLE " invalid"); \
+        RETURN;                       \
+    }
+
 typedef void *__list_node_t;
 
 typedef struct
@@ -1172,20 +1184,15 @@ static void _k_work_log(void *arg)
  */
 static void _k_work_do_submit(k_work_q_t *work_q_handle, k_work_t *work_handle, k_tick_t timeout, bool wait_forever)
 {
-    k_work_handle_t *work = work_handle->hdl;
-    k_work_q_handle_t *work_q = work_q_handle->hdl;
+    k_work_handle_t *work;
+    k_work_q_handle_t *work_q;
     int resume_flag = 1;
 
-    if (work_handle == NULL || work == NULL)
-    {
-        _DBG_WRN("work_handle invalid");
-        return;
-    }
-    if (work_q_handle == NULL || work_q == NULL)
-    {
-        _DBG_WRN("work_q_handle invalid");
-        return;
-    }
+    _TEST_HANDLE(work_q_handle, return);
+    _TEST_HANDLE(work_handle, return);
+
+    work = work_handle->hdl;
+    work_q = work_q_handle->hdl;
 
     if (wait_forever)
     {
@@ -1294,11 +1301,10 @@ static void _k_timer_end(k_work_q_t *work_q_handle, k_work_handle_t *exec_work)
 {
     if (exec_work->obj_flag_auto_del)
     {
-        k_work_t work_handle;
-
-        work_handle.hdl = exec_work;
-        exec_work->work_handle = &work_handle;
+        k_work_t work_handle = {.hdl = exec_work};
+        exec_work->exec_flag = 0;
         k_work_delete(&work_handle);
+        exec_work->work_handle = NULL;
     }
     else if (exec_work->obj_flag_periodic)
     {
@@ -1368,18 +1374,12 @@ k_tick_t k_work_q_handler(k_work_q_t *work_q_handle)
     k_work_t *last_work;
     k_tick_t ret;
 
-    if (s_kit_init_struct.malloc == NULL)
+    if (s_kit_init_struct.malloc == NULL || work_q_handle == NULL || work_q_handle->hdl == NULL)
     {
         return -1u;
     }
 
     work_q = work_q_handle->hdl;
-
-    if (work_q == NULL)
-    {
-        return -1u;
-    }
-
     last_work = work_q->curr_work;
 
     if (last_work != NULL)
@@ -1396,6 +1396,7 @@ k_tick_t k_work_q_handler(k_work_q_t *work_q_handle)
             exec_work = _k_work_q_handler_take_ready_work(work_q_handle);
             if (exec_work != NULL)
             {
+                uint8_t exec_flag = exec_work->exec_flag;
                 exec_work->exec_flag = 1;
 
                 if (exec_work->obj_flag_type)
@@ -1423,24 +1424,26 @@ k_tick_t k_work_q_handler(k_work_q_t *work_q_handle)
                 }
                 work_q->curr_work = last_work;
 
-                if (exec_work->delete_flag == 0)
+                if (k_work_is_valid(exec_work->work_handle))
                 {
-                    _ASSERT_FALSE(!k_work_is_valid(exec_work->work_handle), "exec_work->work_handle maybe be deleted");
-
-                    exec_work->exec_flag = 0;
-                    if (exec_work->obj_flag_type == 0 && exec_work->obj_data.mbox_list != NULL)
+                    if (exec_work->delete_flag == 0)
                     {
-                        if (_slist_peek_head(&exec_work->obj_data.mbox_list->mbox_idle) != NULL)
+                        exec_work->exec_flag = exec_flag;
+                        if (exec_work->obj_flag_type == 0 && exec_work->obj_data.mbox_list != NULL)
                         {
-                            _K_DIS_SCHED();
-                            _k_work_mbox_clr_list(&exec_work->obj_data.mbox_list->mbox_idle);
-                            _K_EN_SCHED();
+                            if (_slist_peek_head(&exec_work->obj_data.mbox_list->mbox_idle) != NULL)
+                            {
+                                _K_DIS_SCHED();
+                                _k_work_mbox_clr_list(&exec_work->obj_data.mbox_list->mbox_idle);
+                                _K_EN_SCHED();
+                            }
                         }
                     }
-                }
-                else
-                {
-                    k_work_delete(exec_work->work_handle);
+                    else
+                    {
+                        exec_work->exec_flag = 0;
+                        k_work_delete(exec_work->work_handle);
+                    }
                 }
             }
         }
@@ -1558,7 +1561,7 @@ void k_work_q_delete(k_work_q_t *work_q_handle)
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
 
     _K_DIS_SCHED();
-    if (work_q_handle->hdl != NULL)
+    if (work_q_handle != NULL && work_q_handle->hdl != NULL)
     {
         k_work_q_handle_t *work_q = work_q_handle->hdl;
 
@@ -1659,7 +1662,11 @@ bool k_work_q_is_valid(k_work_q_t *work_q_handle)
  */
 void k_work_hook(k_work_q_t *work_q_handle, k_work_fn hook)
 {
-    k_work_q_handle_t *work_q = work_q_handle->hdl;
+    k_work_q_handle_t *work_q;
+
+    _TEST_HANDLE(work_q_handle, return);
+
+    work_q = work_q_handle->hdl;
     work_q->hook_entry = hook;
 }
 
@@ -1671,7 +1678,11 @@ void k_work_hook(k_work_q_t *work_q_handle, k_work_fn hook)
  */
 bool k_work_q_delayed_state(k_work_q_t *work_q_handle)
 {
-    k_work_q_handle_t *work_q = work_q_handle->hdl;
+    k_work_q_handle_t *work_q;
+
+    _TEST_HANDLE(work_q_handle, return _FALSE);
+
+    work_q = work_q_handle->hdl;
     if (_dlist_peek_head(&work_q->event_list) != NULL)
     {
         return _TRUE;
@@ -1784,6 +1795,8 @@ void k_work_delete(k_work_t *work_handle)
         k_work_q_t *work_q_handle;
         _k_read_curr_handle(&work_q_handle, &work_handle);
     }
+
+    _TEST_HANDLE(work_handle, return);
 
     _K_DIS_SCHED();
     k_work_handle_t *work = work_handle->hdl;
@@ -2061,6 +2074,7 @@ void k_work_sleep(k_tick_t delay_ticks)
             k_work_handle_t *exec_work = _k_work_q_handler_take_ready_work(_WORK->work_q_handle);
             if (exec_work != NULL)
             {
+                uint8_t exec_flag = exec_work->exec_flag;
                 exec_work->exec_flag = 1;
 
                 if (exec_work->obj_flag_type)
@@ -2088,24 +2102,26 @@ void k_work_sleep(k_tick_t delay_ticks)
                 }
                 _WORK_Q->curr_work = work_handle;
 
-                if (exec_work->delete_flag == 0)
+                if (k_work_is_valid(exec_work->work_handle))
                 {
-                    _ASSERT_FALSE(!k_work_is_valid(exec_work->work_handle), "exec_work->work_handle maybe be deleted");
-
-                    exec_work->exec_flag = 0;
-                    if (exec_work->obj_flag_type == 0 && exec_work->obj_data.mbox_list != NULL)
+                    if (exec_work->delete_flag == 0)
                     {
-                        if (_slist_peek_head(&exec_work->obj_data.mbox_list->mbox_idle) != NULL)
+                        exec_work->exec_flag = exec_flag;
+                        if (exec_work->obj_flag_type == 0 && exec_work->obj_data.mbox_list != NULL)
                         {
-                            _K_DIS_SCHED();
-                            _k_work_mbox_clr_list(&exec_work->obj_data.mbox_list->mbox_idle);
-                            _K_EN_SCHED();
+                            if (_slist_peek_head(&exec_work->obj_data.mbox_list->mbox_idle) != NULL)
+                            {
+                                _K_DIS_SCHED();
+                                _k_work_mbox_clr_list(&exec_work->obj_data.mbox_list->mbox_idle);
+                                _K_EN_SCHED();
+                            }
                         }
                     }
-                }
-                else
-                {
-                    k_work_delete(exec_work->work_handle);
+                    else
+                    {
+                        exec_work->exec_flag = 0;
+                        k_work_delete(exec_work->work_handle);
+                    }
                 }
             }
         }
@@ -2159,7 +2175,11 @@ void k_work_sleep(k_tick_t delay_ticks)
  */
 k_work_t *k_get_curr_work_handle(k_work_q_t *work_q_handle)
 {
-    k_work_q_handle_t *work_q = work_q_handle->hdl;
+    k_work_q_handle_t *work_q;
+
+    _TEST_HANDLE(work_q_handle, return NULL);
+
+    work_q = work_q_handle->hdl;
     return work_q->curr_work;
 }
 
@@ -2181,9 +2201,10 @@ k_err_t k_work_mbox_create(k_work_t *work_handle)
     k_work_mb_list_t *mbox_list;
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(work_handle, return -1);
 
     work = work_handle->hdl;
-    if (work == NULL || work->obj_flag_type != 0)
+    if (work->obj_flag_type != 0)
     {
         _DBG_WRN("work_handle invalid");
         return -1;
@@ -2233,13 +2254,9 @@ void k_work_mbox_delete(k_work_t *work_handle)
     k_work_handle_t *work;
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(work_handle, return);
 
     work = work_handle->hdl;
-    if (work == NULL)
-    {
-        _DBG_WRN("work_handle invalid");
-        return;
-    }
 
     if (work->obj_flag_type != 0)
     {
@@ -2283,13 +2300,9 @@ void *k_work_mbox_alloc(k_work_t *work_handle, size_t size)
     k_work_mb_handle_t *mbox_data;
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(work_handle, return NULL);
 
     work = work_handle->hdl;
-    if (work == NULL)
-    {
-        _DBG_WRN("work_handle invalid");
-        return NULL;
-    }
 
     if (work->work_q_handle == NULL)
     {
@@ -2339,6 +2352,12 @@ k_err_t k_work_mbox_cancel(void *mbox)
     k_work_mb_handle_t *mbox_data = &((k_work_mb_handle_t *)mbox)[-1];
     k_err_t ret = 0;
 
+    if (mbox == NULL)
+    {
+        _DBG_WRN("mbox invalid");
+        return -1;
+    }
+
     k_work_handle_t *work = mbox_data->ctrl.work_handle->hdl;
     if (work == NULL)
     {
@@ -2381,6 +2400,11 @@ k_err_t k_work_mbox_submit(void *mbox)
     k_work_handle_t *work = mbox_data->ctrl.work_handle->hdl;
     k_err_t ret = 0;
 
+    if (mbox == NULL)
+    {
+        _DBG_WRN("mbox invalid");
+        return -1;
+    }
     if (work == NULL)
     {
         _DBG_WRN("work_handle invalid");
@@ -2670,12 +2694,7 @@ k_err_t k_timer_create(k_timer_t *timer_handle,
                        uint8_t priority)
 {
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
-
-    if (timer_q_handle == NULL || timer_q_handle->hdl == NULL)
-    {
-        _DBG_WRN("timer_q_handle invalid");
-        return -1;
-    }
+    _TEST_HANDLE(timer_q_handle, return -1);
 
     if (k_work_create((k_work_t *)timer_handle, "", (k_work_fn)timer_route, arg, priority) == 0)
     {
@@ -2701,6 +2720,7 @@ k_err_t k_timer_create(k_timer_t *timer_handle,
 void k_timer_delete(k_timer_t *timer_handle)
 {
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(timer_handle, return);
 
     if (timer_handle == NULL)
     {
@@ -2758,11 +2778,12 @@ void k_timer_set_period(k_timer_t *timer_handle, bool periodic, k_tick_t period)
  */
 void k_timer_start(k_timer_t *timer_handle, k_tick_t delay_ticks)
 {
-    k_work_handle_t *work = timer_handle->hdl;
-    if (work)
-    {
-        _k_work_do_submit(work->work_q_handle, (k_work_t *)timer_handle, _K_PORT->get_sys_ticks() + delay_ticks, _FALSE);
-    }
+    k_work_handle_t *work;
+
+    _TEST_HANDLE(timer_handle, return);
+
+    work = timer_handle->hdl;
+    _k_work_do_submit(work->work_q_handle, (k_work_t *)timer_handle, _K_PORT->get_sys_ticks() + delay_ticks, _FALSE);
 }
 
 /**
@@ -2787,6 +2808,8 @@ void k_timer_stop(k_timer_t *timer_handle)
 k_err_t k_timer_newsubmit(k_timer_q_t *timer_q_handle, k_timer_fn timer_route, void *arg, k_tick_t delay_ticks)
 {
     k_timer_t timer_handle;
+
+    _TEST_HANDLE(timer_q_handle, return -1);
 
     memset(&timer_handle, 0, sizeof(timer_handle));
 
@@ -2833,6 +2856,8 @@ k_err_t k_timer_resubmit(k_timer_q_t *timer_q_handle, k_timer_fn timer_route, vo
 void k_timer_cancel(k_timer_q_t *timer_q_handle, k_timer_fn timer_route)
 {
     k_work_q_handle_t *work_q;
+
+    _TEST_HANDLE(timer_q_handle, return);
 
     _K_DIS_SCHED();
 
@@ -3012,7 +3037,11 @@ bool k_timer_is_periodic(k_timer_t *timer_handle)
  */
 k_tick_t k_timer_get_period(k_timer_t *timer_handle)
 {
-    k_work_handle_t *work = timer_handle->hdl;
+    k_work_handle_t *work;
+
+    _TEST_HANDLE(timer_handle, return -1u);
+
+    work = timer_handle->hdl;
     return work->obj_data.period;
 }
 
@@ -3075,26 +3104,27 @@ void k_fifo_q_delete(k_fifo_t *fifo_handle)
 {
     k_fifo_q_handle_t *fifo_q;
 
+    _TEST_HANDLE(fifo_handle, return);
+
     _K_DIS_SCHED();
+
     fifo_q = fifo_handle->hdl;
-    if (fifo_q != NULL)
+    for (;;)
     {
-        for (;;)
+        __slist_node_t *node = _slist_take_head(&fifo_q->list);
+        if (node == NULL)
         {
-            __slist_node_t *node = _slist_take_head(&fifo_q->list);
-            if (node == NULL)
-            {
-                break;
-            }
-            else
-            {
-                k_fifo_handle_t *fifo_data = _K_CONTAINER_OF(node, k_fifo_handle_t, ctrl.state_node);
-                _K_PORT->free(fifo_data);
-            }
+            break;
         }
-        _K_PORT->free(fifo_q);
-        fifo_handle->hdl = NULL;
+        else
+        {
+            k_fifo_handle_t *fifo_data = _K_CONTAINER_OF(node, k_fifo_handle_t, ctrl.state_node);
+            _K_PORT->free(fifo_data);
+        }
     }
+    _K_PORT->free(fifo_q);
+    fifo_handle->hdl = NULL;
+
     _K_EN_SCHED();
 }
 
@@ -3108,25 +3138,25 @@ void k_fifo_q_clr(k_fifo_t *fifo_handle)
     k_fifo_q_handle_t *fifo_q;
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(fifo_handle, return);
 
     _K_DIS_SCHED();
+
     fifo_q = fifo_handle->hdl;
-    if (fifo_q != NULL)
+    for (;;)
     {
-        for (;;)
+        __slist_node_t *node = _slist_take_head(&fifo_q->list);
+        if (node == NULL)
         {
-            __slist_node_t *node = _slist_take_head(&fifo_q->list);
-            if (node == NULL)
-            {
-                break;
-            }
-            else
-            {
-                k_fifo_handle_t *fifo_data = _K_CONTAINER_OF(node, k_fifo_handle_t, ctrl.state_node);
-                _K_PORT->free(fifo_data);
-            }
+            break;
+        }
+        else
+        {
+            k_fifo_handle_t *fifo_data = _K_CONTAINER_OF(node, k_fifo_handle_t, ctrl.state_node);
+            _K_PORT->free(fifo_data);
         }
     }
+
     _K_EN_SCHED();
 }
 
@@ -3159,12 +3189,13 @@ bool k_fifo_q_is_valid(k_fifo_t *fifo_handle)
  */
 void k_fifo_q_regist(k_fifo_t *fifo_handle, k_work_t *work_handle, k_tick_t delay_ticks)
 {
-    k_fifo_q_handle_t *fifo_q = fifo_handle->hdl;
-    if (fifo_q != NULL)
-    {
-        fifo_q->resume_work = work_handle;
-        fifo_q->resume_delay = delay_ticks;
-    }
+    k_fifo_q_handle_t *fifo_q;
+
+    _TEST_HANDLE(fifo_handle, return);
+
+    fifo_q = fifo_handle->hdl;
+    fifo_q->resume_work = work_handle;
+    fifo_q->resume_delay = delay_ticks;
 }
 
 /**
@@ -3174,7 +3205,11 @@ void k_fifo_q_regist(k_fifo_t *fifo_handle, k_work_t *work_handle, k_tick_t dela
  */
 void k_fifo_q_unregist(k_fifo_t *fifo_handle)
 {
-    k_fifo_q_handle_t *fifo_q = fifo_handle->hdl;
+    k_fifo_q_handle_t *fifo_q;
+
+    _TEST_HANDLE(fifo_handle, return);
+
+    fifo_q = fifo_handle->hdl;
     fifo_q->resume_work = NULL;
 }
 
@@ -3220,6 +3255,11 @@ k_err_t k_fifo_free(void *data)
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
 
+    if (data == NULL)
+    {
+        _DBG_WRN("data invalid");
+        return -1;
+    }
     fifo_data = &((k_fifo_handle_t *)data)[-1];
 
     _K_DIS_SCHED();
@@ -3251,17 +3291,22 @@ k_err_t k_fifo_free(void *data)
  */
 k_err_t k_fifo_put(k_fifo_t *fifo_handle, void *data)
 {
-    k_fifo_q_handle_t *fifo_q = fifo_handle->hdl;
-    k_fifo_handle_t *fifo_data = &((k_fifo_handle_t *)data)[-1];
-    bool resume_flag = false;
+    k_fifo_q_handle_t *fifo_q;
+    k_fifo_handle_t *fifo_data;
+    bool resume_flag = _FALSE;
 
-    if (fifo_q == NULL)
+    _TEST_HANDLE(fifo_handle, return -1);
+
+    if (data == NULL)
     {
-        _DBG_WRN("fifo_handle invalid");
+        _DBG_WRN("data invalid");
         return -1;
     }
 
-    if (data == NULL || fifo_data->ctrl.free_flag != _K_FIFO_FREE)
+    fifo_q = fifo_handle->hdl;
+    fifo_data = &((k_fifo_handle_t *)data)[-1];
+
+    if (fifo_data->ctrl.free_flag != _K_FIFO_FREE)
     {
         _DBG_WRN("fifo_data invalid");
         return -1;
@@ -3271,7 +3316,7 @@ k_err_t k_fifo_put(k_fifo_t *fifo_handle, void *data)
     _K_DIS_INT();
     if (_slist_peek_head(&fifo_q->list) == NULL)
     {
-        resume_flag = true;
+        resume_flag = _TRUE;
     }
     _slist_insert_tail(&fifo_q->list, &fifo_data->ctrl.state_node);
     _K_EN_INT();
@@ -3292,14 +3337,12 @@ k_err_t k_fifo_put(k_fifo_t *fifo_handle, void *data)
  */
 void *k_fifo_take(k_fifo_t *fifo_handle)
 {
-    k_fifo_q_handle_t *fifo_q = fifo_handle->hdl;
+    k_fifo_q_handle_t *fifo_q;
     __slist_node_t *node;
 
-    if (fifo_q == NULL)
-    {
-        _DBG_WRN("fifo_handle invalid");
-        return NULL;
-    }
+    _TEST_HANDLE(fifo_handle, return NULL);
+
+    fifo_q = fifo_handle->hdl;
 
     _K_DIS_INT();
     node = _slist_take_head(&fifo_q->list);
@@ -3328,10 +3371,7 @@ void *k_fifo_peek_head(k_fifo_t *fifo_handle)
     k_fifo_q_handle_t *fifo_q;
     __slist_node_t *node;
 
-    if (fifo_handle->hdl == NULL)
-    {
-        return NULL;
-    }
+    _TEST_HANDLE(fifo_handle, return NULL);
 
     fifo_q = fifo_handle->hdl;
     node = _slist_peek_head(&fifo_q->list);
@@ -3357,10 +3397,7 @@ void *k_fifo_peek_tail(k_fifo_t *fifo_handle)
     k_fifo_q_handle_t *fifo_q;
     __slist_node_t *node;
 
-    if (fifo_handle->hdl == NULL)
-    {
-        return NULL;
-    }
+    _TEST_HANDLE(fifo_handle, return NULL);
 
     fifo_q = fifo_handle->hdl;
     node = _slist_peek_tail(&fifo_q->list);
@@ -3438,6 +3475,8 @@ void k_queue_delete(k_queue_t *queue_handle)
 {
     k_queue_handle_t *queue;
 
+    _TEST_HANDLE(queue_handle, return);
+
     _K_DIS_SCHED();
     queue = queue_handle->hdl;
     if (queue != NULL)
@@ -3459,6 +3498,7 @@ void k_queue_clr(k_queue_t *queue_handle)
     __slist_node_t *node;
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(queue_handle, return);
 
     queue = queue_handle->hdl;
     if (queue != NULL)
@@ -3510,12 +3550,13 @@ bool k_queue_is_valid(k_queue_t *queue_handle)
  */
 void k_queue_regist(k_queue_t *queue_handle, k_work_t *work_handle, k_tick_t delay_ticks)
 {
-    k_queue_handle_t *queue = queue_handle->hdl;
-    if (queue != NULL)
-    {
-        queue->resume_work = work_handle;
-        queue->resume_delay = delay_ticks;
-    }
+    k_queue_handle_t *queue;
+
+    _TEST_HANDLE(queue_handle, return);
+
+    queue = queue_handle->hdl;
+    queue->resume_work = work_handle;
+    queue->resume_delay = delay_ticks;
 }
 
 /**
@@ -3525,7 +3566,11 @@ void k_queue_regist(k_queue_t *queue_handle, k_work_t *work_handle, k_tick_t del
  */
 void k_queue_unregist(k_queue_t *queue_handle)
 {
-    k_queue_handle_t *queue = queue_handle->hdl;
+    k_queue_handle_t *queue;
+
+    _TEST_HANDLE(queue_handle, return);
+
+    queue = queue_handle->hdl;
     queue->resume_work = NULL;
 }
 
@@ -3588,16 +3633,13 @@ k_err_t k_queue_send(k_queue_t *queue_handle, const void *src)
  */
 void *k_queue_alloc(k_queue_t *queue_handle)
 {
-    k_queue_handle_t *queue = queue_handle->hdl;
+    k_queue_handle_t *queue;
     __slist_node_t *node;
 
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(queue_handle, return NULL);
 
-    if (queue == NULL)
-    {
-        _DBG_WRN("queue_handle invalid");
-        return NULL;
-    }
+    queue = queue_handle->hdl;
 
     _K_DIS_INT();
     node = _slist_take_head(&queue->list_idle);
@@ -3636,18 +3678,20 @@ k_err_t k_queue_free(void *data)
     }
 
     queue_data = &((k_queue_data_t *)data)[-1];
-    queue = (k_queue_handle_t *)queue_data->queue_handle->hdl;
 
-    if (queue == NULL)
+    if (queue_data->queue_handle == NULL || queue_data->queue_handle->hdl == NULL)
     {
         _DBG_WRN("queue_handle invalid");
         return -1;
     }
+
     if (queue_data->ctrl.free_flag != _K_QUEUE_FREE)
     {
         _DBG_WRN("%p was freed", data);
         return -1;
     }
+
+    queue = (k_queue_handle_t *)queue_data->queue_handle->hdl;
 
     _slist_init_node(&queue_data->ctrl.state_node);
     _K_DIS_INT();
@@ -3667,7 +3711,7 @@ k_err_t k_queue_put(void *data)
 {
     k_queue_data_t *queue_data;
     k_queue_handle_t *queue;
-    bool resume_flag = false;
+    bool resume_flag = _FALSE;
 
     if (data == NULL)
     {
@@ -3676,9 +3720,8 @@ k_err_t k_queue_put(void *data)
     }
 
     queue_data = &((k_queue_data_t *)data)[-1];
-    queue = (k_queue_handle_t *)queue_data->queue_handle->hdl;
 
-    if (queue == NULL)
+    if (queue_data->queue_handle == NULL || queue_data->queue_handle->hdl == NULL)
     {
         _DBG_WRN("queue_handle invalid");
         return -1;
@@ -3689,11 +3732,13 @@ k_err_t k_queue_put(void *data)
         return -1;
     }
 
+    queue = (k_queue_handle_t *)queue_data->queue_handle->hdl;
+
     _slist_init_node(&queue_data->ctrl.state_node);
     _K_DIS_INT();
     if (_slist_peek_head(&queue->list_valid) == NULL)
     {
-        resume_flag = true;
+        resume_flag = _TRUE;
     }
     _slist_insert_tail(&queue->list_valid, &queue_data->ctrl.state_node);
     _K_EN_INT();
@@ -3714,14 +3759,12 @@ k_err_t k_queue_put(void *data)
  */
 void *k_queue_take(k_queue_t *queue_handle)
 {
-    k_queue_handle_t *queue = queue_handle->hdl;
+    k_queue_handle_t *queue;
     __slist_node_t *node;
 
-    if (queue == NULL)
-    {
-        _DBG_WRN("queue_handle invalid");
-        return NULL;
-    }
+    _TEST_HANDLE(queue_handle, return NULL);
+
+    queue = queue_handle->hdl;
 
     _K_DIS_INT();
     node = _slist_take_head(&queue->list_valid);
@@ -3750,10 +3793,7 @@ void *k_queue_peek_head(k_queue_t *queue_handle)
     k_queue_handle_t *queue;
     __slist_node_t *node;
 
-    if (queue_handle == NULL || queue_handle->hdl == NULL)
-    {
-        return NULL;
-    }
+    _TEST_HANDLE(queue_handle, return NULL);
 
     queue = queue_handle->hdl;
     node = _slist_peek_head(&queue->list_valid);
@@ -3779,10 +3819,7 @@ void *k_queue_peek_tail(k_queue_t *queue_handle)
     k_queue_handle_t *queue;
     __slist_node_t *node;
 
-    if (queue_handle == NULL || queue_handle->hdl == NULL)
-    {
-        return NULL;
-    }
+    _TEST_HANDLE(queue_handle, return NULL);
 
     queue = queue_handle->hdl;
     node = _slist_peek_tail(&queue->list_valid);
@@ -3827,10 +3864,7 @@ size_t k_queue_get_item_size(k_queue_t *queue_handle)
 {
     k_queue_handle_t *queue;
 
-    if (queue_handle == NULL || queue_handle->hdl == NULL)
-    {
-        return 0;
-    }
+    _TEST_HANDLE(queue_handle, return 0);
 
     queue = queue_handle->hdl;
     return queue->item_size;
@@ -3883,13 +3917,11 @@ k_err_t k_pipe_create(k_pipe_t *pipe_handle, size_t pipe_size)
 void k_pipe_delete(k_pipe_t *pipe_handle)
 {
     _ASSERT_FALSE(s_kit_init_struct.malloc == NULL, "Never use 'k_init()' to initialize");
+    _TEST_HANDLE(pipe_handle, return);
 
     _K_DIS_SCHED();
-    if (pipe_handle->hdl != NULL)
-    {
-        _K_PORT->free(pipe_handle->hdl);
-        pipe_handle->hdl = NULL;
-    }
+    _K_PORT->free(pipe_handle->hdl);
+    pipe_handle->hdl = NULL;
     _K_EN_SCHED();
 }
 
@@ -3900,13 +3932,11 @@ void k_pipe_delete(k_pipe_t *pipe_handle)
  */
 void k_pipe_clr(k_pipe_t *pipe_handle)
 {
-    k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    k_pipe_handle_t *pipe;
 
-    if (pipe == NULL)
-    {
-        _DBG_WRN("fifo_handle invalid");
-        return;
-    }
+    _TEST_HANDLE(pipe_handle, return);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
 
     _K_DIS_SCHED();
     pipe->wid = 0;
@@ -3943,12 +3973,13 @@ bool k_pipe_is_valid(k_pipe_t *pipe_handle)
  */
 void k_pipe_regist(k_pipe_t *pipe_handle, k_work_t *work_handle, k_tick_t delay_ticks)
 {
-    k_pipe_handle_t *pipe = pipe_handle->hdl;
-    if (pipe != NULL)
-    {
-        pipe->resume_work = work_handle;
-        pipe->resume_delay = delay_ticks;
-    }
+    k_pipe_handle_t *pipe;
+
+    _TEST_HANDLE(pipe_handle, return);
+
+    pipe = pipe_handle->hdl;
+    pipe->resume_work = work_handle;
+    pipe->resume_delay = delay_ticks;
 }
 
 /**
@@ -3971,34 +4002,34 @@ void k_pipe_unregist(k_pipe_t *pipe_handle)
  */
 size_t k_pipe_poll_write(k_pipe_t *pipe_handle, uint8_t data)
 {
-    k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    k_pipe_handle_t *pipe;
+    pipe_id_t wid;
     bool resume_flag;
 
-    if (pipe)
+    _TEST_HANDLE(pipe_handle, return 0);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    wid = pipe->wid;
+    if (++wid >= pipe->size)
     {
-        pipe_id_t wid = pipe->wid;
+        wid = 0;
+    }
 
-        if (++wid >= pipe->size)
+    if (wid != pipe->rid)
+    {
+        ((uint8_t *)&pipe[1])[pipe->wid] = data;
+
+        _K_DIS_INT();
+        resume_flag = (pipe->wid == pipe->rid);
+        pipe->wid = wid;
+        _K_EN_INT();
+
+        if (resume_flag)
         {
-            wid = 0;
+            _k_ipc_resume(pipe->resume_work, pipe->resume_delay, 0);
         }
 
-        if (wid != pipe->rid)
-        {
-            ((uint8_t *)&pipe[1])[pipe->wid] = data;
-
-            _K_DIS_INT();
-            resume_flag = (pipe->wid == pipe->rid);
-            pipe->wid = wid;
-            _K_EN_INT();
-
-            if (resume_flag)
-            {
-                _k_ipc_resume(pipe->resume_work, pipe->resume_delay, 0);
-            }
-
-            return 1;
-        }
+        return 1;
     }
 
     return 0;
@@ -4015,57 +4046,57 @@ size_t k_pipe_poll_write(k_pipe_t *pipe_handle, uint8_t data)
 size_t k_pipe_fifo_fill(k_pipe_t *pipe_handle, const void *data, size_t size)
 {
     size_t ret = 0;
-    k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    k_pipe_handle_t *pipe;
+    pipe_id_t wid;
     bool resume_flag;
 
-    if (pipe)
+    _TEST_HANDLE(pipe_handle, return 0);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    wid = pipe->wid;
+    resume_flag = (wid == pipe->rid);
+
+    while (size)
     {
-        pipe_id_t wid = pipe->wid;
+        pipe_id_t rid = *(volatile pipe_id_t *)&pipe->rid;
+        pipe_id_t min;
+        pipe_id_t remain;
 
-        resume_flag = (wid == pipe->rid);
-
-        while (size)
+        if (wid >= rid)
         {
-            pipe_id_t rid = *(volatile pipe_id_t *)&pipe->rid;
-            pipe_id_t min;
-            pipe_id_t remain;
-
-            if (wid >= rid)
-            {
-                remain = pipe->size - wid - (rid == 0);
-            }
-            else
-            {
-                remain = rid - wid - 1;
-            }
-            if (remain == 0)
-            {
-                break;
-            }
-            min = size < remain ? size : remain;
-
-            if (data)
-            {
-                memcpy(&((uint8_t *)&pipe[1])[wid], &((uint8_t *)data)[ret], min);
-            }
-
-            if ((wid += min) >= pipe->size)
-            {
-                wid = 0;
-            }
-
-            size -= min;
-            ret += min;
+            remain = pipe->size - wid - (rid == 0);
         }
-        _K_DIS_INT();
-        resume_flag = (pipe->wid == pipe->rid);
-        pipe->wid = wid;
-        _K_EN_INT();
-
-        if (resume_flag && ret)
+        else
         {
-            _k_ipc_resume(pipe->resume_work, pipe->resume_delay, 0);
+            remain = rid - wid - 1;
         }
+        if (remain == 0)
+        {
+            break;
+        }
+        min = size < remain ? size : remain;
+
+        if (data)
+        {
+            memcpy(&((uint8_t *)&pipe[1])[wid], &((uint8_t *)data)[ret], min);
+        }
+
+        if ((wid += min) >= pipe->size)
+        {
+            wid = 0;
+        }
+
+        size -= min;
+        ret += min;
+    }
+    _K_DIS_INT();
+    resume_flag = (pipe->wid == pipe->rid);
+    pipe->wid = wid;
+    _K_EN_INT();
+
+    if (resume_flag && ret)
+    {
+        _k_ipc_resume(pipe->resume_work, pipe->resume_delay, 0);
     }
 
     return ret;
@@ -4080,24 +4111,25 @@ size_t k_pipe_fifo_fill(k_pipe_t *pipe_handle, const void *data, size_t size)
  */
 size_t k_pipe_poll_read(k_pipe_t *pipe_handle, uint8_t *data)
 {
-    k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    k_pipe_handle_t *pipe;
+    pipe_id_t rid;
 
-    if (pipe)
+    _TEST_HANDLE(pipe_handle, return 0);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    rid = pipe->rid;
+    if (rid != pipe->wid)
     {
-        pipe_id_t rid = pipe->rid;
-        if (rid != pipe->wid)
+        data[0] = ((uint8_t *)&pipe[1])[rid++];
+        if (rid < pipe->size)
         {
-            data[0] = ((uint8_t *)&pipe[1])[rid++];
-            if (rid < pipe->size)
-            {
-                pipe->rid = rid;
-            }
-            else
-            {
-                pipe->rid = 0;
-            }
-            return 1;
+            pipe->rid = rid;
         }
+        else
+        {
+            pipe->rid = 0;
+        }
+        return 1;
     }
 
     return 0;
@@ -4114,46 +4146,47 @@ size_t k_pipe_poll_read(k_pipe_t *pipe_handle, uint8_t *data)
 size_t k_pipe_fifo_read(k_pipe_t *pipe_handle, void *data, size_t size)
 {
     size_t ret = 0;
-    k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    k_pipe_handle_t *pipe;
+    pipe_id_t rid;
 
-    if (pipe)
+    _TEST_HANDLE(pipe_handle, return 0);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    rid = pipe->rid;
+    while (size)
     {
-        pipe_id_t rid = pipe->rid;
-        while (size)
+        pipe_id_t wid = *(volatile pipe_id_t *)&pipe->wid;
+        pipe_id_t min;
+        pipe_id_t remain;
+
+        if (rid > wid)
         {
-            pipe_id_t wid = *(volatile pipe_id_t *)&pipe->wid;
-            pipe_id_t min;
-            pipe_id_t remain;
-
-            if (rid > wid)
-            {
-                remain = pipe->size - rid;
-            }
-            else
-            {
-                remain = wid - rid;
-            }
-            if (remain == 0)
-            {
-                break;
-            }
-            min = size < remain ? size : remain;
-
-            if (data)
-            {
-                memcpy(&((uint8_t *)data)[ret], &((uint8_t *)&pipe[1])[rid], min);
-            }
-
-            if ((rid += min) >= pipe->size)
-            {
-                rid = 0;
-            }
-
-            size -= min;
-            ret += min;
+            remain = pipe->size - rid;
         }
-        pipe->rid = rid;
+        else
+        {
+            remain = wid - rid;
+        }
+        if (remain == 0)
+        {
+            break;
+        }
+        min = size < remain ? size : remain;
+
+        if (data)
+        {
+            memcpy(&((uint8_t *)data)[ret], &((uint8_t *)&pipe[1])[rid], min);
+        }
+
+        if ((rid += min) >= pipe->size)
+        {
+            rid = 0;
+        }
+
+        size -= min;
+        ret += min;
     }
+    pipe->rid = rid;
 
     return ret;
 }
@@ -4167,21 +4200,18 @@ size_t k_pipe_fifo_read(k_pipe_t *pipe_handle, void *data, size_t size)
  */
 bool k_pipe_is_ne(k_pipe_t *pipe_handle)
 {
-    if (pipe_handle->hdl == NULL)
+    k_pipe_handle_t *pipe;
+
+    _TEST_HANDLE(pipe_handle, return _FALSE);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    if (pipe->rid == pipe->wid)
     {
         return _FALSE;
     }
     else
     {
-        k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
-        if (pipe->rid == pipe->wid)
-        {
-            return _FALSE;
-        }
-        else
-        {
-            return _TRUE;
-        }
+        return _TRUE;
     }
 }
 
@@ -4193,21 +4223,18 @@ bool k_pipe_is_ne(k_pipe_t *pipe_handle)
  */
 size_t k_pipe_get_valid_size(k_pipe_t *pipe_handle)
 {
-    if (pipe_handle->hdl == NULL)
+    k_pipe_handle_t *pipe;
+
+    _TEST_HANDLE(pipe_handle, return 0);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    if (pipe->wid < pipe->rid)
     {
-        return 0;
+        return pipe->size + pipe->wid - pipe->rid;
     }
     else
     {
-        k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
-        if (pipe->wid < pipe->rid)
-        {
-            return pipe->size + pipe->wid - pipe->rid;
-        }
-        else
-        {
-            return pipe->wid - pipe->rid;
-        }
+        return pipe->wid - pipe->rid;
     }
 }
 
@@ -4219,15 +4246,12 @@ size_t k_pipe_get_valid_size(k_pipe_t *pipe_handle)
  */
 size_t k_pipe_get_empty_size(k_pipe_t *pipe_handle)
 {
-    if (pipe_handle->hdl == NULL)
-    {
-        return 0;
-    }
-    else
-    {
-        k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
-        return pipe->size - (k_pipe_get_valid_size(pipe_handle) + 1);
-    }
+    k_pipe_handle_t *pipe;
+
+    _TEST_HANDLE(pipe_handle, return 0);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    return pipe->size - (k_pipe_get_valid_size(pipe_handle) + 1);
 }
 
 /**
@@ -4242,25 +4266,26 @@ size_t k_pipe_get_empty_size(k_pipe_t *pipe_handle)
  */
 void k_pipe_peek_valid(k_pipe_t *pipe_handle, void **dst_base, size_t *dst_size)
 {
-    if (pipe_handle->hdl)
+    k_pipe_handle_t *pipe;
+
+    _TEST_HANDLE(pipe_handle, return);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    if (dst_base)
     {
-        k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
-        if (dst_base)
+        *dst_base = (&((uint8_t *)&pipe[1])[pipe->rid]);
+    }
+    if (dst_size)
+    {
+        pipe_id_t rid = pipe->rid;
+        pipe_id_t wid = pipe->wid;
+        if (rid > wid)
         {
-            *dst_base = (&((uint8_t *)&pipe[1])[pipe->rid]);
+            *dst_size = pipe->size - rid;
         }
-        if (dst_size)
+        else
         {
-            pipe_id_t rid = pipe->rid;
-            pipe_id_t wid = pipe->wid;
-            if (rid > wid)
-            {
-                *dst_size = pipe->size - rid;
-            }
-            else
-            {
-                *dst_size = wid - rid;
-            }
+            *dst_size = wid - rid;
         }
     }
 }
@@ -4277,25 +4302,26 @@ void k_pipe_peek_valid(k_pipe_t *pipe_handle, void **dst_base, size_t *dst_size)
  */
 void k_pipe_peek_empty(k_pipe_t *pipe_handle, void **dst_base, size_t *dst_size)
 {
-    if (pipe_handle->hdl)
+    k_pipe_handle_t *pipe;
+
+    _TEST_HANDLE(pipe_handle, return);
+
+    pipe = (k_pipe_handle_t *)pipe_handle->hdl;
+    if (dst_base)
     {
-        k_pipe_handle_t *pipe = (k_pipe_handle_t *)pipe_handle->hdl;
-        if (dst_base)
+        *dst_base = (&((uint8_t *)&pipe[1])[pipe->wid]);
+    }
+    if (dst_size)
+    {
+        pipe_id_t rid = pipe->rid;
+        pipe_id_t wid = pipe->wid;
+        if (wid >= rid)
         {
-            *dst_base = (&((uint8_t *)&pipe[1])[pipe->wid]);
+            *dst_size = pipe->size - wid - (rid == 0);
         }
-        if (dst_size)
+        else
         {
-            pipe_id_t rid = pipe->rid;
-            pipe_id_t wid = pipe->wid;
-            if (wid >= rid)
-            {
-                *dst_size = pipe->size - wid - (rid == 0);
-            }
-            else
-            {
-                *dst_size = rid - wid - 1;
-            }
+            *dst_size = rid - wid - 1;
         }
     }
 }

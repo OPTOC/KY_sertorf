@@ -127,7 +127,7 @@ os_state os_thread_create(os_thread_t *thread,
                                   thread_handle,
                                   OS_KERNEL_PRIO(priority),
                                   &thread_handle->pxCreatedTask,
-                                  1);
+                                  0);
     if (ret != pdPASS)
     {
         OS_ERR("err %d\r\n", ret);

@@ -83,8 +83,7 @@ SH_REGISTER_CMD(
 
 ### 补全勾子的可用接口
   - sh_putstr_quiet()
-  - sh_cmd_info()
-  - sh_completion_cmd()
+  - sh_cmd_test()
   - sh_completion_param()
   - sh_completion_resource()
   - sh_get_cp_result()

@@ -48,6 +48,7 @@ typedef struct
 
 typedef void (*os_work_fn)(void *arg);
 
+os_state os_work_create_default(os_work_t *work_handle, const char *name, os_work_fn work_route, void *arg, uint8_t sub_prior, os_time_t delay_ms);
 os_state os_work_create(os_work_t *work_handle, const char *name, os_work_fn work_route, void *arg, uint8_t sub_prior);
 void     os_work_delete(os_work_t *work_handle);
 

@@ -47,7 +47,7 @@ void work_app_main(void *arg)
     SYS_LOG_INF("app start");
     vset_init(&g_uart_handle_vt100, _vset_cb);
     os_thread_sleep(100);
-    shell_start();
+    shell_start(NULL);
 }
 
 static void _init_nvs(void)

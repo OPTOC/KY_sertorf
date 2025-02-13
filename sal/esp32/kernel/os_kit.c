@@ -211,6 +211,23 @@ os_state os_work_create(os_work_t *work_handle, const char *name, os_work_fn wor
     }
 }
 
+os_state os_work_create_default(os_work_t *work_handle, const char *name, os_work_fn work_route, void *arg, uint8_t sub_prior, os_time_t delay_ms)
+{
+    if (!os_work_is_valid(work_handle))
+    {
+        os_state ret = os_work_create(work_handle, name, work_route, arg, sub_prior);
+        if (ret == OS_OK)
+        {
+            os_work_submit(default_os_work_q_hdl, work_handle, delay_ms);
+        }
+        return ret;
+    }
+    else
+    {
+        return OS_OK;
+    }
+}
+
 void os_work_delete(os_work_t *work_handle)
 {
     OS_ASS_ISR();

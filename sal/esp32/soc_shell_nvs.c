@@ -19,7 +19,7 @@
 
 static char s_nvs_str_buf[0x40];
 
-static int _value_set_str(const char *argv[]) { SET_VAR(&s_nvs_str_buf, 0, 0); }
+static int _value_set_str(const char *argv[]) { return SET_VAR(&s_nvs_str_buf, 0, 0); }
 
 SH_CMD_FN(_nvs_dump);
 SH_CMD_FN(_nvs_erase);
