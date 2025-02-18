@@ -20,18 +20,21 @@
 #pragma once
 
 #include "drivers/chip/_hal.h"
+#include "sdkconfig.h"
 
-typedef struct // 按键配置
+#define GPIO_USED(pin) ((pin) < 255)
+
+typedef struct // 对应 GPIO 单个引脚的输入/输出配置的基础定义
 {
-    uint8_t pin;    // 引脚号
+    uint8_t pin;    // 引脚号 (0~254, 255 表示不使用)  --OK
     uint8_t en_lev; // 触发电平
-} cfg_board_key_t;
+} cfg_board_pin_io_t;
 
 typedef struct // 数据结构一旦定下不可随意变更
 {
     /* 硬件描述类 */
     hal_uart_hdl_t uart_console; // 控制台
-    cfg_board_key_t key_boot;    // 启动按键
+    cfg_board_pin_io_t key_boot; // 启动按键
 
     /* 产品功能描述类 */
 

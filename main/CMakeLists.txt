@@ -1,5 +1,6 @@
 # INCS
 list(APPEND incs "../sal")
+list(APPEND incs "../components/system/include")
 
 
 # SRCS

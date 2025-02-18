@@ -19,7 +19,7 @@ static cfg_board_t const s_cfg_board_default = {
 
     /* 启动按键 */
     .key_boot = {
-        .pin = 9,    // 用于切换灯效
+        .pin = 0,    // 用于切换灯效
         .en_lev = 0, // 用于切换灯效
     },
 };
