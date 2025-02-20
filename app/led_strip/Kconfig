@@ -1,0 +1,13 @@
+config LED_STRIP_MAX_LEDS
+	depends on CAP_LED_STRIP
+	int "最大灯珠数"
+	range 1 164
+	default 88
+
+config LED_STRIP_DEFAULT_LEDS
+	depends on CAP_LED_STRIP
+	int "默认灯珠数"
+	range 1 LED_STRIP_MAX_LEDS
+	default LED_STRIP_MAX_LEDS
+
+
