@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "../sb_data_port.h"
+#include "drivers/data_port/sb_data_port.h"
 #include "os/os.h"
 
 int sb_uart_port_init(void);
