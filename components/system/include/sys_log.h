@@ -50,7 +50,8 @@ extern "C"
 #define SYS_VSNPRINT vsnprintf
 
 #ifndef CONFIG_SYS_LOG_CONS_ON
-#define CONFIG_SYS_LOG_CONS_ON (CONFIG_SYS_LOG_LEVEL > SYS_LOG_LEVEL_OFF) /* 打印控制总开关 */
+extern const int *g_sys_log_on;
+#define CONFIG_SYS_LOG_CONS_ON ((CONFIG_SYS_LOG_LEVEL > SYS_LOG_LEVEL_OFF) && (*g_sys_log_on != 0)) /* 打印控制总开关 */
 #endif
 
 #ifndef CONFIG_SYS_LOG_DUMP_ON

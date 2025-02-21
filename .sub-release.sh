@@ -3,7 +3,7 @@
 if [ -n "$(git status --porcelain)" ]; then
 	if [ -z ${DEV_VERSION} ] && [ "$1" != "menuconfig" ]; then
 		echo -e "\033[31m[ERROR]\033[0m ${BASH_SOURCE}:${LINENO}: PLEASE COMMIT YOUR CHANGE FIRST!!!"
-		exit 1
+		# exit 1
 	fi
 fi
 

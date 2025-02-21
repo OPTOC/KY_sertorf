@@ -10,11 +10,11 @@ FW_NAME=ESPEVB
 CHIP_NAME=esp32c2
 
 # 对应在 sdkconfig_defaults 文件夹中的文件名的字段（产品标识）
-ADDITIONAL=_eFly
+ADDITIONAL=_evb
 
 # 文件名识别版本号（需要与实际版本严格对应）
-FW_VERSION_MAIN=6
-FW_VERSION_MINOR=1
+FW_VERSION_MAIN=1
+FW_VERSION_MINOR=0
 FW_VERSION_BUILD=0
 
 . .sub-release.sh

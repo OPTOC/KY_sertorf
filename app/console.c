@@ -97,6 +97,10 @@ void shell_start(void *arg)
         sh_register_external(_port_sh_vprint_fn);
         vset_init(&g_uart_handle_vt100, arg);
 
+        /* 注册固件信息查询命令 */
+        extern void app_info_register(void);
+        app_info_register();
+
         /* 注册系统命令 */
         extern void soc_shell_register(void);
         soc_shell_register();

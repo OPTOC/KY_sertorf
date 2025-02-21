@@ -30,10 +30,15 @@ menu "APP 配置"
 			bool "识别号: SB-DEV 开发中"
 			help
 				未定义的具体产品描述符
+
+		config PRODUCT_ID_SBDEMO
+			bool "识别号: SBDEMO 开发中"
+			help
+				仅用于开发示例的产品描述符
 	endchoice
 
 	menuconfig CAP_LED_STRIP
-		depends on PRODUCT_ID_DEV || PRODUCT_ID_SBLED1
+		depends on PRODUCT_ID_DEV || PRODUCT_ID_SBDEMO
 		bool "编译灯带模块"
 		default n
 	rsource "../app/led_strip/Kconfig"
