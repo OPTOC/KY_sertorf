@@ -48,6 +48,7 @@ idf_component_register(
     SRCS ${srcs}
     REQUIRES 
         driver
+        spi_flash
         nvs_flash
         app_update
         esp_wifi
