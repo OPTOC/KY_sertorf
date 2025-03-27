@@ -32,7 +32,7 @@
 #endif
 
 #ifndef CONFIG_SH_MAX_CMD_LEN
-#define CONFIG_SH_MAX_CMD_LEN ((CONFIG_SH_MAX_PARAM / 10) > 10 ? (CONFIG_SH_MAX_PARAM / 10) : 10) /* 最大单个命令长度（包含结束符 '\0' ） */
+#define CONFIG_SH_MAX_CMD_LEN ((CONFIG_SH_MAX_LINE_LEN / 10) > 10 ? (CONFIG_SH_MAX_LINE_LEN / 10) : 10) /* 最大单个命令长度（包含结束符 '\0' ） */
 #endif
 
 typedef struct sh_obj_def sh_t;
@@ -102,7 +102,7 @@ typedef struct sh_cmd
 
 typedef struct
 {
-    sys_psnode_t *reg_node; // 注意时设置的节点
+    sys_psnode_t *reg_node; // 注册节点
     const sh_cmd_t *cmd;    // 命令数据
     const char *file;       // 文件
     int line;               // 行号
