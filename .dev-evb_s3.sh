@@ -1,8 +1,5 @@
 #!/bin/bash
 
-# 非释放版本
-DEV_VERSION=1
-
 # 对应在 sdkconfig_defaults 文件夹中的文件名的字段（对应 6 个字节的固件类型）
 FW_NAME=ESPEVB
 

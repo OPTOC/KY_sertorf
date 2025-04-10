@@ -1,30 +1,31 @@
 #!/bin/bash
 
-if [ -n "$(git status --porcelain)" ]; then
-	if [ -z ${DEV_VERSION} ] && [ "$1" != "menuconfig" ]; then
-		echo -e "\033[31m[ERROR]\033[0m ${BASH_SOURCE}:${LINENO}: PLEASE COMMIT YOUR CHANGE FIRST!!!"
-		# exit 1
-	fi
-fi
-
 SAVE_FLAG=0
 if [ $# -eq 1 ]; then
-	if [ "$1" != "save" ] && [ "$1" != "menuconfig" ]; then
+	if [ "$1" == "save" ]; then
+		SAVE_FLAG=1
+	elif [ "$1" != "menuconfig" ]; then
 		echo -e "\033[31m[ERROR]\033[0m ${BASH_SOURCE}:${LINENO}: Input parameter 'save' to save output file or 'menuconfig' to set configuration"
 		exit 1
 	fi
-	SAVE_FLAG=1
 fi
 
-# 固定变量
-RELEASE_DIR=release
-GIT_TIME=$(git log -1 --format="%at" | xargs -I{} date -d @{} +%Y%m%d_%H%M)
-GIT_HASH=$(git -C . log -1 --format="%h")
-if [ -z ${DEV_VERSION} ]; then
-	GIT_RELEASE_CODE=${GIT_TIME}-${GIT_HASH}
+if [ -n "$(git status --porcelain)" ]; then
+	if [ "$1" = "save" ]; then
+		echo -e "\033[31m[ERROR]\031[0m ${BASH_SOURCE}:${LINENO}: PLEASE COMMIT YOUR CHANGE FIRST!!!"
+		exit 1
+	fi
+	if [ "$1" != "menuconfig" ]; then
+		echo -e "\033[33m[WARNING]\033[0m ${BASH_SOURCE}:${LINENO}: NEVER COMMIT YOUR CHANGE"
+		sleep 2
+	fi
+	GIT_RELEASE_CODE="(beta)"
 else
-	GIT_RELEASE_CODE="(Development_version)"
+	GIT_TIME=$(git log -1 --format="%at" | xargs -I{} date -d @{} +%Y%m%d_%H%M)
+	GIT_HASH=$(git -C . log -1 --format="%h")
+	GIT_RELEASE_CODE=${GIT_TIME}-${GIT_HASH}
 fi
+RELEASE_DIR=release
 RELEASE_NAME=${FW_NAME}-${CHIP_NAME}-${GIT_RELEASE_CODE}-v${FW_VERSION_MAIN}.${FW_VERSION_MINOR}.${FW_VERSION_BUILD}
 RELEASE_PRO_FILE=${RELEASE_DIR}/Release-pro-${RELEASE_NAME}.bin
 RELEASE_OTA_FILE=${RELEASE_DIR}/Release-ota-${RELEASE_NAME}.bin
@@ -85,21 +86,23 @@ RELEASE_DIR=${RELEASE_DIR}/${FW_NAME}
 RELEASE_OTA_FILE_SAVE=${RELEASE_DIR}/$(basename ${RELEASE_OTA_FILE})
 RELEASE_PRO_FILE_SAVE=${RELEASE_DIR}/$(basename ${RELEASE_PRO_FILE})
 
-if [ "${SAVE_FLAG}" == "0" ]; then
+if [ "${GIT_RELEASE_CODE}" != "(beta)" ]; then
+	if [ "${SAVE_FLAG}" == "1" ]; then
 
-	if [ ! -f ${RELEASE_OTA_FILE_SAVE} ] || [ ! -f ${RELEASE_PRO_FILE_SAVE} ]; then
-		echo -e "To save these release files, run this command:\r\n${0} save"
+		# 将固定位置的 升级包和量产包 保存到对应的固件类型目录中
+		mkdir -p ${RELEASE_DIR} || exit 1
+		if [ ! -f ${RELEASE_OTA_FILE_SAVE} ] || [ ! -f ${RELEASE_PRO_FILE_SAVE} ]; then
+			cp ${RELEASE_OTA_FILE} ${RELEASE_OTA_FILE_SAVE} || exit 1
+			cp ${RELEASE_PRO_FILE} ${RELEASE_PRO_FILE_SAVE} || exit 1
+		fi
+		echo -e "Release ota packet:        \x1b[34m${RELEASE_OTA_FILE_SAVE}\x1b[0m"
+		echo -e "Release production packet: \x1b[34m${RELEASE_PRO_FILE_SAVE}\x1b[0m"
+
+	else
+
+		if [ ! -f ${RELEASE_OTA_FILE_SAVE} ] || [ ! -f ${RELEASE_PRO_FILE_SAVE} ]; then
+			echo -e "To save these release files, run this command:\r\n${0} save"
+		fi
+
 	fi
-
-else
-
-	# 将固定位置的 升级包和量产包 保存到对应的固件类型目录中
-	mkdir -p ${RELEASE_DIR} || exit 1
-	if [ ! -f ${RELEASE_OTA_FILE_SAVE} ] || [ ! -f ${RELEASE_PRO_FILE_SAVE} ]; then
-		cp ${RELEASE_OTA_FILE} ${RELEASE_OTA_FILE_SAVE} || exit 1
-		cp ${RELEASE_PRO_FILE} ${RELEASE_PRO_FILE_SAVE} || exit 1
-	fi
-	echo -e "Release ota packet:        \x1b[34m${RELEASE_OTA_FILE_SAVE}\x1b[0m"
-	echo -e "Release production packet: \x1b[34m${RELEASE_PRO_FILE_SAVE}\x1b[0m"
-
 fi
