@@ -7,7 +7,7 @@
 #include "esp_netif_types.h"
 #include "esp_err.h"
 
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_WRN
 #define SYS_LOG_DOMAIN "WIFI"
 #include "sys_log.h"
 
