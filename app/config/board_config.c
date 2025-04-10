@@ -12,9 +12,7 @@
 #define CONS_ABORT()
 #include "sys_log.h"
 
-#include "board_config/devkit_esp32c2.h"
-#include "board_config/devkit_esp32c3.h"
-#include "board_config/devkit_esp32s3.h"
+#include "board_config/_default_config.h"
 
 typedef struct
 {
