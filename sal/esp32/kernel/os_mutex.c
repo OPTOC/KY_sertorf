@@ -6,7 +6,7 @@ os_state os_mutex_create(os_mutex_t *mutex)
 {
     OS_ASS_HDL(!os_mutex_is_valid(mutex), mutex->handle);
 
-    mutex->handle = xSemaphoreCreateMutex();
+    mutex->handle = xSemaphoreCreateRecursiveMutex();
     if (mutex->handle == NULL)
     {
         OS_ERR("err %p\r\n", mutex->handle);
@@ -31,7 +31,7 @@ os_state os_mutex_lock(os_mutex_t *mutex, os_time_t wait_ms)
 
     OS_ASS_HDL(os_mutex_is_valid(mutex), mutex->handle);
 
-    ret = xSemaphoreTake(mutex->handle, os_calc_msec_to_ticks(wait_ms));
+    ret = xSemaphoreTakeRecursive(mutex->handle, os_calc_msec_to_ticks(wait_ms));
     if (ret != pdPASS)
     {
         OS_DBG("%s() fail @ %d, %u ms\n", __func__, __LINE__, wait_ms);
@@ -47,7 +47,7 @@ os_state os_mutex_unlock(os_mutex_t *mutex)
 
     OS_ASS_HDL(os_mutex_is_valid(mutex), mutex->handle);
 
-    ret = xSemaphoreGive(mutex->handle);
+    ret = xSemaphoreGiveRecursive(mutex->handle);
     if (ret != pdPASS)
     {
         OS_DBG("%s() fail @ %d\n", __func__, __LINE__);

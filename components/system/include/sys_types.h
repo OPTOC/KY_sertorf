@@ -65,7 +65,7 @@ extern "C"
 #endif
 
 #ifndef FALLTHROUGH
-#define FALLTHROUGH
+#define FALLTHROUGH      do {} while (0)
 #endif
 
 #ifndef __nop
