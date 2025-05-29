@@ -101,10 +101,10 @@ typedef struct // 设备配置统一数据结构
         bool ap : 1;          // 使用 WIFI AP 模式
         bool sta : 1;         // 使用 WIFI STA 模式
 
-        bool strip_pwrup : 1;     // 使用灯带上电效果
-        bool strip_show_rf : 1;   // 在灯带中用一个灯来显示射频数据接口状态的灯效图层
-        bool strip_link_fc : 1;   // 开启灯带联动飞控：用于飞控状态监控（MSP）
-        bool bat_led_startup : 1; // 开启电量灯效
+        bool strip_pwrup : 1;         // 使用灯带上电效果
+        bool strip_show_rf : 1;       // 在灯带中用一个灯来显示射频数据接口状态的灯效图层
+        bool strip_link_fc : 1;       // 开启灯带联动飞控：用于飞控状态监控（MSP）
+        char ws2812_bat_led_mode : 2; // 电量灯效, 0: 关闭, 1: 普通飞控, 2: 竞速飞控
 
         uint32_t reserve : 21; // 预留占位(原来是24个uint32)
     } capacity;
@@ -114,7 +114,7 @@ typedef struct // 设备配置统一数据结构
         uint8_t protocol_type; // @ref fc_comm_protocol_type_t
     } fc;
 
-    uint8_t strip_sw; // 记录当前灯带的模拟开关状态，0: 表示切换到由飞控控制， 1: 表示切换到由本固件控制
+    uint8_t led_strip_ctrl_sw; // 记录当前灯带的模拟开关状态，0: 表示切换到由飞控控制， 1: 表示切换到由本固件控制
 
     uint8_t armed2close_rf_sw; // 解锁后自动关闭射频功能的开关，0: 关, 1: 开
 
@@ -131,7 +131,9 @@ typedef struct // 设备配置统一数据结构
         uint8_t temp_log_index : 5; // 温度日志最新索引
     } temperature_log;
 
-    uint32_t reserve[37]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
+    bool ws2812_bat_led_direction; // 0: 正向，1: 反向(正反向是指灯珠的连接方式，正向是指从第一个灯珠开始，反向是指从最后一个灯珠开始)
+
+    uint32_t reserve[36]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
 
     uint32_t crc32; // 校验数据（可放于任何位置）
 } cfg_app_t;

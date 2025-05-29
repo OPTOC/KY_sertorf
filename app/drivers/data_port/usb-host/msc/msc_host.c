@@ -288,13 +288,15 @@ volatile static int s_out_buffered_data_len = 0;
     (setup_pkt_ptr)->wLength = 255;                                                                                                        \
 })
 
+#ifndef USB_SETUP_PACKET_INIT_GET_STATUS
 #define USB_SETUP_PACKET_INIT_GET_STATUS(setup_pkt_ptr) ({                                                                              \
     (setup_pkt_ptr)->bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE; \
-    (setup_pkt_ptr)->bRequest = STM32_DFU_REQUEST_GETSTATUS;                                                                            \
+    (setup_pkt_ptr)->bRequest = STM32_DFU_REQUEST_GETSTATUS;                                                                              \
     (setup_pkt_ptr)->wValue = 0;                                                                                                        \
     (setup_pkt_ptr)->wIndex = 0;                                                                                                        \
     (setup_pkt_ptr)->wLength = 6;                                                                                                       \
 })
+#endif
 
 #define USB_SETUP_PACKET_INIT_CLEAR_STATUS(setup_pkt_ptr) ({                                                                             \
     (setup_pkt_ptr)->bmRequestType = USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE; \

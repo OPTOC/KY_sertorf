@@ -469,43 +469,40 @@ static void _find_and_run_key(sh_t *sh_hdl, char c)
  */
 static void _insert_str(sh_t *sh_hdl, const char *str)
 {
+    int remain = _SH_ARRAY_COUNT(sh_hdl->cmd_line) - (sh_hdl->cmd_buf - sh_hdl->cmd_line) - sh_hdl->cmd_stored - 1; // -1: 保留 '\0'
     int len = strlen(str);
+    if (len > remain)
+    {
+        len = remain;
+    }
     if (len)
     {
-        int remain = _SH_ARRAY_COUNT(sh_hdl->cmd_line) - (sh_hdl->cmd_buf - sh_hdl->cmd_line) - sh_hdl->cmd_stored - 1;
-        if (len > remain)
-        {
-            len = remain;
-        }
         _apply_history(sh_hdl);
-        if (sh_hdl->cmd_stored < remain)
+        if (sh_hdl->port.insert_str) /* 设置终端插入一个字符 */
         {
-            if (sh_hdl->port.insert_str) /* 设置终端插入一个字符 */
-            {
-                sh_hdl->port.insert_str(sh_hdl, str);
-            }
+            sh_hdl->port.insert_str(sh_hdl, str);
+        }
 
-            for (int i = sh_hdl->cmd_stored - 1 + len; i > sh_hdl->cmd_input; i--) /* 使光标之后的数据往后移动 len 个字节 */
-            {
-                sh_hdl->cmd_buf[i] = sh_hdl->cmd_buf[i - len];
-            }
+        for (int i = sh_hdl->cmd_stored - 1 + len; i > sh_hdl->cmd_input; i--) /* 使光标之后的数据往后移动 len 个字节 */
+        {
+            sh_hdl->cmd_buf[i] = sh_hdl->cmd_buf[i - len];
+        }
 
-            for (int i = 0; i < len; i++)
-            {
-                sh_hdl->cmd_buf[sh_hdl->cmd_input + i] = str[i];
-            }
+        for (int i = 0; i < len; i++)
+        {
+            sh_hdl->cmd_buf[sh_hdl->cmd_input + i] = str[i];
+        }
 
-            sh_hdl->cmd_input += len;
-            sh_hdl->cmd_stored += len;
-            sh_hdl->sync_cursor += len;
+        sh_hdl->cmd_input += len;
+        sh_hdl->cmd_stored += len;
+        sh_hdl->sync_cursor += len;
 
-            sh_hdl->cmd_buf[sh_hdl->cmd_stored] = '\0';
+        sh_hdl->cmd_buf[sh_hdl->cmd_stored] = '\0';
 
-            /* 启用刷新命令行模式 */
-            if (sh_hdl->port.clear_line)
-            {
-                sh_refresh_line(sh_hdl);
-            }
+        /* 启用刷新命令行模式 */
+        if (sh_hdl->port.clear_line)
+        {
+            sh_refresh_line(sh_hdl);
         }
     }
 }
@@ -525,7 +522,7 @@ static char *_parse_input(int *argc, const char *argv[], char *dest, const char 
     char *ret = dest;
     bool end = false;
     *argc = 0;
-    while (end == false && *argc < CONFIG_SH_MAX_PARAM)
+    while (*src != '\0' && end == false && *argc < CONFIG_SH_MAX_PARAM)
     {
         int len = 0;
 
@@ -2763,6 +2760,7 @@ void sh_ctrl_print_cmd_line(sh_t *sh_hdl)
     sh_echo(sh_hdl, line);
 
     sh_hdl->cmd_input = strlen(line);
+    sh_hdl->cmd_stored = sh_hdl->cmd_input;
     sh_hdl->sync_cursor = sh_hdl->cmd_input;
     _update_cursor(sh_hdl);
 }

@@ -62,7 +62,10 @@ typedef struct
 #pragma pack(pop)
 
 int usbport_init(void);
+void usbport_deinit(void);
 sb_data_port_t *usbport_bind(os_work_t *rx_resume_work);
+void usbport_unbind(sb_data_port_t *port);
+
 usbport_status_e usbport_get_state(void);
 
 // 读取flash layout信息
@@ -111,3 +114,12 @@ void _usbh_pre_disconnect_deivce(void);
 
 msc_file_info *msc_get_file_list(uint16_t *out_file_count, const excluding_file_item_t *excluding_files, uint8_t excluding_file_count);
 msc_file_info *msc_get_cached_file_list(uint16_t *out_file_count);
+typedef enum
+{
+    USB_CONNECTED_CDC = 0,
+    USB_CONNECTED_DFU = 1,
+    USB_CONNECTED_MSC = 2,
+    USB_CONNECTED_UNKNOWN = 3,
+} usb_connect_type_t;
+
+usb_connect_type_t usbport_get_usb_type(void);

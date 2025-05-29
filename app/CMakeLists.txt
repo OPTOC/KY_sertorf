@@ -6,6 +6,7 @@ list(APPEND incs "../components/system/source/shell")
 list(APPEND incs "drivers/data_port/usb-host")
 list(APPEND incs "drivers/data_port/ble_spp")
 list(APPEND incs "drivers/data_port/socket_inet")
+list(APPEND incs "lib-out")
 
 
 

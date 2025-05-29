@@ -22,6 +22,15 @@ void drv_misc_busy_wait(unsigned us);
 unsigned *drv_misc_bitband(void *mem);
 
 /**
+ * @brief 读取 MCU 身份信息的 MD5 值
+ * 
+ * @param out[out] 输出
+ * @retval 0 成功
+ * @retval -1 失败
+ */
+int drv_misc_read_id_md5(unsigned char out[16]);
+
+/**
  * @brief 设置中断向量地址
  *
  * @param vector 中断向量地址

@@ -40,9 +40,10 @@ typedef k_pipe_t   kk_pipe_t;
 #define kk_work_q_delete()        k_work_q_delete(WORK_Q_HDL)        // 删除一个工作队列的对象
 #define kk_work_q_is_valid()      k_work_q_is_valid(WORK_Q_HDL)      // 获取工作队列是否有效
 
-#define kk_work_create(work_handle, work_route, arg, priority) k_work_create(work_handle, #work_route, work_route, arg, priority) // 创建由工作队列管理的任务
-#define kk_work_delete(work_handle)                            k_work_delete(work_handle)                                         // 删除由工作队列管理的任务
-#define kk_work_submit(work_q_handle, work_handle, delay)      k_work_submit(work_q_handle, work_handle, delay)                   // 多少时间后唤醒任务
+#define kk_work_create(work_handle, work_route, arg, priority)                  k_work_create(work_handle, #work_route, work_route, arg, priority)                // 创建由工作队列管理的任务
+#define kk_work_create_default(work_handle, work_route, arg, priority, delay)   k_work_create_default(work_handle, #work_route, work_route, arg, priority, delay) // 创建由工作队列管理的任务，使用默认的工作队列
+#define kk_work_delete(work_handle)                                             k_work_delete(work_handle)                                                        // 删除由工作队列管理的任务
+#define kk_work_submit(work_q_handle, work_handle, delay)                       k_work_submit(work_q_handle, work_handle, delay)                                  // 多少时间后唤醒任务
 
 #define kk_work_is_valid(work_handle)    k_work_is_valid(work_handle)    // 获取任务对象是否有效
 #define kk_work_is_pending(work_handle)  k_work_is_pending(work_handle)  // 获取任务是否在就绪或延时的状态

@@ -495,7 +495,7 @@ int app_cfg_set_fc_protocol_type(uint8_t type)
 
 int app_cfg_set_led_strip_sw(uint8_t sw)
 {
-    s_cfg_app.strip_sw = !!sw;
+    s_cfg_app.led_strip_ctrl_sw = !!sw;
     app_cfg_do_save(100);
     return 0;
 }

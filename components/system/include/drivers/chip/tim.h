@@ -51,7 +51,7 @@ void drv_pwm_pin_configure(hal_id_t id, uint8_t pin);
 void drv_pwm_enable(hal_id_t id);
 void drv_pwm_disable(hal_id_t id);
 
-void drv_pwm_init(hal_id_t id, unsigned period_ns, unsigned reload_enable);
+void drv_pwm_init(hal_id_t id, unsigned channel_mask, unsigned period_ns, unsigned reload_enable);
 void drv_pwm_deinit(hal_id_t id);
 
 int drv_pwm_irq_callback_enable(hal_id_t id, tim_isr_cb_fn cb);
