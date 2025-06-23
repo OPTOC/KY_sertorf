@@ -1194,3 +1194,17 @@ const uint8_t *ble_server_get_mac(void)
 {
     return s_mac;
 }
+
+/**
+ * @brief 获取远程设备的 MAC 地址
+ *
+ * @return const uint8_t* MAC[6]
+ */
+void ble_server_get_remote_mac(uint8_t *mac)
+{
+    if (mac == NULL)
+    {
+        return;
+    }
+    memcpy(mac, spp_remote_bda, sizeof(esp_bd_addr_t));
+}

@@ -48,3 +48,4 @@ ble_server_status_t ble_server_get_gap_status(void);
 uint32_t ble_server_get_mtu(void);
 
 const uint8_t *ble_server_get_mac(void);
+void ble_server_get_remote_mac(uint8_t *mac);

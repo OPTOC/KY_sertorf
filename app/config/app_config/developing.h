@@ -50,9 +50,21 @@ static cfg_app_t const s_cfg_app_default = {
         .ble = 1,         // 使用 BLE
         .ap = 0,          // 使用 WIFI AP 模式
         .sta = 0,         // 使用 WIFI STA 模式
+
+        .strip_pwrup = 0,         // 使用灯带上电效果
+        .strip_show_rf = 0,       // 在灯带中用一个灯来显示射频数据接口状态的灯效图层
+        .strip_link_fc = 0,       // 开启灯带联动飞控
+        .ws2812_bat_led_mode = 0, // 电量灯效, 0: 关闭, 1: 普通飞控, 2: 竞速飞控, 3: 固定翼飞控
     },
-    .armed2close_rf_sw = 1, // 解锁后自动关闭射频功能的开关，0:关, 1:开
+    .ws2812_bat_led_direction = 0,    // 0: 正向，1: 反向(正反向是指灯珠的连接方式，正向是指从第一个灯珠开始，反向是指从最后一个灯珠开始)
+    .ws2812_bat_led_color = 0xFFFFFF, // 电量灯颜色, RGB颜色值,如 0xFFFFFF 代表白色(默认)
+    .temperature_log = {
+        .temp_log_on = 0,    // 温度日志开关
+        .temp_log_index = 0, // 温度日志最新索引
+    },
+    .armed2close_rf_sw = 0,   // 解锁后自动关闭射频功能的开关，0:关, 1:开
     .product_id = PRODUCT_ID, // 产品 ID
+    .gyro_heat_value = 0,     //  陀螺仪加热值,单位温度,0为关闭,最大值为80℃
 };
 
 #endif

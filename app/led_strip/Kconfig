@@ -7,7 +7,7 @@ config LED_STRIP_MAX_LEDS
 config LED_STRIP_MIN_LEDS
 	depends on CAP_LED_STRIP
 	int "最小灯珠数"
-	range 1 64
+	range 1 68
 	default 64
 
 config LED_STRIP_DEFAULT_LEDS
