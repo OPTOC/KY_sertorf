@@ -12,6 +12,7 @@ list(APPEND incs "lib-out")
 
 list(APPEND srcs "app_main.c")
 list(APPEND srcs "app_info.c")
+list(APPEND srcs "ota.c")
 list(APPEND srcs "console.c")
 list(APPEND srcs "drivers/data_port/sb_data_port.c")
 list(APPEND srcs "drivers/data_port/uart/uart_port.c")

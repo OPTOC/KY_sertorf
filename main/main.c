@@ -33,9 +33,6 @@ static void _init_prev_nvs(void)
 
 int app_main(void)
 {
-    /* ota */
-    ota_partition_check();
-
     /* 初始化平台相关 */
     _init_prev_nvs();
 
