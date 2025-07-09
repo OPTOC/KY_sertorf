@@ -1,4 +1,5 @@
 list(APPEND incs ".")
+list(APPEND incs "../components/lib")
 list(APPEND incs "../components/system/include")
 list(APPEND incs "../components/system/source")
 list(APPEND incs "../components/system/source/k_kit")
@@ -6,7 +7,6 @@ list(APPEND incs "../components/system/source/shell")
 list(APPEND incs "drivers/data_port/usb-host")
 list(APPEND incs "drivers/data_port/ble_spp")
 list(APPEND incs "drivers/data_port/socket_inet")
-list(APPEND incs "lib-out")
 
 
 
@@ -22,7 +22,9 @@ list(APPEND srcs "button/button.c")
 list(APPEND srcs "button/multi_button.c")
 list(APPEND srcs "config/board_config.c")
 list(APPEND srcs "config/app_config.c")
+list(APPEND srcs "config/app_log.c")
 list(APPEND srcs "utils/crc.c")
+list(APPEND srcs "utils/sb_aes.c")
 
 if(CONFIG_BUILD_BLE)
 list(APPEND srcs "drivers/data_port/ble_spp/ble_spp_server.c")
