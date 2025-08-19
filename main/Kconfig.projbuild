@@ -16,6 +16,9 @@ menu "APP 配置"
 
 		config BOARD_NAME_DEVKIT_ESP32S3
 		bool "ESP32S3 开发板"
+
+		config BOARD_NAME_SERTRF_ESP32C3
+		bool "ESP32C3 开发串口转射频"
 	endchoice
 
 	# 选择产品描述符
@@ -33,6 +36,11 @@ menu "APP 配置"
 
 		config PRODUCT_ID_SBDEMO
 			bool "识别号: SBDEMO 开发中"
+			help
+				仅用于开发示例的产品描述符
+
+		config PRODUCT_ID_SERTRF
+			bool "识别号: SERTRF 开发串口转射频中"
 			help
 				仅用于开发示例的产品描述符
 	endchoice
