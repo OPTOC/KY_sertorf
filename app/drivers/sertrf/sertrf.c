@@ -33,6 +33,14 @@ void embedded_thread(void* arg)
             uint8_t data[embedded_size];
             embedded_device_read(&sertrf.device, data, embedded_size);
             SYS_LOG_INF("data : %s", data);
+            pc_device_write(&sertrf.device, data, embedded_size);
+        }
+        embedded_size = pc_device_get_rx_length(&sertrf.device);
+        if(embedded_size > 0)
+        {
+            uint8_t data[embedded_size];
+            pc_device_read(&sertrf.device, data, embedded_size);
+            SYS_LOG_INF("data : %s", data);
             embedded_device_write(&sertrf.device, data, embedded_size);
         }
         //需要添加一些延时，否则会卡死，导致看门狗复位
