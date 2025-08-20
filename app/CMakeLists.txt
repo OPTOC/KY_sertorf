@@ -30,6 +30,9 @@ list(APPEND srcs "utils/sb_aes.c")
 list(APPEND srcs "drivers/sertrf/sertrf.c")
 list(APPEND srcs "drivers/sertrf/device.c")
 
+list(APPEND srcs "drivers/led_strip/led_strip.c")
+list(APPEND srcs "drivers/led_strip/led_strip_encoder.c")
+
 if(CONFIG_BUILD_BLE)
 list(APPEND srcs "drivers/data_port/ble_spp/ble_spp_server.c")
 list(APPEND srcs "drivers/data_port/ble_spp/ble_spp_server_shell.c")

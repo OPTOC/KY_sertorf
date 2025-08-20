@@ -1,7 +1,7 @@
 #pragma once
 
 #include "device.h"
-
+#include "../led_strip/led_strip.h"
 
 typedef struct 
 {

@@ -10,7 +10,8 @@ void sertrf_init(void)
     {
         SYS_LOG_WRN("device init error");
     }
-
+    //RGB灯
+    work_rgb_led_start();
     sertrf_start();
 }
 void sertrf_start(void)
