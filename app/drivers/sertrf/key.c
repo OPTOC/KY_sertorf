@@ -1,0 +1,162 @@
+#include "key.h"
+
+button_t btn;
+
+cfg_board_pin_io_t key_switch = {
+    .pin  = 9,
+    .en_lev = 0,};
+// 新增事件类型
+// EVT_DOUBLE_CLICK: 双击
+// EVT_SINGLE_LONG_PRESS: 单击后长按
+
+bool key_single_click = 0,key_press_down = 0,key_press_up = 0;
+
+
+// 用户在此处理按键事件
+static void my_button_handler(button_event_t evt) {
+    switch (evt) {
+        case EVT_PRESS_DOWN:         //按下  
+            // SYS_LOG_INF("[Event] PRESS_DOWN");  
+            key_press_down = true;
+            key_press_up = false;
+            break;
+        case EVT_PRESS_UP:           //松开    
+            // SYS_LOG_INF("[Event] PRESS_UP");  
+            key_press_up = true;
+            key_press_down = false;
+            break;
+        case EVT_SINGLE_CLICK:       //单击
+            key_single_click = true;
+            // SYS_LOG_INF("[Event] SINGLE_CLICK"); 
+            break;
+        case EVT_DOUBLE_CLICK:        //双击
+            // SYS_LOG_INF("[Event] DOUBLE_CLICK"); 
+            break;
+        case EVT_LONG_PRESS:         //长按
+            // SYS_LOG_INF("[Event] LONG_PRESS");   
+            break;
+        case EVT_SINGLE_LONG_PRESS:     //单击后长按
+            wifi_mode_switch(NULL);
+            SYS_LOG_INF("[Event] SINGLE_LONG_PRESS"); 
+            break;
+        default: break;
+    }
+}
+
+// 初始化按键
+static void button_init(button_t *btn, bool (*read_pin)(void), button_cb_t cb) {
+    btn->read_pin      = read_pin;
+    btn->callback      = cb;
+    btn->stable_state  = read_pin() ? 1 : 0;
+    btn->debounce_cnt  = 0;
+    btn->tick_cnt      = 0;
+    btn->state         = 0;
+    btn->click_count   = 0; // 新增计数
+}
+
+// 每次调用间隔 5ms (os_work_later 参数)
+static void button_scan(button_t *btn) {
+    bool level = btn->read_pin();
+
+    // 防抖
+    if (level != btn->stable_state) {
+        if (++btn->debounce_cnt >= DEBOUNCE_TICKS) {
+            btn->stable_state = level;
+            btn->debounce_cnt = 0;
+        }
+    } else {
+        btn->debounce_cnt = 0;
+    }
+
+    switch (btn->state) {
+    case 0: // 空闲->按下
+        if (btn->stable_state) {
+            btn->callback(EVT_PRESS_DOWN);
+            btn->tick_cnt = 0;
+            btn->state = 1;
+        }
+        break;
+
+    case 1: // 按下计时
+        btn->tick_cnt++;
+        if (!btn->stable_state) {
+            // 松开
+            btn->callback(EVT_PRESS_UP);
+            if (btn->tick_cnt < LONG_PRESS_TICKS) {
+                // 短按，统计点击次数
+                btn->click_count++;
+                btn->tick_cnt = 0;
+                btn->state = 2; // 等待双击
+            } else {
+                // 长按释放
+                btn->callback(EVT_LONG_PRESS);
+                btn->click_count = 0;
+                btn->state = 0;
+            }
+        } else if (btn->tick_cnt >= LONG_PRESS_TICKS) {
+            // 长按开始
+            // 可加 EVT_LONG_PRESS_START 如需区分开始和持续
+        }
+        break;
+
+    case 2: // 等待双击或单击后长按
+        btn->tick_cnt++;
+        if (btn->stable_state) {
+            // 再次按下
+            if (btn->click_count == 1) {
+                btn->callback(EVT_PRESS_DOWN);
+                btn->state = 3; // 第二次按下
+                btn->tick_cnt = 0;
+            }
+        } else if (btn->tick_cnt > DOUBLE_CLICK_WINDOW) {
+            // 超过双击时间窗口
+            if (btn->click_count == 1) {
+                btn->callback(EVT_SINGLE_CLICK);
+            }
+            btn->click_count = 0;
+            btn->state = 0;
+        }
+        break;
+
+    case 3: // 第二次按下状态
+        btn->tick_cnt++;
+        if (!btn->stable_state) {
+            // 第二次松开 -> 双击
+            btn->callback(EVT_PRESS_UP);
+            if (btn->tick_cnt < LONG_PRESS_TICKS) {
+                btn->callback(EVT_DOUBLE_CLICK);
+            } else {
+                // 单击后长按
+                btn->callback(EVT_SINGLE_LONG_PRESS);
+            }
+            btn->click_count = 0;
+            btn->state = 0;
+        }
+        break;
+
+    default:
+        btn->state = 0;
+        btn->click_count = 0;
+        break;
+    }
+}
+
+static bool read_button_pin(void) {
+    // HAL_GPIO_ReadPin == GPIO_PIN_SET(1) 时，表示松开
+    // return pin_get_valid(&g_cfg_board->key_switch_mode);
+    return pin_get_valid(&key_switch);
+}
+
+//添加自定义初始化
+void _work_button(void *arg) {
+    button_scan(&btn);
+    os_work_later(10);
+}
+
+void button_work_init() {
+    button_init(&btn, read_button_pin, my_button_handler);
+
+    static os_work_t work_handler_button;
+    os_work_create(&work_handler_button, "work-button", _work_button, NULL, OS_PRIORITY_NORMAL);
+    os_work_submit(default_os_work_q_hdl, &work_handler_button, 10);
+}
