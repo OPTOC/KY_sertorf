@@ -11,10 +11,12 @@ uint16_t toggle_cycle = 1000;
 static uint8_t rgb_color_index = RGB_COLOR_RAD;
 
 rgb_color_t rgb_color_rad = {0,255,0,0,0};
+rgb_color_t rgb_color_orange = {0,255,80,0,0};
 rgb_color_t rgb_color_green = {0,0,255,0,0};
 rgb_color_t rgb_color_blue = {0,0,0,255,0};
-
-
+rgb_color_t rgb_color_cyan = {0,0,255,255,0};
+rgb_color_t rgb_color_purple = {0,255,0,255,0};
+rgb_color_t rgb_color_white = {0,255,255,255,0};
 
 void led_strip_init(void)
 {
@@ -71,8 +73,20 @@ void _work_rgb_led(void *arg)
     case RGB_COLOR_RAD:
         expression = &rgb_color_rad;
         break;
+    case RGB_COLOR_ORANGE:
+        expression = &rgb_color_orange;
+        break;
     case RGB_COLOR_GREEN:
         expression = &rgb_color_green;
+        break;
+    case RGB_COLOR_WHITE:
+        expression = &rgb_color_white;
+        break;
+    case RGB_COLOR_PURPLE:
+        expression = &rgb_color_purple;
+        break;
+    case RGB_COLOR_CYAN:
+        expression = &rgb_color_cyan;
         break;
     case RGB_COLOR_BLUE:
         expression = &rgb_color_blue;
