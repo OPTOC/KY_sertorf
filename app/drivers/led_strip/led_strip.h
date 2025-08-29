@@ -30,6 +30,9 @@ typedef struct rgb_color_s
     uint8_t green;
     uint8_t blue;
     uint8_t toggle_flag;
+    uint8_t color_cnt;
+    uint8_t colortoggle_speed;
+    
 }rgb_color_t;
 
 typedef enum
@@ -41,6 +44,8 @@ typedef enum
     RGB_COLOR_PURPLE,
     RGB_COLOR_CYAN,
     RGB_COLOR_BLUE,
+    RGB_COLOR_GREEN_WHITE,
+    RGB_COLOR_GREEN_PURPLE,
 }RGB_COLOR;
 
 void led_strip_init(void);
