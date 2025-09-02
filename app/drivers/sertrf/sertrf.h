@@ -3,6 +3,8 @@
 #include "device.h"
 #include "../led_strip/led_strip.h"
 #include "key.h"
+#include "protocol/p_protocol.h"
+
 typedef struct 
 {
     device_t device;
