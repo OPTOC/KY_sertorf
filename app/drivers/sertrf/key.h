@@ -10,7 +10,7 @@
 #include "sys_log.h"
 #include "os/os.h"
 #include "device.h"
-
+#include "../led_strip/led_strip.h"
 // 按键事件类型
 typedef enum {
     EVT_NONE = 0,           // 无事件
