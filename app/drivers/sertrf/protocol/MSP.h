@@ -318,8 +318,9 @@ void msp_recv_loop(msp_port_t *msp);
  * @param msp 接口
  * @param data 接收数据
  * @param size 接收数据长度
+ * @retval 解析成功次数
  */
-void msp_recv_buf(msp_port_t *msp,void *data, uint32_t size);
+int msp_recv_buf(msp_port_t *msp,void *data, uint32_t size);
 /**
  * @brief MSP数据包解析
  * 

@@ -128,10 +128,27 @@ void Protocol_buf_decode(void* data, uint32_t size)
             protocol.pro_type = Protocol_buf_search(data, size);
             break;
         case PROTOCOL_MSP:
-            msp_recv_buf(&protocol.msp, data, size);
+            protocol.analysis_sussess_count += msp_recv_buf(&protocol.msp, data, size);
             break;
         case PROTOCOL_MAVLINK:
-            mavlink_recv_buf(&protocol.mavlink_device, data, size);
+            protocol.analysis_sussess_count += mavlink_recv_buf(&protocol.mavlink_device, data, size);
             break;
     }
+}
+
+protocol_status_t get_protocol_status(void)
+{
+    protocol.protocol_status = PROTOCOL_STATUS_OK;
+
+    if(protocol.pro_type == PROTOCOL_IDLE)
+    {
+        protocol.protocol_status = PROTOCOL_STATUS_TYPE_IDLE;
+    } else if(protocol.analysis_sussess_count == 0)
+    {   
+        protocol.protocol_status = PROTOCOL_STATUS_NO_DATA;
+    }
+
+    protocol.analysis_sussess_count = 0;
+
+    return protocol.protocol_status;
 }

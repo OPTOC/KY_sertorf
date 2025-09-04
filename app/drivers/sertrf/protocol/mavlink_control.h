@@ -101,7 +101,8 @@ void mavlink_recv_loop(mavlink_device_t* mavlink_device);
  * @param mavlink_device 接口
  * @param data 数据
  * @param size 大小
+ * @retval 解析成功次数
  */
-void mavlink_recv_buf(mavlink_device_t* mavlink_device, void *data, uint32_t size);
+int mavlink_recv_buf(mavlink_device_t* mavlink_device, void *data, uint32_t size);
 
 #endif
