@@ -35,7 +35,7 @@ list(APPEND srcs "drivers/sertrf/ota_u.c")
 list(APPEND srcs "drivers/sertrf/protocol/MSP.c")
 list(APPEND srcs "drivers/sertrf/protocol/p_protocol.c")
 list(APPEND srcs "drivers/sertrf/protocol/mavlink_control.c")
-
+list(APPEND srcs "drivers/sertrf/protocol/resend_protl.c")
 
 list(APPEND srcs "drivers/led_strip/led_strip.c")
 list(APPEND srcs "drivers/led_strip/led_strip_encoder.c")
