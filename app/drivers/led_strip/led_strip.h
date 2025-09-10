@@ -37,7 +37,8 @@ typedef struct rgb_color_s
 
 typedef enum
 {
-    RGB_COLOR_RAD = 0,
+    RGB_COLOR_NONE = 0,
+    RGB_COLOR_RAD,
     RGB_COLOR_ORANGE,
     RGB_COLOR_GREEN,
     RGB_COLOR_WHITE,
@@ -55,3 +56,5 @@ void _work_rgb_led(void *arg);
 void rgb_update_cyle(uint16_t cyle);
 void rgb_toggle(rgb_color_t* rgb_color);
 void rgb_color_change(uint8_t index, uint8_t color);
+void rgb_Indicator_light_on(uint8_t index, uint8_t color, uint16_t cyle);
+void rgb_Indicator_light_off(uint8_t index);
