@@ -17,6 +17,10 @@ typedef struct
 }ota_u_t;
 
 /**
+ * @brief 获取当前ota信息
+ */
+void get_partition_status(ota_u_t* otau);
+/**
  * @brief OTA初始化
  * 
  * @param otau
