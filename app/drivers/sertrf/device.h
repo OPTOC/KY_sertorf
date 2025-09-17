@@ -9,6 +9,10 @@
 #include "../data_port/socket_inet/socket_inet.h"
 #include "sys_log.h"
 
+#define PRODUCT0 0x24
+#define PRODUCT1 0x78
+#define VERSIONS 0X01
+
 #define UART_ENABLE 1
 #define BLE_ENABLE 1
 #define WIFI_ENABLE 1
