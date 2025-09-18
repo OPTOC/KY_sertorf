@@ -7,6 +7,8 @@
 #include "../data_port/socket_inet/socket_inet_server_shell.h"
 #include "../data_port/socket_inet/wifi.h"
 #include "../data_port/socket_inet/socket_inet.h"
+#include "../../config/app_config.h"
+#include "../../config/board_config.h"
 #include "sys_log.h"
 
 #define PRODUCT0 0x24

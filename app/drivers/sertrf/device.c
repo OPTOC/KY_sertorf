@@ -104,7 +104,7 @@ static void _sb_manufacturer_encode(uint8_t manufacturer_data[20])
 uint8_t ble_init(init_device_t *port)
 {
     ble_server_init_t ble_init_param = {
-        .device_name = "Sertorf",                // 设备名
+        .device_name = g_cfg_app->device_name_ble,                // 设备名
         .manufacturer_data = _sb_manufacturer_encode, // 回调函数，生成 manufacturer[20] 设置厂商数据
         .connect_cb = ble_server_connect_handler,                           // 回调函数， NULL 值可用
     };
@@ -198,25 +198,30 @@ uint8_t wifi_init(init_device_t *port)
         /* 初始化 WIFI */
     wifi_init_t init_struct = {
         .ap = {
-            .ssid = "Sertorf",    /**< SSID of soft-AP. If ssid_len field is 0, this must be a Null terminated string. Otherwise, length is set according to ssid_len. */
-            .password = "", /**< Password of soft-AP. */
-            .ip_v4 = {192, 168, 1, 1},
-            .gw_v4 = {192, 168, 1, 1},
+            .ssid = {0},   
+            .password = {0}, /**< Password of soft-AP. */
+            .ip_v4 = {0},
+            .gw_v4 = {0},
             .mask_v4 = {255, 255, 255, 0},
             .max_connection = 1,
             .connect_cb = wifi_ap_connect_handler,
         },
         .sta = {
-#if 0
-            .ssid = "KFXJ",
-            .password = "Kfdx201*",
-#else
-            .ssid = "Sertorf_sta",
-            .password = "12345678",
-#endif
+            .ssid = {0},
+            .password = {0},
             .connect_cb = wifi_sta_connect_handler,
         },
     };
+    //设置wifi参数
+    memcpy(&init_struct.ap.ssid, g_cfg_app->app_config_wifi_para.wifi_ap_ssid, 32);
+    memcpy(&init_struct.ap.password, g_cfg_app->app_config_wifi_para.wifi_ap_password, 64);
+    memcpy(&init_struct.ap.ip_v4, g_cfg_app->wifi_ap_ipv4, 4);
+    memcpy(&init_struct.ap.gw_v4, g_cfg_app->wifi_ap_ipv4, 4);
+
+    memcpy(&init_struct.sta.ssid, g_cfg_app->app_config_wifi_para.wifi_sta_ssid, 32);
+    memcpy(&init_struct.sta.password, g_cfg_app->app_config_wifi_para.wifi_sta_password, 64);
+    
+
     wifi_netif_init(&init_struct);
 
     wifi_set_mode(WIFI_NETIF_MODE_AP);
