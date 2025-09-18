@@ -38,14 +38,14 @@ int resend_encode(resend_device_t *resend_device, void *out, uint8_t cmd, void* 
     // retry_cnt
     c[4] = resend_device->tx_frame.retry_cnt;
     // len big endian
-    c[5] = (uint8_t)((len >> 8) & 0xFF);
-    c[6] = (uint8_t)(len & 0xFF);
+    c[5] = (uint8_t)((len) & 0xFF);
+    c[6] = (uint8_t)((len >> 8) & 0xFF);
     // payload
     if (len > 0 && data) memcpy(&c[7], data, len);
     // compute crc over seq..payload (i.e. bytes p+1 .. p+5+len)
     uint16_t crc = fmav_crc_calculate(&c[2], 5 + len);
-    c[7 + len] = (uint8_t)((crc >> 8) & 0xFF);
-    c[7 + len + 1] = (uint8_t)(crc & 0xFF);
+    c[7 + len] = (uint8_t)(crc & 0xFF);
+    c[7 + len + 1] = (uint8_t)((crc >> 8) & 0xFF);
 
     return (int)(len + RESEND_MAX_PAYLOAD);
 }
@@ -91,12 +91,12 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
             break;
         case RESEND_LEN_1:
             resend_device->rx_frame.len = 0;
-            resend_device->rx_frame.len = (uint16_t)(c << 8);
+            resend_device->rx_frame.len |= c; 
             fmav_crc_accumulate(&frame_crc, c);
             resend_device->status.c_state = RESEND_LEN_2;
             break;
         case RESEND_LEN_2:
-            resend_device->rx_frame.len |= c;
+            resend_device->rx_frame.len |= (uint16_t)(c << 8);;
             fmav_crc_accumulate(&frame_crc, c);
             if(resend_device->rx_frame.len > 0)
             {
@@ -118,14 +118,14 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
             }
             break;
         case RESEND_CRC_1:
-            if((uint8_t)(frame_crc >> 8 & 0xFF) == c){
+            if((uint8_t)(frame_crc) == c){
                 resend_device->status.c_state = RESEND_CRC_2;
             }else{
                 resend_device->status.c_state = RESEND_IDLE;
             }
             break;
         case RESEND_CRC_2:
-            if((uint8_t)(frame_crc) == c){
+            if((uint8_t)(frame_crc >> 8 & 0xFF) == c){
                 resend_device->status.c_state = RESEND_IDLE;
                 resend_device->rx_frame.crc = frame_crc;
                 if(resend_device->rx_frame.cmd != RESEND_CMD_DATA && resend_device->rx_frame.cmd != RESEND_CMD_ACK && resend_device->rx_frame.retry_cnt == 0)
@@ -242,8 +242,15 @@ int resend_parse_data(resend_device_t *resend_device)
             printf("ACK\n");
             resend_device->status.ack_flag = 0;
             break;
+        case RESEND_CMD_GET_STATUS:
+            resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+            resend_device->handle_flag = RESEND_CMD_GET_STATUS;
+            break;
         case RESEND_CMD_STATUS:
             resend_set(resend_device);
+            resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+            break;
+        case RESEND_CMD_SET_STATUS:
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_DATA_ACK:
