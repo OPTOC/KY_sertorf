@@ -135,7 +135,10 @@ void Protocol_buf_decode(void* data, uint32_t size)
             break;
     }
 }
-
+void protocol_set_message_status(message_status_m status)
+{
+    protocol.message_status = status;
+}
 protocol_status_t get_protocol_status(void)
 {
     protocol.protocol_status = PROTOCOL_STATUS_OK;
@@ -146,6 +149,9 @@ protocol_status_t get_protocol_status(void)
     } else if(protocol.analysis_sussess_count == 0)
     {   
         protocol.protocol_status = PROTOCOL_STATUS_NO_DATA;
+    } else if(protocol.message_status == MESSAGE_OTA)
+    {
+        protocol.protocol_status = PROTOCOL_STATUS_IN_OTA;
     }
 
     protocol.analysis_sussess_count = 0;
