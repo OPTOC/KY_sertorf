@@ -269,6 +269,17 @@ int resend_parse_data(resend_device_t *resend_device)
             break;
         case RESEND_CMD_OTA_END:
             break;
+        case RESEND_CMD_FC_ISP_GET_PARAM:
+            //针对ISP的应答
+            resend_device->status.ack_flag = 0;
+            break;
+        case RESEND_CMD_FC_ISP_START:
+            resend_device->handle_flag = RESEND_CMD_FC_ISP_GET_PARAM;
+            break;
+        case RESEND_CMD_FC_ISP_DATA:
+            break;
+        case RESEND_CMD_FC_ISP_END:
+            break;
         default:
             break;
     }

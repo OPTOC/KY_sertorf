@@ -37,7 +37,12 @@ typedef enum
     RESEND_CMD_OTA_GET_PARAM = 0x010,
     RESEND_CMD_OTA_START = 0x011,
     RESEND_CMD_OTA_DATA = 0x012,
-    RESEND_CMD_OTA_END = 0x013
+    RESEND_CMD_OTA_END = 0x013,
+
+    RESEND_CMD_FC_ISP_GET_PARAM = 0x020,
+    RESEND_CMD_FC_ISP_START = 0x021,
+    RESEND_CMD_FC_ISP_DATA = 0x022,
+    RESEND_CMD_FC_ISP_END = 0x023
 }resend_cmd_type_e;
 //  帧解析状态
 typedef enum
