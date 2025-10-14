@@ -26,3 +26,6 @@ sb_data_port_t *sb_uart_port_bind(int uartNum,
                                   os_work_t *rx_resume_work);
 
 void sb_uart_port_unbind(sb_data_port_t *port);
+
+//切换校验方式
+void uart_set_parity_switch(sb_data_port_t *port, uint8_t parity);
