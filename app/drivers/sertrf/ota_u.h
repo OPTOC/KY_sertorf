@@ -15,7 +15,7 @@ typedef struct
     esp_ota_handle_t ota_handle;
     int total_size;
     uint16_t ota_data_cnt;
-    uint8_t ota_buff[20480 + 512];
+    // uint8_t ota_buff[20480 + 512];
 }ota_u_t;
 
 typedef struct 
