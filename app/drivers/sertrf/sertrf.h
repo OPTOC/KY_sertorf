@@ -54,6 +54,11 @@ void sertrf_start(void);
 void sertrf_stop(void);
 
 /**
+ * @brief 射频模块开关
+ */
+void sertrf_rf_switch(uint8_t on);
+
+/**
  * @brief 模块数据查看
 */
 void sertrf_status(void);
@@ -81,12 +86,5 @@ void task_thread(void* arg);
  * @param connect 连接状态
 */
 void pc_link_rgb_color(device_t* device);
-/**
- * @brief 打印时间间隔
-*/
-void printf_chill_time(uint8_t chill_time, uint16_t type);
-/**
- * @brief 字符串转十进制
- */
-uint32_t parse_hex_or_dec(const char *s);
+
 
