@@ -17,6 +17,8 @@
 void pin_cfg_input(const cfg_board_pin_io_t *pin);
 bool pin_get_valid(const cfg_board_pin_io_t *pin);
 
+
+void gpio_to_high_z(const cfg_board_pin_io_t *pin);
 void pin_cfg_output(const cfg_board_pin_io_t *pin);
 void pin_set_valid(const cfg_board_pin_io_t *pin, bool en);
 
