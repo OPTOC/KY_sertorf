@@ -71,7 +71,7 @@ int send_cmd_wait(stmisp_device_t *stmisp_device, uint8_t cmd, uint32_t timeout)
     switch(ack)
     {
         case 1:
-            printf("stmisp: ACK to cmd 0x%02x\n", cmd);
+            // printf("stmisp: ACK to cmd 0x%02x\n", cmd);
             return 1;
         case 2:
             printf("stmisp: NACK to cmd 0x%02x\n", cmd);
@@ -235,7 +235,7 @@ int cmd_write_memory(stmisp_device_t *stmisp_device, uint32_t addr, const uint8_
             stmisp_device->send((void *)&data[idx], chunk, 0);
             stmisp_device->send(&cs, 1, 0);
 
-            if(wait_ack(stmisp_device, 5000) != 1) return 0;
+            if(wait_ack(stmisp_device, 1000) != 1) return 0;
             //是否需要校验写入的数据块
             if (verify)
             {

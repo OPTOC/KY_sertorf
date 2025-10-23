@@ -18,6 +18,8 @@ typedef enum
     DATA_HANDLE_IDLE = 0,
     DATA_HANDLE_OTA_DATA,
     DATA_HANDLE_OTA_DATA_END,
+    DATA_HANDLE_ISP_DATA,
+    DATA_HANDLE_ISP_DATA_END
 }data_handle_e;
 typedef struct 
 {
