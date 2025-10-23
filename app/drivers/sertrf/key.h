@@ -59,3 +59,5 @@ void boot_set(uint8_t value);
  * @brief 设置boot按键为高阻态
  */
 void boot_set_high_z(void);
+
+void key_test(void);
