@@ -48,15 +48,21 @@ typedef struct
     // 环形buff
     RingBuffer data_handle_buffer;
     uint32_t fc_address;
+
+    // efuse MAC 地址
+    uint8_t efuse_mac[6];
+    uint8_t efuse_mac_encrypt[6];
+
 }sertrf_t;
 
-typedef struct 
+typedef struct __attribute__((packed))
 {
     char ble_name[32];
     char wifi_ap_ssid[32];
     char wifi_ap_password[32];
     char wifi_sta_ssid[32];
     char wifi_sta_password[32];
+    uint8_t efuse_mac_encrypt[6];
 }sertrf_stauct_t;
 /**
  * @brief 模块初始化
