@@ -77,6 +77,8 @@ typedef struct
     // 记录错误信息
     protocol_status_e fc_protocol_status; //飞控连接端的协议状态
 
+    // 判断是否使用强刷固件
+    uint8_t force_update;
 }sertrf_t;
 
 typedef struct __attribute__((packed))
