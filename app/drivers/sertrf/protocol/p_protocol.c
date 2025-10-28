@@ -146,7 +146,7 @@ protocol_status_e get_protocol_status(void)
     protocol.protocol_status = PROTOCOL_STATUS_OK;
 
     // 先OTA升级、未知协议、未收到飞控数据
-    if(protocol.message_status == MESSAGE_OTA)
+    if(protocol.message_status == MESSAGE_OTA || protocol.message_status == MESSAGE_FC_ISP)
     {
         protocol.protocol_status = PROTOCOL_STATUS_IN_OTA;
     }
