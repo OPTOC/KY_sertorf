@@ -60,6 +60,7 @@ typedef struct
 
 typedef enum
 {
+    RC_OFF_NONE,
     WIFI_NETIF_MODE_AP,
     WIFI_NETIF_MODE_STA,
 } wifi_netif_mode_t;

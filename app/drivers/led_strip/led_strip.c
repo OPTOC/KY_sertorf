@@ -19,6 +19,7 @@ uint16_t toggle_cycle = 1000;
 bool toggle_flag[EXAMPLE_LED_NUMBERS] = {true,true};
 bool toggle_flag_lat[EXAMPLE_LED_NUMBERS] = {true,true};
 
+rgb_color_t rgb_color_none = {0,0,0,0,0,1,0,RGB_COLOR_NONE};
 rgb_color_t rgb_color_rad = {0,255,0,0,0,1,0,RGB_COLOR_RAD};
 rgb_color_t rgb_color_orange = {0,255,80,0,0,1,0,RGB_COLOR_ORANGE};
 rgb_color_t rgb_color_green = {0,0,255,0,0,1,0,RGB_COLOR_GREEN};
@@ -104,6 +105,9 @@ void rgb_color_change(uint8_t index, uint8_t color)
     {
         switch(color)
         {
+                case RGB_COLOR_NONE:
+                    memcpy(&expression[index], &rgb_color_none, sizeof(rgb_color_none));
+                    break;
                 case RGB_COLOR_RAD:
                     memcpy(&expression[index], &rgb_color_rad, sizeof(rgb_color_rad));
                     break;
