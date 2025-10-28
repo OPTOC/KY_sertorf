@@ -12,7 +12,7 @@ void switch_to_ota(const char *target_label)
         return;
     }
 
-    SYS_LOG_INF("Switching to %s at 0x%x", target_partition->label, target_partition->address);
+    SYS_LOG_DBG("Switching to %s at 0x%x", target_partition->label, target_partition->address);
 
     // 设置下次启动分区
     esp_err_t err = esp_ota_set_boot_partition(target_partition);
@@ -21,7 +21,7 @@ void switch_to_ota(const char *target_label)
         return;
     }
 
-    SYS_LOG_INF( "Switch successful, rebooting...");
+    SYS_LOG_DBG( "Switch successful, rebooting...");
     esp_restart();
 }
 // 获取ota信息
@@ -41,7 +41,7 @@ void get_partition_status(ota_u_t* otau)
         otau->update = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
                         ESP_PARTITION_SUBTYPE_ANY, OTA_TAG_0);
     }
-    SYS_LOG_INF("Running partition: %s at 0x%x", otau->running->label, otau->running->address);
+    SYS_LOG_DBG("Running partition: %s at 0x%x", otau->running->label, otau->running->address);
 }
 void otau_init(ota_u_t* otau)
 {
@@ -50,7 +50,7 @@ void otau_init(ota_u_t* otau)
         SYS_LOG_ERR("esp_ota_begin failed!");
         return;
     }
-    SYS_LOG_INF("Starting OTA update...");
+    SYS_LOG_DBG("Starting OTA update...");
 }
 uint8_t otau_write(ota_u_t* otau, void* data, uint32_t size)
 {
@@ -61,7 +61,7 @@ uint8_t otau_write(ota_u_t* otau, void* data, uint32_t size)
         return 1;
     }
     otau->total_size += size;
-    SYS_LOG_INF( "Received: %d bytes, Total: %d bytes", size, otau->total_size);
+    SYS_LOG_DBG( "Received: %d bytes, Total: %d bytes", size, otau->total_size);
     return 0;
 }
 uint8_t otau_end(ota_u_t* otau)
@@ -74,6 +74,6 @@ uint8_t otau_end(ota_u_t* otau)
         SYS_LOG_ERR("esp_ota_set_boot_partition failed!");
         return 1;
     }
-    SYS_LOG_INF("OTA update successful! Rebooting...");
+    SYS_LOG_DBG("OTA update successful! Rebooting...");
     return 0;
 }

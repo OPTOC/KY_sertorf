@@ -22,13 +22,13 @@ void printf_chill_time(uint8_t chill_time, uint16_t type)
     type_cnt_time[chill_time] += now_time - last_time[chill_time];
     if(cnt[chill_time] % type == 0 && type_cnt_time[chill_time] / type >= now_time - last_time[chill_time] - 1)
     {
-        SYS_LOG_INF("TIME_CHILL%d : %d : %d\n",chill_time, now_time - last_time[chill_time], type_cnt_time[chill_time]);
+        SYS_LOG_DBG("TIME_CHILL%d : %d : %d\n",chill_time, now_time - last_time[chill_time], type_cnt_time[chill_time]);
         cnt[chill_time] = 0;
         type_cnt_time[chill_time] = 0;
     }
     else if(cnt[chill_time] % type == 0)
     {
-        SYS_LOG_WRN("TIME_CHILL%d : %d : %d",chill_time, now_time - last_time[chill_time], type_cnt_time[chill_time]);
+        SYS_LOG_DBG("TIME_CHILL%d : %d : %d",chill_time, now_time - last_time[chill_time], type_cnt_time[chill_time]);
         cnt[chill_time] = 0;
         type_cnt_time[chill_time] = 0;
     }
@@ -44,7 +44,7 @@ uint32_t parse_hex_or_dec(const char *s) {
 void aes_test(void)
 {
     // if(!esp_efuse_mac_get_default_id(efuse_mac))
-    //     printf("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
+    //     SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
 
     // const unsigned char key[16] = "1234567890abcdef"; // 128-bit key
     // unsigned char nonce_counter[16] = {0}; // 初始计数器块 (可用随机数 + 计数)
@@ -62,10 +62,10 @@ void aes_test(void)
     // mbedtls_aes_crypt_ctr(&aes, sizeof(efuse_mac), &nc_off,
     //                       nonce_counter, stream_block, efuse_mac, output);
 
-    // printf("Ciphertext (hex): ");
+    // SYS_LOG_DBG("Ciphertext (hex): ");
     // for (int i = 0; i < sizeof(efuse_mac); i++)
-    //     printf("%02X", output[i]);
-    // printf("\n");
+    //     SYS_LOG_DBG("%02X", output[i]);
+    // SYS_LOG_DBG("\n");
 
     // // 解密（同一函数）
     // unsigned char decrypted[64] = {0};
@@ -76,21 +76,21 @@ void aes_test(void)
     // mbedtls_aes_crypt_ctr(&aes, sizeof(efuse_mac), &nc_off,
     //                       nonce_counter, stream_block, output, decrypted);
 
-    // printf("Decrypted: %s\n", decrypted);
+    // SYS_LOG_DBG("Decrypted: %s\n", decrypted);
 
     // mbedtls_aes_free(&aes);
     
 
     if(!esp_efuse_mac_get_default_id(efuse_mac))
-        printf("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
+        SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
     
     uint8_t efuse_mac_encrypt[6] = {0};
     sertrf_aes_ctr_encrypt(efuse_mac, 6, efuse_mac_encrypt);
-    printf("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac_encrypt[0], efuse_mac_encrypt[1], efuse_mac_encrypt[2], efuse_mac_encrypt[3], efuse_mac_encrypt[4], efuse_mac_encrypt[5]);
+    SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac_encrypt[0], efuse_mac_encrypt[1], efuse_mac_encrypt[2], efuse_mac_encrypt[3], efuse_mac_encrypt[4], efuse_mac_encrypt[5]);
 
     uint8_t efuse_mac_decrypt[6] = {0};
     sertrf_aes_ctr_decrypt(efuse_mac_encrypt, 6, efuse_mac_decrypt);
-    printf("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac_decrypt[0], efuse_mac_decrypt[1], efuse_mac_decrypt[2], efuse_mac_decrypt[3], efuse_mac_decrypt[4], efuse_mac_decrypt[5]);
+    SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac_decrypt[0], efuse_mac_decrypt[1], efuse_mac_decrypt[2], efuse_mac_decrypt[3], efuse_mac_decrypt[4], efuse_mac_decrypt[5]);
 }
 
 void sertrf_aes_ctr_encrypt(uint8_t *data, uint32_t len,uint8_t* output)

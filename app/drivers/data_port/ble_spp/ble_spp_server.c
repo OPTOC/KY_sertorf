@@ -769,7 +769,7 @@ static void _ble_spp_server_init(void)
     {
         
         s_init_param.manufacturer_data(s_manufacturer_data);
-        printf("set manufacturer data %d %d\n",s_manufacturer_data[0],s_manufacturer_data[1]);
+        // SYS_LOG_DBG("set manufacturer data %d %d\n",s_manufacturer_data[0],s_manufacturer_data[1]);
     }
     else
     {

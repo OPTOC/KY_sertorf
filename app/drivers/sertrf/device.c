@@ -1,6 +1,6 @@
 #include "device.h"
 #include "config/board_config.h"
-
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
 /**
  * @brief PC OR 手机数据内部接口 
  *
@@ -56,7 +56,7 @@ uint8_t device_init(device_t *port)
     {
         SYS_LOG_ERR("app device choice error");
     }
-    SYS_LOG_INF("device init success");
+    SYS_LOG_DBG("device init success");
     // 赋值全局变量 RF开关
     rf_flag_off_overall = &port->rf_flag_off;
     // 赋值设备
@@ -92,16 +92,16 @@ static void ble_server_connect_handler(ble_server_status_t status)
             }
             device_wifi_stop();
             device_inside->ble_one_connect_flag = 1;
-            SYS_LOG_INF("ble Connected");
+            SYS_LOG_DBG("ble Connected");
         } else if(status == BLE_SERVER_STATUS_DISCONNECTED && device_inside->wifi_flag_off) {
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
             if(res == DEVICE_PC_ERROR){
             }
             device_wifi_start();
-            SYS_LOG_INF("ble dis Connected");
+            SYS_LOG_DBG("ble dis Connected");
             // disconnected / other
         } else {
-            SYS_LOG_INF("ble stop");
+            SYS_LOG_DBG("ble stop");
         }
     }
     
@@ -158,21 +158,21 @@ static void wifi_event_handler(bool is_connect, sb_data_port_t *port)
         {
             SYS_LOG_ERR("wifi pc device choice error");
         }
-        SYS_LOG_INF("wifi tcp connect");
+        SYS_LOG_DBG("wifi tcp connect");
     }else if(device_inside->ble_flag_off){
         uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, CONNECT_WIFI_UDP);
         if(res == DEVICE_PC_ERROR)
         {
             SYS_LOG_ERR("wifi pc device choice error");
         }
-        SYS_LOG_INF("wifi tcp disconnect");
+        SYS_LOG_DBG("wifi tcp disconnect");
     }
 }
 static void wifi_ap_connect_handler(wifi_ap_connect_status_t status, uint8_t connect_cnt)
 {
     if(rf_flag_off_overall != NULL && *rf_flag_off_overall == 0)
     {
-        SYS_LOG_WRN("wifi ap connect status %d %d", (int)status, (int)connect_cnt);
+        SYS_LOG_DBG("wifi ap connect status %d %d", (int)status, (int)connect_cnt);
         //实现自动切换发送对象
         if((connect_cnt == 1 && status == WIFI_AP_CONNECT_GOT_STA)){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, CONNECT_WIFI_UDP);
@@ -181,7 +181,7 @@ static void wifi_ap_connect_handler(wifi_ap_connect_status_t status, uint8_t con
                 SYS_LOG_ERR("wifi pc device choice error");
             }
             device_ble_stop();
-            SYS_LOG_INF("wifi connect");
+            SYS_LOG_DBG("wifi connect");
         }else if(device_inside->ble_flag_off){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, DISCONNECT);
             if(res == DEVICE_PC_ERROR)
@@ -189,7 +189,7 @@ static void wifi_ap_connect_handler(wifi_ap_connect_status_t status, uint8_t con
                 SYS_LOG_ERR("wifi pc device choice error");
             }
             device_ble_start();
-            SYS_LOG_INF("wifi disconnect");
+            SYS_LOG_DBG("wifi disconnect");
         }
     }
 }
@@ -205,14 +205,14 @@ static void wifi_sta_connect_handler(wifi_sta_connect_status_t status, uint8_t i
             {
                 SYS_LOG_ERR("wifi pc device choice error");
             }
-            SYS_LOG_INF("wifi connect");
+            SYS_LOG_DBG("wifi connect");
         }else if(device_inside->ble_flag_off){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, DISCONNECT);
             if(res == DEVICE_PC_ERROR)
             {
                 SYS_LOG_ERR("wifi pc device choice error");
             }
-            SYS_LOG_INF("wifi disconnect");
+            SYS_LOG_DBG("wifi disconnect");
         }
     }
 }
@@ -297,11 +297,11 @@ void wifi_mode_switch(init_device_t *port)
             wifi_mode_flag = 1;
             wifi_set_mode(WIFI_NETIF_MODE_STA);
             port_lat->wifi_mode = WIFI_NETIF_MODE_STA;
-            SYS_LOG_INF("wifi mode switch to sta");
+            SYS_LOG_DBG("wifi mode switch to sta");
             break;
         case 1:
             wifi_mode_flag = 2;
-            SYS_LOG_INF("wifi mode switch to off");
+            SYS_LOG_DBG("wifi mode switch to off");
             port_lat->wifi_mode = RC_OFF_NONE;
             rf_stop(device_inside);
             break;
@@ -310,7 +310,7 @@ void wifi_mode_switch(init_device_t *port)
             wifi_mode_flag = 0;
             wifi_set_mode(WIFI_NETIF_MODE_AP);
             port_lat->wifi_mode = WIFI_NETIF_MODE_AP;
-            SYS_LOG_INF("wifi mode switch to ap");
+            SYS_LOG_DBG("wifi mode switch to ap");
             break;
         default:
             break;
@@ -432,7 +432,7 @@ static uint8_t pc_device_choice_inside(device_t *port, uint8_t type, uint8_t con
 {
     static device_t* port_device_inside = NULL;
     if(port != NULL && port_device_inside == NULL){
-        SYS_LOG_INF("pc_device_choice_inside");
+        SYS_LOG_DBG("pc_device_choice_inside");
         pc_device_choice(port, type);
         port_device_inside = port;
         port_device_inside->connect_pc = connect;
