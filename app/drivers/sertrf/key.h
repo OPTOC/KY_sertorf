@@ -61,3 +61,9 @@ void boot_set(uint8_t value);
 void boot_set_high_z(void);
 
 void key_test(void);
+
+void boot_set_2(uint8_t value);
+
+void boot_set_high_z_2(void);
+
+bool key_get_status(void);

@@ -172,7 +172,7 @@ int fc_reboot(void)
             break;
         case PROTOCOL_MSP:
         {
-            
+            msp_send_reboot(&protocol.msp);
         }
             break;
         case PROTOCOL_MAVLINK:
