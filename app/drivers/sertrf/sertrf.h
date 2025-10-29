@@ -20,6 +20,9 @@
 #define BLE_COLOR RGB_COLOR_GREEN                               //连接BLE模式指示
 #define NO_CONNECT_COLOR_BLE_AP RGB_COLOR_GREEN_WHITE           //未连接模式指示BLE+AP
 #define NO_CONNECT_COLOR_BLE_STA RGB_COLOR_GREEN_PURPLE         //未连接模式指示BLE+STA
+
+#define HARD_RESET_FLAG         0X00                            //飞控硬复位标志位
+
 typedef enum
 {
     DATA_HANDLE_IDLE = 0,

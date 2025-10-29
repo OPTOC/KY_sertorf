@@ -134,6 +134,11 @@ void pc_thread(void* arg)
             // 由于APP连接上后，会发送一串我用不到的数据，需要丢弃掉，不然会影响我异常飞控固件升级  
             if(sertrf.device.ble_one_connect_flag == 1)
             {
+                for (size_t i = 0; i < pc_size; i++)
+                {
+                   SYS_LOG_DBG("%02X", data[i]);
+                }
+                SYS_LOG_DBG("\n");
                 sertrf.device.ble_one_connect_flag = 0;
                 continue;
             }
@@ -510,9 +515,14 @@ void resend_user_parse(void *resend_device)
             // 修改灯珠颜色
             protocol_set_message_status(MESSAGE_FC_ISP);
             // 重启飞控，并使其进入isp烧录模式 需要在能够识别飞控的情况下才需要重启
-            // if(sertrf.fc_protocol_status != PROTOCOL_STATUS_TYPE_IDLE && sertrf.fc_protocol_status != PROTOCOL_STATUS_NO_DATA)
+#if HARD_RESET_FLAG
+            hard_reset_set(0);
+            boot_set_2(0);
+            hard_reset_set(1);
+#else
             fc_reboot();
             boot_set_2(0);
+#endif
             os_thread_sleep(1000);
             //串口切换为偶校验模式，并清除缓存
             uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
@@ -608,8 +618,16 @@ void Examples_run(void)
     // // //关闭其他线程中相同串口的使用
     sertrf.stmisp_device.flag = 1;
     // // // 重启飞控，并使其进入isp烧录模式
+#if HARD_RESET_FLAG
+    hard_reset_set(0);
+    boot_set_2(0);
+    hard_reset_set(1);
+#else
     fc_reboot();
-    boot_set(0);
+    boot_set_2(0);
+#endif
+    
+    
     os_thread_sleep(500);
     uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
     os_thread_sleep(500);
@@ -633,8 +651,8 @@ void Examples_run(void)
     else
         SYS_LOG_DBG("stmisp: sync ok\n");
     os_thread_sleep(100);
-    
-    boot_set_high_z();
+
+    boot_set_high_z_2();
     // 全盘擦除
     if(!cmd_extended_erase_mass(&sertrf.stmisp_device))
         SYS_LOG_DBG("stmisp: erase mass error\n");

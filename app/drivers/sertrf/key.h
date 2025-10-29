@@ -67,3 +67,5 @@ void boot_set_2(uint8_t value);
 void boot_set_high_z_2(void);
 
 bool key_get_status(void);
+
+void hard_reset_set(uint8_t value);

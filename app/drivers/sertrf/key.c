@@ -2,12 +2,27 @@
 #include "sertrf.h"
 button_t btn;
 
+#if HARD_RESET_FLAG
 cfg_board_pin_io_t key_switch = {
     .pin  = 18,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
     .pin  = 18,
     .en_lev = 0,};
+cfg_board_pin_io_t fc_reset_switch = {
+    .pin  = 18,
+    .en_lev = 0,};
+#else
+cfg_board_pin_io_t key_switch = {
+    .pin  = 18,
+    .en_lev = 1,};
+cfg_board_pin_io_t boot_switch = {
+    .pin  = 18,
+    .en_lev = 0,};
+cfg_board_pin_io_t fc_reset_switch = {
+    .pin  = ~0,
+    .en_lev = 0,};
+#endif
 // 新增事件类型
 // EVT_DOUBLE_CLICK: 双击
 // EVT_SINGLE_LONG_PRESS: 单击后长按
@@ -40,7 +55,7 @@ static void my_button_handler(button_event_t evt) {
             break;
         case EVT_LONG_PRESS:         //长按
             SYS_LOG_INF("[Event] LONG_PRESS");  
-            Examples_run();
+            // Examples_run();
             rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
             // sertrf_rf_switch(0);
             break;
@@ -173,8 +188,9 @@ void _work_button(void *arg) {
 void button_work_init() {
 
     pin_cfg_input(&key_switch);
-    // pin_cfg_output(&boot_switch);
-    // gpio_to_high_z(&boot_switch);
+    
+    pin_cfg_output(&fc_reset_switch);
+    hard_reset_set(1);
 
     button_init(&btn, read_button_pin, my_button_handler);
 
@@ -226,4 +242,9 @@ void boot_set_high_z_2(void)
 bool key_get_status(void)
 {
     return pin_get_valid(&key_switch);
+}
+
+void hard_reset_set(uint8_t value)
+{
+    pin_set_valid(&fc_reset_switch, value);
 }
