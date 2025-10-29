@@ -99,8 +99,10 @@ static void ble_server_connect_handler(ble_server_status_t status)
             }
             device_wifi_start();
             SYS_LOG_DBG("ble dis Connected");
+            device_inside->ble_recv_connect_flag = 0;
             // disconnected / other
         } else {
+            device_inside->ble_recv_connect_flag = 0;
             SYS_LOG_DBG("ble stop");
         }
     }
@@ -499,8 +501,8 @@ int pc_device_write(device_t *port, void *buffer, uint32_t length)
 {
     if(port->pc_device == NULL)
         return -1;
-    //判断是否开启射频
-    if(port->rf_flag_off && port->pc_device_type > 1)
+    //判断是否开启射频   //为华为设备做的特殊处理
+    if((port->rf_flag_off && port->pc_device_type > 1) || (port->ble_recv_connect_flag == 0 && port->pc_device_type == DATA_PORT_TYPE_BLE_VAL))
         return -2;
     
     if(port->connect_pc)

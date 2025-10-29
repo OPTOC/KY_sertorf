@@ -98,6 +98,8 @@ typedef struct
 
     // 每次刚连接ble都会将标志位置一 ，因为连接上app后，app会发送一段字符串，这段字符串我暂时用不到需要抛弃，不然会影响异常飞控固件升级
     uint8_t ble_one_connect_flag;
+    // ble华为设备连接时，会先连接，但发送数据会存在问题，所以导致连接不上 ，需要使用变量当接收到ble数据后，才开启发送
+    uint8_t ble_recv_connect_flag;
 }device_t;
 
 /**

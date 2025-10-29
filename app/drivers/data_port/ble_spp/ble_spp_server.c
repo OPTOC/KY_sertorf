@@ -614,14 +614,19 @@ static void gatts_profile_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_
         SYS_LOG_WRN("spp_mtu_size set to %d", spp_mtu_size);
         break;
     case ESP_GATTS_CONF_EVT:
+        SYS_LOG_DBG("ESP_GATTS_CONF_EVT");
         break;
     case ESP_GATTS_UNREG_EVT:
+        SYS_LOG_DBG("ESP_GATTS_UNREG_EVT");
         break;
     case ESP_GATTS_DELETE_EVT:
+        SYS_LOG_DBG("ESP_GATTS_DELETE_EVT");
         break;
     case ESP_GATTS_START_EVT:
+        SYS_LOG_DBG("ESP_GATTS_START_EVT");
         break;
     case ESP_GATTS_STOP_EVT:
+        SYS_LOG_DBG("ESP_GATTS_STOP_EVT");
         break;
     case ESP_GATTS_CONNECT_EVT: // 客户端连接
         SYS_LOG_INF("ESP_GATTS_CONNECT_EVT");
@@ -629,6 +634,7 @@ static void gatts_profile_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_
         spp_gatts_if = gatts_if;
         is_connected = true;
         memcpy(&spp_remote_bda, &p_data->connect.remote_bda, sizeof(esp_bd_addr_t));
+        SYS_LOG_WRN("ESP_GATTS_CONNECT_EVT MAC %d %d %d %d %d %d\n", spp_remote_bda[0], spp_remote_bda[1], spp_remote_bda[2], spp_remote_bda[3], spp_remote_bda[4], spp_remote_bda[5]);
 #ifdef SUPPORT_HEARTBEAT
         uint16_t cmd = 0;
         xQueueSend(cmd_heartbeat_queue, &cmd, 10 / portTICK_PERIOD_MS);
@@ -654,14 +660,20 @@ static void gatts_profile_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_
         }
         break;
     case ESP_GATTS_OPEN_EVT:
+        SYS_LOG_DBG("ESP_GATTS_OPEN_EVT");
         break;
     case ESP_GATTS_CANCEL_OPEN_EVT:
+        SYS_LOG_DBG("ESP_GATTS_CANCEL_OPEN_EVT");
         break;
     case ESP_GATTS_CLOSE_EVT:
+        SYS_LOG_DBG("ESP_GATTS_CLOSE_EVT");
         break;
-    case ESP_GATTS_LISTEN_EVT:
+    case ESP_GATTS_LISTEN_EVT:// 接收到连接信号
+        memcpy(&spp_remote_bda, &p_data->connect.remote_bda, sizeof(esp_bd_addr_t));
+        SYS_LOG_DBG("ESP_GATTS_LISTEN_EVT MAC %d %d %d %d %d %d\n", spp_remote_bda[0], spp_remote_bda[1], spp_remote_bda[2], spp_remote_bda[3], spp_remote_bda[4], spp_remote_bda[5]);
         break;
-    case ESP_GATTS_CONGEST_EVT:
+    case ESP_GATTS_CONGEST_EVT: 
+        SYS_LOG_DBG("ESP_GATTS_CONGEST_EVT");
         break;
     case ESP_GATTS_CREAT_ATTR_TAB_EVT:
     {

@@ -134,6 +134,7 @@ void pc_thread(void* arg)
             // 由于APP连接上后，会发送一串我用不到的数据，需要丢弃掉，不然会影响我异常飞控固件升级  
             if(sertrf.device.ble_one_connect_flag == 1)
             {
+                sertrf.device.ble_recv_connect_flag = 1;
                 for (size_t i = 0; i < pc_size; i++)
                 {
                    SYS_LOG_DBG("%02X", data[i]);
