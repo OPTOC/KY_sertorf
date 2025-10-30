@@ -101,14 +101,12 @@ void embedded_thread(void* arg)
     while(true)
     {
         uint32_t embedded_size = embedded_device_get_rx_length(&sertrf.device);
-        if(embedded_size > 0)
+        if(embedded_size > 0 && !sertrf.stmisp_device.flag && !sertrf.force_update)
         {
             uint8_t data[embedded_size ];
             // data[embedded_size] = '\0';
-            if(!sertrf.stmisp_device.flag && !sertrf.force_update)
                 embedded_device_read(&sertrf.device, data, embedded_size,0);
-
-            Protocol_buf_decode(data, embedded_size);
+                Protocol_buf_decode(data, embedded_size);
             // SYS_LOG_INF("data : %s", data);
             pc_device_write(&sertrf.device, data, embedded_size);
         }
