@@ -99,6 +99,12 @@ int Protocol_buf_search(void* data, uint32_t size)
 {
     uint32_t size_lat = size;
     uint8_t* data_char = (uint8_t*)data;
+    static uint32_t msp_send_time = 0;
+    if(os_get_sys_time() - msp_send_time > 1000)
+    {
+        msp_request_type(&protocol.msp);
+        msp_send_time = os_get_sys_time();
+    }
     while (size_lat --)
     {
         uint8_t c = data_char[size - size_lat - 1];
@@ -203,4 +209,17 @@ int fc_reboot(void)
             break;
     }
     return 1;
+}
+void get_fc_status(void)
+{
+    static uint32_t time_end = 0;
+    if(protocol.pro_type == PROTOCOL_MSP && os_get_sys_time() - time_end > 1000)
+    {
+        msp_request_arm(&protocol.msp);
+        time_end = os_get_sys_time();
+    }
+}
+void get_fc_arm_status(uint8_t arm)
+{
+    protocol.parse_data.arm = arm;
 }

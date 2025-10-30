@@ -113,7 +113,8 @@ void embedded_thread(void* arg)
             pc_device_write(&sertrf.device, data, embedded_size);
         }
         // printf_chill_time(10,1000);
-        
+        if(!sertrf.force_update && !sertrf.stmisp_device.flag)
+            get_fc_status();
         //需要添加一些延时，否则会卡死，导致看门狗复位
         // vTaskDelay(( TickType_t ) 1000 / configTICK_RATE_HZ);
         os_thread_sleep(1);

@@ -37,6 +37,10 @@ typedef enum
     PROTOCOL_STATUS_ANALYSIS_ERROR,                 //长时间解析失败
     PROTOCOL_STATUS_IN_OTA,                         //OTA中
 }protocol_status_e;
+typedef struct 
+{
+    uint8_t arm;    //飞控武装状态
+}protocol_parse_data_t;
 typedef struct
 {
     protocol_port_t port;
@@ -51,9 +55,12 @@ typedef struct
 
     message_status_e message_status;  
 
-    mavlink_message_t message;       
+    mavlink_message_t message;   
+
+    protocol_parse_data_t parse_data;    
 }protocol_t;
 
+extern protocol_t protocol;
 /**
  * @brief 初始化协议前端
  * 
@@ -104,4 +111,13 @@ protocol_status_e get_protocol_status(void);
  * 
  */
 int fc_reboot(void);
+
+/**
+ * @brief 获取飞控武装状态
+ */
+void get_fc_arm_status(uint8_t arm);
+/**
+ * @brief 请求武装情况
+ */
+void get_fc_status(void);
 #endif

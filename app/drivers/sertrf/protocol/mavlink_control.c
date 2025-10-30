@@ -1,5 +1,5 @@
 #include "mavlink_control.h"
-
+#include "p_protocol.h"
 
 void mavlink_init(mavlink_device_t* mavlink_device)
 {
@@ -87,7 +87,8 @@ void mavlik_packet_processing(mavlink_device_t* mavlink_device, mavlink_message_
         {
             //printf("MAVLINK_MSG_ID_HEARTBEAT\n");
             mavlink_msg_heartbeat_decode(message, &(mavlink_device->current_messages.heartbeat));
-            
+            // printf("MAVLINK_MSG_ID_HEARTBEAT %d\n", (mavlink_device->current_messages.heartbeat.base_mode & MAV_MODE_FLAG_SAFETY_ARMED) >> 7);
+            get_fc_arm_status((mavlink_device->current_messages.heartbeat.base_mode & MAV_MODE_FLAG_SAFETY_ARMED) >> 7);    //获取arm状态
             break;
         }
 

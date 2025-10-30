@@ -361,6 +361,12 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
     {
     }
     break;
+    case MSP_STATUS_EX:
+    {
+        const msp_status_ex_t *pkt = (const msp_status_ex_t *)src->ptr;
+        printf("printf MSP_STATUS_EX %d\n",pkt->accCalibAxisFlags);
+    }
+    break;
     case MSP_FC_VARIANT:
     {
         const msp_apm_data_t *pkt = (const msp_apm_data_t *)src->ptr;
@@ -395,7 +401,14 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
     {
         // const msp_attitude_t *pkt = (const msp_attitude_t *)src->ptr;
         // msp_handle_get_attitude(*pkt);
-        printf("ATTITUDE\n");
+        // printf("ATTITUDE\n");
+    }
+    break;
+    case MSP2_INAV_STATUS:
+    {
+        const msp2_inav_status_t *pkt = (const msp2_inav_status_t *)src->ptr;
+        // printf("printf MSP_STATUS_EX1  %d %d %d\n",(pkt->arming_flags & 256) >> 8, pkt->arming_flags >> 8, pkt->arming_flags);
+        get_fc_arm_status((pkt->arming_flags & 256) >> 8);
     }
     break;
     }
@@ -453,9 +466,15 @@ void msp_send_reboot(msp_port_t *msp)
 {
     msp_send2(msp, MSP_REBOOT, NULL, 0);
 }
+// MSP请求飞控信息
 void msp_request_type(msp_port_t *msp)
 {
     msp_send2(msp, MSP_FC_VARIANT, NULL, 0);
+}
+// MSP请求武装信息
+void msp_request_arm(msp_port_t *msp)
+{
+    msp_send2(msp, MSP2_INAV_STATUS, NULL, 0);
 }
 // MSP数据读取,并根据读取的数据进行处理
 void msp_recv_loop(msp_port_t *msp)

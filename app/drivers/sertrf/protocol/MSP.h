@@ -57,6 +57,7 @@
 #define MSP_SET_RADAR_ITD 249 // SET radar information to display
 
 // v2 commands
+#define MSP2_INAV_STATUS 0x2000
 #define MSP2_ESP32 0x2040
 
 #define MSP2_COMMON_SET_RADAR_POS 0x100B // SET radar position information
@@ -168,6 +169,27 @@ typedef struct msp_apm_data_s
 {
   uint8_t variant[4];
 } msp_apm_data_t;
+
+typedef struct msp_status_ex_s{
+    uint16_t cycleTime;        // 主循环周期(微秒)
+    uint16_t i2cErrors;        // I2C 错误计数
+    uint16_t sensorStatus;     // 传感器状态位掩码
+    uint32_t activeModesLow;   // 前32个“活动模式”位图
+    uint8_t  profile;          // 当前配置档位索引
+    uint16_t cpuLoad;          // CPU负载(百分比，0..100)
+    uint16_t armingFlags;      // 解锁相关标志(仅低16位；完整32位见 MSP2_INAV_STATUS)
+    uint8_t  accCalibAxisFlags;// 加速度计已校准轴位图
+} msp_status_ex_t;
+
+typedef struct msp2_inav_status_s{
+    uint16_t cycle_time_us;          // 循环时间 (us)
+    uint16_t i2c_errors;             // I2C 错误计数
+    uint16_t sensors_bitmask;        // 传感器位图: bit0=ACC,1=BARO,2=MAG,3=GPS,4=SONAR,5=OPFLOW,6=PITOT,15=HEALTH
+    uint16_t avg_system_load_pct;    // 平均系统负载 (%)
+    uint8_t  config_profile;         // 当前配置档位
+    uint32_t arming_flags;           // 解锁/禁用解锁等标志位（INAV armingFlags 位图）
+    uint32_t active_modes;           // 当前激活的 BOX/模式位图（低 32 位）
+} msp2_inav_status_t;
 
 /**************数据类型结构体*****************/
 // MSP_RAW_GPS reply
@@ -369,6 +391,8 @@ void fc_put_ack(void);
 
 // 发送MSP重启命令
 void msp_send_reboot(msp_port_t *msp);
+void msp_request_arm(msp_port_t *msp);
+void get_fc_arm_status(uint8_t arm);
 // 请求飞控类型
 void msp_request_type(msp_port_t *msp);
 // 接口层
