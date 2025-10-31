@@ -227,6 +227,12 @@ void task_thread(void* arg)
                 end_time = os_get_sys_time();
             }
         }
+        // 飞控解锁并且模块未被连接的情况下，会断开射频
+        if(protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
+            rf_stop(&sertrf.device);
+        } else if(protocol.parse_data.arm == 0){
+            rf_start(&sertrf.device);
+        }
 
         os_thread_sleep(100); 
     }

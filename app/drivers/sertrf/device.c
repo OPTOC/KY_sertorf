@@ -321,24 +321,32 @@ void wifi_mode_switch(init_device_t *port)
 }
 void device_wifi_start(void)
 {
+    if(device_inside->wifi_flag_off == 0)
+        return;
     device_inside->wifi_flag_off = 0;
     sb_data_port_start(device_inside->init_device.wifi_tcp);
     sb_data_port_start(device_inside->init_device.wifi_udp);
 }
 void device_wifi_stop(void)
 {
+    if(device_inside->wifi_flag_off == 1)
+        return;
     device_inside->wifi_flag_off = 1;
     sb_data_port_stop(device_inside->init_device.wifi_tcp);
     sb_data_port_stop(device_inside->init_device.wifi_udp);
 }
 void device_ble_start(void)
 {
+    if(device_inside->ble_flag_off == 0)
+        return;
     device_inside->ble_flag_off = 0;
     sb_data_port_start(device_inside->init_device.ble_spp_server_cmd);
     sb_data_port_start(device_inside->init_device.ble_spp_server_val);
 }
 void device_ble_stop(void)
 {
+    if(device_inside->ble_flag_off == 1)
+        return;
     device_inside->ble_flag_off = 1;
     sb_data_port_stop(device_inside->init_device.ble_spp_server_cmd);
     sb_data_port_stop(device_inside->init_device.ble_spp_server_val);
@@ -346,6 +354,8 @@ void device_ble_stop(void)
 
 void rf_start(device_t *port)
 {
+    if(port->rf_flag_off == 0)
+        return;
     port->rf_flag_off = 0;
     sb_data_port_start(port->init_device.wifi_tcp);
     sb_data_port_start(port->init_device.wifi_udp);
@@ -356,6 +366,8 @@ void rf_start(device_t *port)
 
 void rf_stop(device_t *port)
 {
+    if(port->rf_flag_off == 1)
+        return;
     port->rf_flag_off = 1;
     uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_RF_OFF, CONNECT_RF_OFF);
     sb_data_port_stop(port->init_device.wifi_tcp);
