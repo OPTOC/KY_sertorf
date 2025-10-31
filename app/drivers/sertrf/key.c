@@ -4,14 +4,14 @@ button_t btn;
 
 #if HARD_RESET_FLAG
 cfg_board_pin_io_t key_switch = {
-    .pin  = 18,
+    .pin  = 7,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
-    .pin  = 18,
+    .pin  = 7,
     .en_lev = 0,};
 cfg_board_pin_io_t fc_reset_switch = {
-    .pin  = 18,
-    .en_lev = 0,};
+    .pin  = 6,
+    .en_lev = 1,};
 #else
 cfg_board_pin_io_t key_switch = {
     .pin  = 18,
@@ -246,5 +246,10 @@ bool key_get_status(void)
 
 void hard_reset_set(uint8_t value)
 {
+    pin_cfg_output(&fc_reset_switch);
     pin_set_valid(&fc_reset_switch, value);
+}
+void hard_reset_high_z()
+{
+    gpio_to_high_z(&fc_reset_switch);
 }

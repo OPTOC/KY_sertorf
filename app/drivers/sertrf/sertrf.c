@@ -518,12 +518,13 @@ void resend_user_parse(void *resend_device)
 #if HARD_RESET_FLAG
             hard_reset_set(0);
             boot_set_2(0);
+            os_thread_sleep(100);
             hard_reset_set(1);
 #else
             fc_reboot();
             boot_set_2(0);
 #endif
-            os_thread_sleep(1000);
+            os_thread_sleep(200);
             //串口切换为偶校验模式，并清除缓存
             uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
             os_thread_sleep(100);
@@ -539,6 +540,9 @@ void resend_user_parse(void *resend_device)
 
             os_thread_sleep(100);
 
+#if HARD_RESET_FLAG
+            hard_reset_high_z();
+#endif
             // 解除写保护
             if(!cmd_write_unprotect(&sertrf.stmisp_device))
                 SYS_LOG_DBG("stmisp: write unprotect error\n");
