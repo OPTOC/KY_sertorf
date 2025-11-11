@@ -11,7 +11,10 @@
 #include "ring_buffer.h"
 #include "../../config/app_config.h"
 
-#define FC_ADDRESS "0x08000000"
+#define FC_ADDRESS FC_F405_ADDRESS
+#define FC_F405_ADDRESS "0x08000000"
+#define FC_h743_ADDRESS "0x08000000"
+
 #define DATA_HANDLE_BUFFER_SIZE 4096
 
 #define RF_OFF_COLOR RGB_COLOR_NONE                             //关闭射频灯的颜色指示

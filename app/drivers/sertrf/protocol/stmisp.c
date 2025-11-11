@@ -243,6 +243,10 @@ int cmd_write_memory(stmisp_device_t *stmisp_device, uint32_t addr, const uint8_
             }
             idx += chunk;
         }
+        else
+        {
+            return 0;
+        }
     }
     return 1;
 }

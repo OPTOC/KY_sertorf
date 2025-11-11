@@ -286,8 +286,12 @@ void data_handle_thread(void* arg)
             case DATA_HANDLE_ISP_DATA:
             {
                 size_t data_size = rb_size(&sertrf.data_handle_buffer);
-                if(data_size > 0)
+                if(data_size >= 256)
                 {
+                    // 因为H7要求数据必须为4的倍数
+                    uint8_t data_multiple = data_size / 256;
+                    data_size = 256 * data_multiple;
+
                     uint8_t data[data_size];
                     rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
 
@@ -301,10 +305,18 @@ void data_handle_thread(void* arg)
                     }
                     else
                     {
+                        app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
                         sertrf.stmisp_device.adder_offset = 0;
                         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-                        SYS_LOG_DBG("stmisp write error");
+                        SYS_LOG_DBG("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
                     }
+                } 
+                else
+                {
+                    // resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+                    // sertrf.stmisp_device.adder_offset = 0;
+                    // sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                    // SYS_LOG_DBG("data_size little\n");
                 }
             }
                 break;
@@ -527,7 +539,9 @@ void resend_user_parse(void *resend_device)
             os_thread_sleep(100);
             hard_reset_set(1);
 #else
-            fc_reboot();
+            // 当使用强制软件烧录的时候关闭复位功能
+            if(!sertrf.force_update)
+                fc_reboot();
             boot_set_2(0);
 #endif
             os_thread_sleep(200);
@@ -549,7 +563,8 @@ void resend_user_parse(void *resend_device)
 #if HARD_RESET_FLAG
             hard_reset_high_z();
 #endif
-            // 解除写保护
+            // 由于F4和H7存在差异，关闭该功能，后续如果存在烧录异常需要考虑是否为写保护造成
+            /*// 解除写保护
             if(!cmd_write_unprotect(&sertrf.stmisp_device))
                 SYS_LOG_DBG("stmisp: write unprotect error\n");
             else
@@ -562,7 +577,7 @@ void resend_user_parse(void *resend_device)
                 SYS_LOG_DBG("stmisp: sync error\n");
             else
                 SYS_LOG_DBG("stmisp: sync ok\n");
-            os_thread_sleep(100);
+            os_thread_sleep(100);*/
             
             boot_set_high_z_2();
             // 全盘擦除
