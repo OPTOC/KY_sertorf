@@ -155,7 +155,7 @@ void rgb_toggle(uint8_t index, rgb_color_t* rgb_color)
     else
         led_strip_set_pixel(0,rgb_color->index,0,0,0);
 
-    if(toggle_flag[index] == true)     
+    if(toggle_flag[index] == true || rgb_color->toggle_flag == true)     
         rgb_color->toggle_flag = !rgb_color->toggle_flag;
 }
 
