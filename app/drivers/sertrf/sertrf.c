@@ -145,6 +145,9 @@ void pc_thread(void* arg)
             if(!sertrf.stmisp_device.flag && !sertrf.force_update)
                 embedded_device_write(&sertrf.device, data, pc_size);
         }
+
+        if(!sertrf.force_update && !sertrf.stmisp_device.flag)
+            get_fc_status();
         // printf_chill_time(10,1000);
         
         //需要添加一些延时，否则会卡死，导致看门狗复位
@@ -197,7 +200,7 @@ void task_thread(void* arg)
     {
         size_t start_time = os_get_sys_time();
         pc_link_rgb_color(&sertrf.device);
-
+        // 问题显示RGB灯
         if(sertrf.device.connect_pc > DISCONNECT)
         {
             static size_t end_time = 0;
@@ -416,8 +419,6 @@ void pc_link_rgb_color(device_t* device)
         }
         else if(device->connect_pc){
             rgb_update_cyle(0,888);
-        }else{
-            rgb_update_cyle(0,500);
         }
     }
 }
