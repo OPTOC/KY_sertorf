@@ -44,6 +44,8 @@ typedef enum
     SERTRF_ERROR_FC_ISP_UART_TYPE = 30,         // 飞控ISP 无法识别其协议
     SERTRF_ERROR_FC_ISP_UART_DATA,              // 飞控ISP 无法收到其数据
     SERTRF_ERROR_FC_ISP_SYNC,                   // 飞控ISP 无法与ISP建立连接，需判断BOOT键是否有效
+    SERTRF_ERROR_FC_ISP_DATA,                   // 飞控ISP 写数据失败
+    SERTRF_ERROR_FC_ISP_GO,                     // 飞控ISP 跳转应用层失败
 }sertrf_error_code_e;
 typedef struct __attribute__((packed))
 {

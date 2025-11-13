@@ -32,7 +32,7 @@ void get_partition_status(ota_u_t* otau);
  * 
  * @param otau
  */
-void otau_init(ota_u_t* otau);
+int otau_init(ota_u_t* otau);
 /**
  * @brief OTA写入
  * 

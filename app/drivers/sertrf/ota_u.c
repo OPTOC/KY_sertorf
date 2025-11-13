@@ -43,14 +43,15 @@ void get_partition_status(ota_u_t* otau)
     }
     SYS_LOG_DBG("Running partition: %s at 0x%x", otau->running->label, otau->running->address);
 }
-void otau_init(ota_u_t* otau)
+int otau_init(ota_u_t* otau)
 {
     
     if (esp_ota_begin(otau->update, OTA_SIZE_UNKNOWN, &otau->ota_handle) != ESP_OK) {
         SYS_LOG_ERR("esp_ota_begin failed!");
-        return;
+        return 1;
     }
     SYS_LOG_DBG("Starting OTA update...");
+    return 0;
 }
 uint8_t otau_write(ota_u_t* otau, void* data, uint32_t size)
 {

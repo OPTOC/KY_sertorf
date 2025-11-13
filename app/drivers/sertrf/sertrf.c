@@ -259,6 +259,8 @@ void data_handle_thread(void* arg)
 
                     if(otau_write(&sertrf.otau, data, data_size))
                     {
+                        app_send_error_code(SERTRF_ERROR_OTA_DATA);
+                        sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                         SYS_LOG_DBG("stmisp write error");
                     }
                     else
@@ -339,6 +341,7 @@ void data_handle_thread(void* arg)
                     {
                         sertrf.stmisp_device.adder_offset = 0;
                         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                        SYS_LOG_DBG("stmisp write end ok %d %d\n",data_size, sertrf.stmisp_device.adder_offset);
                     }
                     else
                     {
@@ -484,8 +487,9 @@ void resend_user_parse(void *resend_device)
             // if(!sertrf.resend_device.status.resend_flag)
             //初始化ota会占用大量系统资源，需要先把飞控获取数据关闭，不然会导致栈溢出
             sb_data_port_stop(sertrf.device.embedded_device);
-            otau_init(&sertrf.otau);
-
+            if(otau_init(&sertrf.otau)){
+                app_send_error_code(SERTRF_ERROR_OTA_INIT);
+            }
 
             sertrf.mode_status.task_state = DATA_HANDLE_OTA_DATA;
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
@@ -511,7 +515,9 @@ void resend_user_parse(void *resend_device)
             sertrf.mode_status.task_state = DATA_HANDLE_OTA_DATA_END;
             while (sertrf.mode_status.task_state != DATA_HANDLE_IDLE){
                 os_thread_sleep(10);} 
-            otau_end(&sertrf.otau);
+            if(otau_end(&sertrf.otau)){
+                app_send_error_code(SERTRF_ERROR_OTA_END);
+            }
             protocol_set_message_status(MESSAGE_IDLE);
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             os_thread_sleep(2);
@@ -531,6 +537,16 @@ void resend_user_parse(void *resend_device)
         case RESEND_CMD_FC_ISP_START:
             /*关闭其他线程中相同串口的使用，并复位飞控，使其进入isp烧录模式，串口切换为偶校验模式
             使用sync与isp确定通讯波特率，并建立联系 解除其写保护 并重新sync建立连接后擦除全部区域内存*/
+#if !HARD_RESET_FLAG
+            if(sertrf.fc_protocol_status == PROTOCOL_STATUS_TYPE_IDLE && !sertrf.force_update){
+                app_send_error_code(SERTRF_ERROR_FC_ISP_UART_TYPE);
+                SYS_LOG_DBG("UART ERROR\n");
+                break;
+            } 
+#endif
+            // else if(sertrf.fc_protocol_status == PROTOCOL_STATUS_NO_DATA){
+            //     app_send_error_code(SERTRF_ERROR_FC_ISP_UART_DATA);
+            // }
             //关闭其他线程中相同串口的使用
             sertrf.stmisp_device.flag = 1;
             // 修改灯珠颜色
@@ -555,7 +571,7 @@ void resend_user_parse(void *resend_device)
             if(!send_sync(&sertrf.stmisp_device, 5))
             {
                 SYS_LOG_DBG("stmisp: sync error\n");
-                // app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
+                app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
                 break;
             }
             else
@@ -564,7 +580,8 @@ void resend_user_parse(void *resend_device)
             os_thread_sleep(100);
 
 #if HARD_RESET_FLAG
-            hard_reset_high_z();
+            // 需要将复位键设置为悬空，不然解除写保护重启后，会存在问题
+            hard_reset_high_z();    
 #endif
             // 由于F4和H7存在差异，关闭该功能，后续如果存在烧录异常需要考虑是否为写保护造成
             /*// 解除写保护
@@ -623,6 +640,7 @@ void resend_user_parse(void *resend_device)
             }
             else
             {
+                app_send_error_code(SERTRF_ERROR_FC_ISP_GO);
                 SYS_LOG_DBG("stmisp: go error\n");
             }
             //开启其他线程中相同串口的使用
