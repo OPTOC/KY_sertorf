@@ -19,6 +19,9 @@ menu "APP 配置"
 
 		config BOARD_NAME_SERTRF_ESP32C3
 		bool "ESP32C3 开发串口转射频"
+
+		config BOARD_NAME_SERTRF_ESP32S3
+		bool "ESP32S3 开发串口转射频"
 	endchoice
 
 	# 选择产品描述符
