@@ -102,6 +102,7 @@ static void ble_server_connect_handler(ble_server_status_t status)
             device_inside->ble_recv_connect_flag = 0;
             // disconnected / other
         } else {
+            uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
             device_inside->ble_recv_connect_flag = 0;
             SYS_LOG_DBG("ble stop");
         }
