@@ -563,10 +563,23 @@ void resend_user_parse(void *resend_device)
                 fc_reboot();
             boot_set_2(0);
 #endif
-            os_thread_sleep(1000);
+            os_thread_sleep(2000);
             //串口切换为偶校验模式，并清除缓存
             uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
             os_thread_sleep(100);
+            // uint32_t test_start = os_get_sys_time();
+            // while(os_get_sys_time() - test_start < 20000)
+            // {
+            //     uint32_t embedded_size = embedded_device_get_rx_length(&sertrf.device);
+            //     if(embedded_size > 0)
+            //     {
+            //         uint8_t data[embedded_size];
+            //         embedded_device_read(&sertrf.device, data, embedded_size,0);
+            //         SYS_LOG_DBG("waiting stmisp...%d %d\n",embedded_size,os_get_sys_time() - test_start);
+            //     }
+            //     os_thread_sleep(100);
+                
+            // }
             // 与isp确定通讯波特率，并建立联系
             if(!send_sync(&sertrf.stmisp_device, 5))
             {
@@ -682,7 +695,7 @@ void Examples_run(void)
         SYS_LOG_DBG("stmisp: sync error\n");
     else
         SYS_LOG_DBG("stmisp: sync ok\n");
-
+    
     os_thread_sleep(100);
 
     // 解除写保护
