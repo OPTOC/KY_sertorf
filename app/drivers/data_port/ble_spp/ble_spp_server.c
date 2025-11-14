@@ -76,9 +76,9 @@ static const uint8_t spp_service_uuid[16] = {0x9E,0xCA,0xDC,0x24,0x0E,0xE5,0xA9,
 #define ESP_GATT_UUID_SPP_DATA_NOTIFY       {0x9E,0xCA,0xDC,0x24,0x0E,0xE5,0xA9,0xE0,0x93,0xF3,0xA3,0xB5,0x02,0x00,0x40,0x6E}    // 透传数据发送
 
 /* 第二个 Service 使用 16-bit UUID（示例: 0xBEEF），char 使用 0xBEE1 */
-static const int16_t cmd_uuid = 0xABF1;
-#define ESP_GATT_UUID_SPP_COMMAND_RECEIVE    0xABF2// 命令接收
-#define ESP_GATT_UUID_SPP_COMMAND_NOTIFY     0xABF3// 命令响应的返回。
+static const int16_t cmd_uuid = 0xABF5;
+#define ESP_GATT_UUID_SPP_COMMAND_RECEIVE    0xABF6// 命令接收
+#define ESP_GATT_UUID_SPP_COMMAND_NOTIFY     0xABF7// 命令响应的返回。
 
 #define ADV_CONFIG_FLAG (1 << 0)
 #define SCAN_RSP_CONFIG_FLAG (1 << 1)
@@ -125,10 +125,10 @@ static esp_ble_adv_data_t scan_rsp_data = {
     .min_interval = 0x20,
     .max_interval = 0x40,
     .appearance = 0x00,
-    .manufacturer_len = 0,
-    .p_manufacturer_data = NULL,
-    .service_data_len = sizeof(s_manufacturer_data),
-    .p_service_data = s_manufacturer_data,
+    .manufacturer_len = sizeof(s_manufacturer_data),
+    .p_manufacturer_data = s_manufacturer_data,
+    .service_data_len = 0,
+    .p_service_data = NULL,
     .service_uuid_len = 0,
     .p_service_uuid = NULL,
     .flag = (ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT),
