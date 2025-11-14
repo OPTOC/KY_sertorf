@@ -4,20 +4,20 @@ button_t btn;
 
 #if HARD_RESET_FLAG
 cfg_board_pin_io_t key_switch = {
-    .pin  = 7,
+    .pin  = 10,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
-    .pin  = 7,
+    .pin  = 10,
     .en_lev = 0,};
 cfg_board_pin_io_t fc_reset_switch = {
-    .pin  = 6,
+    .pin  = 11,
     .en_lev = 1,};
 #else
 cfg_board_pin_io_t key_switch = {
-    .pin  = 18,
+    .pin  = 10,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
-    .pin  = 18,
+    .pin  = 10,
     .en_lev = 0,};
 cfg_board_pin_io_t fc_reset_switch = {
     .pin  = ~0,
@@ -182,7 +182,7 @@ static bool read_button_pin(void) {
 //添加自定义初始化
 void _work_button(void *arg) {
     button_scan(&btn);
-    os_work_later(10);
+    // os_work_later(10);
 }
 
 void button_work_init() {
