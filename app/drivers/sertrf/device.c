@@ -67,7 +67,7 @@ uint8_t device_init(device_t *port)
 uint8_t uart_init(init_device_t *port)
 {
     // port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 1024, 0, NULL);
-    port->uart_port = sb_uart_port_bind(1, 115200, 21, 20, 21, 2048, 0, NULL);
+    port->uart_port = sb_uart_port_bind(1, 115200, 17, 18, 21, 2048, 0, NULL);
 
     if(port->uart_port == NULL)
     {
@@ -432,7 +432,7 @@ int embedded_device_write(device_t *port, void *buffer, uint32_t length)
 {
     if(port->embedded_device == NULL)
         return -1;
-
+        
     return sb_data_port_write(port->embedded_device, buffer, length, 0);
 }
 uint32_t embedded_device_get_rx_length(device_t *port)

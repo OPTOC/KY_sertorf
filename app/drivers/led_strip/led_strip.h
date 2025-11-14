@@ -11,10 +11,10 @@
 #include "../../config/board_config.h"
 
 #define RMT_LED_STRIP_RESOLUTION_HZ 10000000 // 10MHz resolution, 1 tick = 0.1us (led strip needs a high resolution)
-// #define RMT_LED_STRIP_GPIO_NUM      g_cfg_board->rgb_led_pin
-#define RMT_LED_STRIP_GPIO_NUM      8
+// #define RMT_LED_STRIP_GPIO_NUM      g_cfg_board->rgb_io.io.pin
+#define RMT_LED_STRIP_GPIO_NUM      48
 
-#define EXAMPLE_LED_NUMBERS         2
+#define EXAMPLE_LED_NUMBERS         1
 #define EXAMPLE_CHASE_SPEED_MS      10
 
 #define WORD_TIME_MS                50

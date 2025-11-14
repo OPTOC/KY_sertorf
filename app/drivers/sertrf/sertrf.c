@@ -563,7 +563,7 @@ void resend_user_parse(void *resend_device)
                 fc_reboot();
             boot_set_2(0);
 #endif
-            os_thread_sleep(200);
+            os_thread_sleep(1000);
             //串口切换为偶校验模式，并清除缓存
             uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
             os_thread_sleep(100);
