@@ -213,7 +213,7 @@ int fc_reboot(void)
 void get_fc_status(void)
 {
     static uint32_t time_end = 0;
-    if(protocol.pro_type == PROTOCOL_MSP && os_get_sys_time() - time_end > 1000)
+    if((protocol.pro_type == PROTOCOL_MSP || protocol.pro_type == PROTOCOL_IDLE) && os_get_sys_time() - time_end > 1000)
     {
         msp_request_arm(&protocol.msp);
         time_end = os_get_sys_time();
