@@ -1,7 +1,14 @@
 #include "sertrf.h"
 
 //设置日志打印类型
+#ifdef CONFIG_SYS_LOG_LEVEL
+#undef CONFIG_SYS_LOG_LEVEL
+#endif
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+
+#ifdef SYS_LOG_DOMAIN
+#undef SYS_LOG_DOMAIN
+#endif
 #define SYS_LOG_DOMAIN "Seryrf"
 
 sertrf_t sertrf;
@@ -118,7 +125,6 @@ void embedded_thread(void* arg)
 }
 void pc_thread(void* arg)
 {
-    static bool app_pc_discard = true;
     while(true)
     {
         uint32_t pc_size = pc_device_get_rx_length(&sertrf.device);

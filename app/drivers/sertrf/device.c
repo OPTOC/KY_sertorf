@@ -379,6 +379,9 @@ void rf_stop(device_t *port)
 
 uint8_t embedded_device_choice(device_t *port, uint8_t type)
 {
+    // 端口初始化过，直接跳过
+    if(port->embedded_device_type == type)
+        return DEVICE_OK;
     //端口与PC一致
     if((port->pc_device_type == type || port->app_device_type == type) && type != DATA_PORT_TYPE_NONE)
     {
@@ -459,6 +462,9 @@ static uint8_t pc_device_choice_inside(device_t *port, uint8_t type, uint8_t con
 }
 uint8_t pc_device_choice(device_t *port, uint8_t type)
 {
+    // 端口初始化过，直接跳过
+    if(port->pc_device_type == type)
+        return DEVICE_OK;
     //端口与embedded一致
     if((port->embedded_device_type == type || port->app_device_type == type) && type != DATA_PORT_TYPE_NONE)
     {
@@ -535,6 +541,9 @@ uint32_t pc_device_get_rx_length(device_t *port)
 
 uint8_t app_device_choice(device_t *port, uint8_t type)
 {
+    // 端口初始化过，直接跳过
+    if(port->app_device_type == type)
+        return DEVICE_OK;
     //端口与PC一致
     if((port->pc_device_type == type || port->embedded_device_type == type) && type != DATA_PORT_TYPE_NONE)
     {
