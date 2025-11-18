@@ -104,7 +104,7 @@ static uint16_t g_msc_file_count = 0;
 //////////// End MSC 全局变量 ////////////
 
 static TaskHandle_t s_usb_task_handle, s_device_task_handle; //, workthread_handle;
-
+// USB设备回调函数
 static void usb_device_event_cb(const msc_host_event_t *event, void *arg)
 {
     switch (event->event)
@@ -112,32 +112,32 @@ static void usb_device_event_cb(const msc_host_event_t *event, void *arg)
     case MSC_DEVICE_CONNECTED:
         s_usb_connect_type = USB_CONNECTED_MSC;
         SYS_LOG_INF("MSC device connected");
-        sblib_send_event(LIB_EVENT_USBH_MSC, 0, NULL);
+        // sblib_send_event(LIB_EVENT_USBH_MSC, 0, NULL);
         break;
     case MSC_DEVICE_DISCONNECTED:
         s_usb_connect_type = USB_CONNECTED_UNKNOWN;
         SYS_LOG_INF("MSC device disconnected");
-        sblib_send_event(LIB_EVENT_USBH_UNKNOW_DEVICE, 0, NULL);
+        // sblib_send_event(LIB_EVENT_USBH_UNKNOW_DEVICE, 0, NULL);
         break;
     case CDC_DEVICE_CONNECTED:
         s_usb_connect_type = USB_CONNECTED_CDC;
         SYS_LOG_INF("CDC device connected");
-        sblib_send_event(LIB_EVENT_USBH_CDC, 0, NULL);
+        // sblib_send_event(LIB_EVENT_USBH_CDC, 0, NULL);
         break;
     case CDC_DEVICE_DISCONNECTED:
         s_usb_connect_type = USB_CONNECTED_UNKNOWN;
         SYS_LOG_INF("CDC device disconnected");
-        sblib_send_event(LIB_EVENT_USBH_UNKNOW_DEVICE, 0, NULL);
+        // sblib_send_event(LIB_EVENT_USBH_UNKNOW_DEVICE, 0, NULL);
         break;
     case DFU_DEVICE_CONNECTED:
         s_usb_connect_type = USB_CONNECTED_DFU;
         SYS_LOG_INF("DFU device connected");
-        sblib_send_event(LIB_EVENT_USBH_DFU, 0, NULL);
+        // sblib_send_event(LIB_EVENT_USBH_DFU, 0, NULL);
         break;
     case DFU_DEVICE_DISCONNECTED:
         s_usb_connect_type = USB_CONNECTED_UNKNOWN;
         SYS_LOG_INF("DFU device disconnected");
-        sblib_send_event(LIB_EVENT_USBH_UNKNOW_DEVICE, 0, NULL);
+        // sblib_send_event(LIB_EVENT_USBH_UNKNOW_DEVICE, 0, NULL);
         break;
     }
 

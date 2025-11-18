@@ -38,6 +38,13 @@ uint8_t device_init(device_t *port)
         return DEVICE_WIFI_ERROR;
     }
 #endif
+#if USB_ENABLE
+    res = usb_init(&port->init_device);
+    if(res)
+    {
+        return DEVICE_USB_ERROR;
+    }
+#endif 
     //默认选择串口
     res = embedded_device_choice(port, DATA_PORT_TYPE_UART);
     if(res == DEVICE_EMBEDDED_ERROR)
@@ -320,6 +327,18 @@ void wifi_mode_switch(init_device_t *port)
     }
     wifi_start();
 }
+uint8_t usb_init(init_device_t *port)
+{
+    usbport_init();
+    port->usb_port = usbport_bind(NULL);
+
+    if (port->usb_port)
+    {
+        sb_data_port_start(port->usb_port);
+    }
+
+    return DEVICE_OK;
+}
 void device_wifi_start(void)
 {
     if(device_inside->wifi_flag_off == 0)
@@ -410,6 +429,9 @@ uint8_t embedded_device_choice(device_t *port, uint8_t type)
         case DATA_PORT_TYPE_BLE_VAL:
             port->embedded_device = port->init_device.ble_spp_server_val;
             break;
+        case DATA_PORT_TYPE_USB:
+            port->embedded_device = port->init_device.usb_port;
+            break;
         default:
             break;
     }
@@ -493,6 +515,9 @@ uint8_t pc_device_choice(device_t *port, uint8_t type)
         case DATA_PORT_TYPE_BLE_VAL:
             port->pc_device = port->init_device.ble_spp_server_val;
             break;
+        case DATA_PORT_TYPE_USB:
+            port->pc_device = port->init_device.usb_port;
+            break;
         default:
             break;
     }
@@ -571,6 +596,9 @@ uint8_t app_device_choice(device_t *port, uint8_t type)
             break;
         case DATA_PORT_TYPE_BLE_VAL:
             port->app_device = port->init_device.ble_spp_server_val;
+            break;
+        case DATA_PORT_TYPE_USB:
+            port->app_device = port->init_device.usb_port;
             break;
         default:
             break;

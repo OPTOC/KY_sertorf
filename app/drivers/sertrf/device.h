@@ -4,6 +4,7 @@
 #include "../data_port/sb_data_port.h"
 #include "../data_port/ble_spp/ble_spp_server.h"
 #include "../data_port/ble_spp/ble_spp_client.h"
+#include "../data_port/usb-host/usbport.h"
 #include "../data_port/socket_inet/socket_inet_server_shell.h"
 #include "../data_port/socket_inet/wifi.h"
 #include "../data_port/socket_inet/socket_inet.h"
@@ -18,6 +19,7 @@
 #define UART_ENABLE 1
 #define BLE_ENABLE 1
 #define WIFI_ENABLE 1
+#define USB_ENABLE 1
 
 enum DEVICE_ERROR
 {
@@ -25,6 +27,7 @@ enum DEVICE_ERROR
     DEVICE_UART_ERROR,
     DEVICE_BLE_ERROR,
     DEVICE_WIFI_ERROR,
+    DEVICE_USB_ERROR,
     DEVICE_EMBEDDED_ERROR,
     DEVICE_PC_ERROR,
 
@@ -40,6 +43,7 @@ enum DATA_PORT_TYPE
     DATA_PORT_TYPE_WIFI_UDP,
     DATA_PORT_TYPE_BLE_CMD,
     DATA_PORT_TYPE_BLE_VAL,
+    DATA_PORT_TYPE_USB,
     
     DATA_PORT_TYPE_RF_OFF = 25,
 };
@@ -69,6 +73,7 @@ typedef struct
     sb_data_port_t* ble_spp_client_val;
     sb_data_port_t* wifi_tcp;
     sb_data_port_t* wifi_udp;
+    sb_data_port_t* usb_port;
     uint8_t wifi_mode;
 
     socket_listen_tcp_t tcp_listen;
@@ -134,6 +139,10 @@ uint8_t wifi_init(init_device_t *port);
  * @brief WIFI 模式切换
  */
 void wifi_mode_switch(init_device_t *port);
+/**
+ * @brief USB 初始化
+ */
+uint8_t usb_init(init_device_t *port);
 
 /**
  * @brief 
