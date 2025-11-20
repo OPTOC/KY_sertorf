@@ -26,25 +26,25 @@
 //  命令类型
 typedef enum
 {
-    RESEND_CMD_DATA = 0x01,
-    RESEND_CMD_ACK = 0x02,
-    RESEND_CMD_PARAM = 0x03,
-    RESEND_CMD_GET_PARAM = 0x04,
-    RESEND_CMD_SET_PARAM = 0x05,
+    RESEND_CMD_DATA = 0x01,             // 普通数据包
+    RESEND_CMD_ACK = 0x02,              // 应答数据包
+    RESEND_CMD_PARAM = 0x03,            // 参数设置包
+    RESEND_CMD_GET_PARAM = 0x04,        // 获取蓝牙wifi参数包
+    RESEND_CMD_SET_PARAM = 0x05,        // 设置蓝牙wifi参数包
 
-    RESEND_CMD_DATA_ACK = 0x06,
+    RESEND_CMD_DATA_ACK = 0x06,         // 需要应答的普通数据包
 
-    RESEND_CMD_ERROR_CODE = 0x07,
+    RESEND_CMD_ERROR_CODE = 0x07,      // 错误代码
 
-    RESEND_CMD_OTA_GET_PARAM = 0x010,
-    RESEND_CMD_OTA_START = 0x011,
-    RESEND_CMD_OTA_DATA = 0x012,
-    RESEND_CMD_OTA_END = 0x013,
+    RESEND_CMD_OTA_GET_PARAM = 0x010,   // 获取OTA参数包
+    RESEND_CMD_OTA_START = 0x011,       // OTA开始包
+    RESEND_CMD_OTA_DATA = 0x012,        // OTA数据包
+    RESEND_CMD_OTA_END = 0x013,         // OTA结束包
 
-    RESEND_CMD_FC_ISP_GET_PARAM = 0x020,
-    RESEND_CMD_FC_ISP_START = 0x021,
-    RESEND_CMD_FC_ISP_DATA = 0x022,
-    RESEND_CMD_FC_ISP_END = 0x023
+    RESEND_CMD_FC_ISP_GET_PARAM = 0x020,// 获取飞控ISP参数包
+    RESEND_CMD_FC_ISP_START = 0x021,    // 飞控ISP开始包
+    RESEND_CMD_FC_ISP_DATA = 0x022,     // 飞控ISP数据包
+    RESEND_CMD_FC_ISP_END = 0x023       // 飞控ISP结束包
 }resend_cmd_type_e;
 //  帧解析状态
 typedef enum
@@ -71,14 +71,14 @@ typedef struct
 //  帧
 typedef struct 
 {
-    uint8_t header_0;                         // 帧头
-    uint8_t header_1;                         // 帧头
-    uint8_t seq;                            // 帧序号
-    uint8_t cmd;                            // 命令
-    uint8_t retry_cnt;                      // 重发次数
-    uint16_t len;                           // 帧长度
-    uint8_t payload[RESEND_DATA_SIZE];      // 帧数据
-    uint16_t crc;                           // 帧CRC
+    uint8_t header_0;                           // 帧头
+    uint8_t header_1;                           // 帧头
+    uint8_t seq;                                // 帧序号
+    uint8_t cmd;                                // 命令
+    uint8_t retry_cnt;                          // 重发次数
+    uint16_t len;                               // 帧长度
+    uint8_t payload[RESEND_DATA_SIZE];          // 帧数据
+    uint16_t crc;                               // 帧CRC
 }resend_frame_t;
 // 帧驱动
 typedef struct

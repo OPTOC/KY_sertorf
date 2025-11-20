@@ -263,7 +263,7 @@ int resend_parse_data(resend_device_t *resend_device)
             resend_device->status.ack_flag = 0;
             break;
         case RESEND_CMD_OTA_START:
-            resend_device->handle_flag = RESEND_CMD_OTA_GET_PARAM;
+            resend_device->handle_flag = RESEND_CMD_OTA_GET_PARAM;  //发送OTA开始标志位后，会自动请求ISP参数
             break;
         case RESEND_CMD_OTA_DATA:
             break;
@@ -274,7 +274,7 @@ int resend_parse_data(resend_device_t *resend_device)
             resend_device->status.ack_flag = 0;
             break;
         case RESEND_CMD_FC_ISP_START:
-            resend_device->handle_flag = RESEND_CMD_FC_ISP_GET_PARAM;
+            resend_device->handle_flag = RESEND_CMD_FC_ISP_GET_PARAM;  //发送ISP开始标志位后，会自动请求ISP参数
             break;
         case RESEND_CMD_FC_ISP_DATA:
             break;
@@ -285,3 +285,66 @@ int resend_parse_data(resend_device_t *resend_device)
     }
     return 0;
 }
+
+
+/**********************初始化示例****************************/
+// int resend_send(void* data, uint16_t len, int timeout)
+// {
+//     return app_device_write(&sertrf.device, data, len);
+// }
+// int resend_recv(void* data, uint16_t len, int timeout)
+// {
+//     int ret = 0;
+    
+//     if (xSemaphoreTake(sertrf.resend_read_mutex, portMAX_DELAY) == pdTRUE)
+//     {
+//         ret = app_device_read(&sertrf.device, data, len,timeout);
+//         xSemaphoreGive(sertrf.resend_read_mutex);
+//     }
+//     return ret;
+// }
+// int resend_get_length(void)
+// {
+//     return app_device_get_rx_length(&sertrf.device);
+// }
+// void resend_user_parse(void *resend_device) 
+// {
+//     resend_device_t* resend_parse = (resend_device_t*)resend_device;
+//     switch(resend_parse->rx_frame.cmd)
+//     {
+//         case RESEND_CMD_SET_PARAM:
+//             break;
+//         case RESEND_CMD_OTA_GET_PARAM:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_OTA_START:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_OTA_DATA:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_OTA_END:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_FC_ISP_GET_PARAM:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_FC_ISP_START:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_FC_ISP_DATA:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+//         case RESEND_CMD_FC_ISP_END:
+//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             break;
+
+//         default:
+//             break;
+//     }
+// }
+// resend_device_t resend_device;
+// int main()
+// {
+//     resend_init(&resend_device, resend_send, resend_recv, resend_get_length,resend_user_parse);
+// }
