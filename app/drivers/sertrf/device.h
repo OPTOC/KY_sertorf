@@ -10,10 +10,14 @@
 #include "../../config/app_config.h"
 #include "../../config/board_config.h"
 #include "sys_log.h"
+#include "protocol/resend_crc.h"
 
-#define PRODUCT0 0x24
-#define PRODUCT1 0x78
-#define VERSIONS 0X01
+#define BROADCAST_HEADER            0xFA            // 广播头部
+#define HARDWARE_VERSION            0x01            // 硬件版本号
+#define SOFTWARE_VERSION            0x02            // 软件版本号
+#define PRODUCT_IDENTIFICATION      0x01            // 产品标识   
+#define EQUIPMENT_MANUFACTURER      0x32            // 设备制造商
+
 
 #define UART_ENABLE 1
 #define BLE_ENABLE 1
@@ -62,6 +66,25 @@ enum WIFI_MODE
 };
 typedef struct 
 {
+    uint8_t broadcast_header;           // 广播头部                
+    uint8_t mac_address0;               // MAC 地址0
+    uint8_t hardware_version;           // 硬件版本号
+    uint8_t mac_address1;               // MAC 地址1
+    uint8_t software_version;           // 软件版本号
+    uint8_t mac_address2;               // MAC 地址2
+    uint8_t product_identification;     // 产品标识
+    uint8_t mac_address3;               // MAC 地址3
+    uint8_t equipment_manufacturer;     // 设备制造商
+    uint8_t mac_address4;               // MAC 地址4
+    uint8_t mac_address5;               // MAC 地址5
+
+    uint8_t reserved[7];                // 保留位
+    
+    uint8_t fullManufacturerDataVerification_0;         // 全部厂商数据校验0
+    uint8_t fullManufacturerDataVerification_1;         // 全部厂商数据校验1
+}vendorDataStructure;
+typedef struct 
+{
     sb_data_port_t* uart_port;
     sb_data_port_t* ble_spp_server_cmd;
     sb_data_port_t* ble_spp_server_val;
@@ -100,8 +123,10 @@ typedef struct
     uint8_t ble_one_connect_flag;
     // ble华为设备连接时，会先连接，但发送数据会存在问题，所以导致连接不上 ，需要使用变量当接收到ble数据后，才开启发送
     uint8_t ble_recv_connect_flag;
-}device_t;
 
+    // 产商数据
+    vendorDataStructure vendor_data;
+}device_t;
 /**
  * @brief 初始化设备
  * 
@@ -109,6 +134,10 @@ typedef struct
  * @retval 0 成功
  */
 uint8_t device_init(device_t *port);
+/**
+ * @brief 设置device的参数ID数据
+ */
+void device_set_vendor_data(device_t *port,uint8_t* mac_address);
 /**
  * @brief UART 初始化
  * 

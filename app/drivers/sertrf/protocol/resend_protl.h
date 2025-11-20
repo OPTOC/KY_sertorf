@@ -97,39 +97,69 @@ typedef struct
 
 /**
  * @brief 协议初始化
+ * 
+ * @param resend_device 协议设备句柄
+ * @param send 发送函数指针
+ * @param recv 接收函数指针
+ * @param get_length 获取接收数据长度函数指针
+ * @param resend_user_parse 用户数据解析函数指针
  */
 void resend_init(resend_device_t *resend_device, int (*send)(void* data, uint16_t len, int timeout), int (*recv)(void* data, uint16_t len, int timeout), int (*get_length )(void), void (*resend_user_parse)(void *resend_device));
 
 /**
  * @brief 设置参数
+ * @param resend_device 协议设备句柄
  */
 void resend_set(resend_device_t *resend_device);
 /**
  * @brief 封包
+ * @param resend_device 协议设备句柄
+ * @param out 输出缓存
+ * @param cmd 命令
+ * @param data 数据指针
+ * @param len 数据长度
  */
 int resend_encode(resend_device_t *resend_device, void *out, uint8_t cmd, void* data, uint16_t len);
 /**
  * @brief 解包
+ * @param resend_device 协议设备句柄
+ * @param c 输入字节
+ * @return 解包状态
  */
 int resend_decode(resend_device_t *resend_device, uint8_t c);
 
 /**
  * @brief 发送无数据命令
+ * @param resend_device 协议设备句柄
+ * @param cmd 命令
+ * @param timeout 超时时间
+ * @return 发送状态
  */
 int resend_send_cmd(resend_device_t *resend_device, uint8_t cmd, int timeout);
 
 /**
  * @brief 数据发送
+ * @param resend_device 协议设备句柄
+ * @param cmd 命令
+ * @param data 数据指针
+ * @param len 数据长度
+ * @param timeout 超时时间
+ * @return 发送状态
  */
 int resend_send_data(resend_device_t *resend_device, uint8_t cmd, void* data, uint16_t len, int timeout);
 
 /**
  * @brief 数据接收
+ * @param resend_device 协议设备句柄
+ * @param timeout 超时时间
+ * @return 接收字节数
  */
 int resend_recv_data(resend_device_t *resend_device, int timeout);
 
 /**
  * @brief 数据解析
+ * @param resend_device 协议设备句柄
+ * @return 解析状态 0 为成功
  */
 int resend_parse_data(resend_device_t *resend_device);
 

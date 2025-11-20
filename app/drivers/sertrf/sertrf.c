@@ -9,6 +9,15 @@ sertrf_t sertrf;
 void sertrf_init(void)
 {
     uint8_t res = 0;
+    
+    //获取加密后的efuse MAC 地址
+    if(!esp_efuse_mac_get_default_id(sertrf.efuse_mac))
+    {
+        sertrf_aes_ctr_encrypt(sertrf.efuse_mac, 6, sertrf.efuse_mac_encrypt);
+    }
+    // 将mac绑定到产商数据中
+    device_set_vendor_data(&sertrf.device, sertrf.efuse_mac);
+
     res = device_init(&sertrf.device);
     if(res)
     {
@@ -34,11 +43,6 @@ void sertrf_init(void)
     //获取飞控代码地址
     sertrf.fc_address = parse_hex_or_dec(FC_ADDRESS);
 
-    //获取加密后的efuse MAC 地址
-    if(!esp_efuse_mac_get_default_id(sertrf.efuse_mac))
-    {
-        sertrf_aes_ctr_encrypt(sertrf.efuse_mac, 6, sertrf.efuse_mac_encrypt);
-    }
     //初始化环形buff
     rb_init(&sertrf.data_handle_buffer, DATA_HANDLE_BUFFER_SIZE, sizeof(uint8_t));
 

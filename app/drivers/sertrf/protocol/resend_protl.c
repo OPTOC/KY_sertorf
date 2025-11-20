@@ -348,3 +348,10 @@ int resend_parse_data(resend_device_t *resend_device)
 // {
 //     resend_init(&resend_device, resend_send, resend_recv, resend_get_length,resend_user_parse);
 // }
+///*********************主要使用函数****************************/
+// 需要应答的命令收到后发送
+// resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+// 放置在接收循环中自动读取数据并解析
+// resend_recv_data(&resend_device, 0);
+// 发送需要应答的数据
+// resend_send_data(&resend_device, RESEND_CMD_GET_PARAM, &sertrf_stauct, sizeof(sertrf_stauct_t), 1000);
