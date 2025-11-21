@@ -17,7 +17,7 @@ void sertrf_init(void)
     }
     // 将mac绑定到产商数据中
     device_set_vendor_data(&sertrf.device, sertrf.efuse_mac);
-
+    
     res = device_init(&sertrf.device);
     if(res)
     {
@@ -265,11 +265,11 @@ void data_handle_thread(void* arg)
                     {
                         app_send_error_code(SERTRF_ERROR_OTA_DATA);
                         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-                        SYS_LOG_DBG("stmisp write error");
+                        SYS_LOG_DBG("OTA write error");
                     }
                     else
                     {
-                        SYS_LOG_DBG("stmisp write ok");
+                        SYS_LOG_DBG("OTA write ok");
                     }
                 }
                 
@@ -284,13 +284,17 @@ void data_handle_thread(void* arg)
                     rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
                     if(otau_write(&sertrf.otau, data, data_size))
                     {
-                        SYS_LOG_DBG("stmisp write error");
+                        SYS_LOG_DBG("OTA write error");
                     }
                     else
                     {
-                        SYS_LOG_DBG("stmisp write ok");
+                        SYS_LOG_DBG("OTA write ok");
                         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                     }
+                }
+                else
+                {
+                    sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                 }
             }
                 break;
@@ -516,6 +520,7 @@ void resend_user_parse(void *resend_device)
             break;
         case RESEND_CMD_OTA_END:
         {
+            SYS_LOG_DBG("RESEND_CMD_OTA_END\r\n");
             sertrf.mode_status.task_state = DATA_HANDLE_OTA_DATA_END;
             while (sertrf.mode_status.task_state != DATA_HANDLE_IDLE){
                 os_thread_sleep(10);} 
