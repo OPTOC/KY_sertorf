@@ -335,8 +335,8 @@ void wifi_mode_switch(init_device_t *port)
 }
 uint8_t usb_init(init_device_t *port)
 {
-    usbport_init();
-    port->usb_port = usbport_bind(NULL);
+    usb_host_init();
+    port->usb_port = usb_cdc_bind(NULL);
 
     if (port->usb_port)
     {

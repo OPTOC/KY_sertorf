@@ -118,24 +118,24 @@ void embedded_thread(void* arg)
             pc_device_write(&sertrf.device, data, embedded_size);
         }
 #if USB_ENABLE
-        // // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
-        // if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
-        //     // 需要先关闭到UART的连接，否则缓存放会溢出
-        //     sb_data_port_stop(sertrf.device.init_device.uart_port);
-        //     // 切换到USB连接
-        //     uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
-        //     if(res != DEVICE_OK){
-        //         SYS_LOG_WRN("embedded device choice error");
-        //     }
-        // }else if(sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART){
-        //     // 开启串口连接
-        //     sb_data_port_start(sertrf.device.init_device.uart_port);
-        //     // 切换到UART连接
-        //     uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
-        //     if(res != DEVICE_OK){
-        //         SYS_LOG_WRN("embedded device choice error");
-        //     }
-        // }
+        // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
+        if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
+            // 需要先关闭到UART的连接，否则缓存放会溢出
+            sb_data_port_stop(sertrf.device.init_device.uart_port);
+            // 切换到USB连接
+            uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
+            if(res != DEVICE_OK){
+                SYS_LOG_WRN("embedded device choice error");
+            }
+        }else if(sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART){
+            // 开启串口连接
+            sb_data_port_start(sertrf.device.init_device.uart_port);
+            // 切换到UART连接
+            uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
+            if(res != DEVICE_OK){
+                SYS_LOG_WRN("embedded device choice error");
+            }
+        }
 #endif
         // printf_chill_time(10,1000);
         //需要添加一些延时，否则会卡死，导致看门狗复位
