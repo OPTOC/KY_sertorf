@@ -16,6 +16,7 @@ typedef struct
     int total_size;
     uint16_t ota_data_cnt;
     // uint8_t ota_buff[20480 + 512];
+    uint8_t flag;
 }ota_u_t;
 
 typedef struct 
