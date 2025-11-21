@@ -192,7 +192,7 @@ static void print_device_info(msc_host_device_info_t *info)
 /* ------------------------------- Callbacks -------------------------------- */
 static void handle_rx(uint8_t *data, size_t data_len, void *arg)
 {
-    SYS_LOG_INF("Data received %d bytes", data_len);
+    SYS_LOG_WRN("Data received %d bytes", data_len);
     // ESP_LOG_BUFFER_HEXDUMP(data, data_len, ESP_LOG_INFO);
 
     int write_result = os_pipe_fifo_fill(&s_usb_data.pipe_obj, data, data_len);

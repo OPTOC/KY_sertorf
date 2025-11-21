@@ -26,6 +26,8 @@
 
 #define HARD_RESET_FLAG         0X00                            //飞控硬复位标志位
 
+#define STMISP_ENABLE            1                               //是否启用STMISP协议
+#define DFU_ENABLE              0                               //是否启用DFU协议
 typedef enum
 {
     DATA_HANDLE_IDLE = 0,

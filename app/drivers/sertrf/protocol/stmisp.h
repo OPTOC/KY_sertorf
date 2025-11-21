@@ -123,7 +123,22 @@ int cmd_read_memory(stmisp_device_t *stmisp_device, uint32_t addr, uint32_t leng
  */
 int cmd_write_memory(stmisp_device_t *stmisp_device, uint32_t addr, const uint8_t *data, size_t len, bool verify);
 
-
+/**
+ * @brief isp匹配波特率并擦除内存
+ */
+int ispbaudRatePairingErasesMemory(void);
+/**
+ * @brief isp固件数据传输
+ */
+int ispFirmwareDataTransfer(void);
+/**
+ * @brief isp固件数据传输结束
+ */
+int ispFirmwareDataTransferEnd(void);
+/**
+ * @brief isp固件写入结束
+ */
+int ispFirmwareWriteEnd(void);
 /**
  * @brief 运行示例
  */

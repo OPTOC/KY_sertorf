@@ -1,5 +1,8 @@
 #include "device.h"
 #include "config/board_config.h"
+#ifdef CONFIG_SYS_LOG_LEVEL
+#undef CONFIG_SYS_LOG_LEVEL
+#endif
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
 /**
  * @brief PC OR 手机数据内部接口 
@@ -46,6 +49,7 @@ uint8_t device_init(device_t *port)
     }
 #endif 
     //默认选择串口
+    // res = embedded_device_choice(port, DATA_PORT_TYPE_UART);
     res = embedded_device_choice(port, DATA_PORT_TYPE_UART);
     if(res == DEVICE_EMBEDDED_ERROR)
     {
@@ -110,6 +114,8 @@ static void ble_server_connect_handler(ble_server_status_t status)
             // disconnected / other
         } else {
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
+            if(res == DEVICE_PC_ERROR){
+            }
             device_inside->ble_recv_connect_flag = 0;
             SYS_LOG_DBG("ble stop");
         }
@@ -382,6 +388,8 @@ void rf_start(device_t *port)
     sb_data_port_start(port->init_device.ble_spp_server_cmd);
     sb_data_port_start(port->init_device.ble_spp_server_val);
     uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
+    if(res == DEVICE_PC_ERROR){
+    }
 }
 
 void rf_stop(device_t *port)
@@ -390,6 +398,8 @@ void rf_stop(device_t *port)
         return;
     port->rf_flag_off = 1;
     uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_RF_OFF, CONNECT_RF_OFF);
+    if(res == DEVICE_PC_ERROR){
+    }
     sb_data_port_stop(port->init_device.wifi_tcp);
     sb_data_port_stop(port->init_device.wifi_udp);
     sb_data_port_stop(port->init_device.ble_spp_server_cmd);
