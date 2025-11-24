@@ -294,51 +294,72 @@ int resend_parse_data(resend_device_t *resend_device)
 // }
 // int resend_recv(void* data, uint16_t len, int timeout)
 // {
-//     int ret = 0;
-    
-//     if (xSemaphoreTake(sertrf.resend_read_mutex, portMAX_DELAY) == pdTRUE)
-//     {
-//         ret = app_device_read(&sertrf.device, data, len,timeout);
-//         xSemaphoreGive(sertrf.resend_read_mutex);
-//     }
 //     return ret;
 // }
 // int resend_get_length(void)
 // {
 //     return app_device_get_rx_length(&sertrf.device);
 // }
+// // 识别协议后的回调函数
 // void resend_user_parse(void *resend_device) 
 // {
 //     resend_device_t* resend_parse = (resend_device_t*)resend_device;
 //     switch(resend_parse->rx_frame.cmd)
 //     {
-//         case RESEND_CMD_SET_PARAM:
-//             break;
+//         // 目前我要这个数据没有作用，只是预留接口
 //         case RESEND_CMD_OTA_GET_PARAM:
+//             // 因为我们RESEND_CMD_OTA_START的时候发送了请求，但是APP发送RESEND_CMD_OTA_GET_PARAM该命令回来就相当于应答了，所以要清除应答标志位
+//             resend_device->status.ack_flag = 0;
+//              if(sizeof(ota_parm_t) != resend_parse->rx_frame.len)
+//             {
+//                 SYS_LOG_DBG("RESEND_CMD_OTA_GET_PARAM len error\r\n");
+//             }
+//             // 收到数据数据存储打印
+//             ota_parm_t* ota_parm = (ota_parm_t*)resend_parse->rx_frame.payload;
+//             SYS_LOG_DBG("RESEND_CMD_OTA_GET_PARAM %d\n", ota_parm->ota_file_size);
+//             // 应答信号发送
 //             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
 //             break;
-//         case RESEND_CMD_OTA_START:
+//         case RESEND_CMD_OTA_START: // APP只发送了该命令，没有带任何数据，只需要初始化完后回应ACK
+//             // OTA初始化
+//             if (esp_ota_begin(otau->update, OTA_SIZE_UNKNOWN, &otau->ota_handle) != ESP_OK) {
+//                 SYS_LOG_ERR("esp_ota_begin failed!");
+//                 return 1;
+//             }
 //             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             // 发送OTA参数请求命令
+//             typedef struct 
+//             {
+//                 uint32_t ota_file_size;
+//             }ota_parm_t;
+//             ota_parm_t ota_parm;
+//                 resend_send_data(&resend_device, RESEND_CMD_OTA_GET_PARAM, &ota_parm, sizeof(ota_parm_t), 1000);
 //             break;
 //         case RESEND_CMD_OTA_DATA:
+//             //收到数据sertrf.resend_device.rx_frame.payload 和数据大小sertrf.resend_device.rx_frame.len
+//             // 如果使用的是ESP的库那么将该数据直接调用库写入
+//             esp_err_t err = esp_ota_write(otau->ota_handle, sertrf.resend_device.rx_frame.payload, sertrf.resend_device.rx_frame.len);
+//             if (err != ESP_OK) {
+//                 break;
+//             }
+//             // 应答信号发送
 //             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
 //             break;
 //         case RESEND_CMD_OTA_END:
+//             // OTA结束
+//             if (esp_ota_end(otau->ota_handle) != ESP_OK) {
+//                 SYS_LOG_ERR("esp_ota_end failed!");
+//                 return 1;
+//             }
+//             // 设置下次启动跳转分区
+//             if (esp_ota_set_boot_partition(otau->update) != ESP_OK) {
+//                 SYS_LOG_ERR("esp_ota_set_boot_partition failed!");
+//                 return 1;
+//             }
+//             // 应答信号发送
 //             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+//             esp_restart();
 //             break;
-//         case RESEND_CMD_FC_ISP_GET_PARAM:
-//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-//             break;
-//         case RESEND_CMD_FC_ISP_START:
-//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-//             break;
-//         case RESEND_CMD_FC_ISP_DATA:
-//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-//             break;
-//         case RESEND_CMD_FC_ISP_END:
-//             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-//             break;
-
 //         default:
 //             break;
 //     }
