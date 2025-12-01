@@ -1560,7 +1560,7 @@ esp_err_t dfu_set_address_pointer(cdc_acm_dev_hdl_t cdc_hdl, uint32_t address)
         USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
         DFU_DNLOAD, 0, EXAMPLE_DFU_INTERFACE, sizeof(addr_buf), addr_buf);
     if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "DFU set address pointer to 0x%08lX  requested", address);
+        // ESP_LOGI(TAG, "DFU set address pointer to 0x%08lX  requested", address);
         while (1) {
             // 轮询状态
             ret = dfu_host_send_custom_request(
@@ -1582,7 +1582,7 @@ esp_err_t dfu_set_address_pointer(cdc_acm_dev_hdl_t cdc_hdl, uint32_t address)
                 uint32_t poll =
                     status[1] | (status[2] << 8) | (status[3] << 16);
                 vTaskDelay(pdMS_TO_TICKS(poll ? poll : 10));
-                printf("DFU erase busy, wait %ld ms\r\n", poll);
+                // printf("DFU erase busy, wait %ld ms\r\n", poll);
                 continue;
             }
             // 到这里要么空闲(df uDNLOAD-IDLE/IDLE)，要么出错
@@ -1631,7 +1631,7 @@ esp_err_t dfu_total_erasure(cdc_acm_dev_hdl_t cdc_hdl)
                 uint32_t poll =
                     status[1] | (status[2] << 8) | (status[3] << 16);
                 vTaskDelay(pdMS_TO_TICKS(poll ? poll : 10));
-                printf("DFU erase busy, wait %ld ms\r\n", poll);
+                // printf("DFU erase busy, wait %ld ms\r\n", poll);
                 continue;
             }
             // 到这里要么空闲(df uDNLOAD-IDLE/IDLE)，要么出错
@@ -1678,7 +1678,7 @@ esp_err_t dfu_unprotect(cdc_acm_dev_hdl_t cdc_hdl)
                 uint32_t poll =
                     status[1] | (status[2] << 8) | (status[3] << 16);
                 vTaskDelay(pdMS_TO_TICKS(poll ? poll : 10));
-                printf("DFU unprotect busy, wait %ld ms\r\n", poll);
+                // printf("DFU unprotect busy, wait %ld ms\r\n", poll);
                 continue;
             }
             // 到这里要么空闲(df uDNLOAD-IDLE/IDLE)，要么出错
@@ -1767,3 +1767,4 @@ clr_error:
 
     return ret;
 }
+

@@ -56,6 +56,7 @@ static void my_button_handler(button_event_t evt) {
         case EVT_LONG_PRESS:         //长按
             SYS_LOG_INF("[Event] LONG_PRESS");  
             // Examples_run();
+            DFU_firmware_upgrade_start();
             rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
             // sertrf_rf_switch(0);
             break;
@@ -182,7 +183,7 @@ static bool read_button_pin(void) {
 //添加自定义初始化
 void _work_button(void *arg) {
     button_scan(&btn);
-    // os_work_later(10);
+    os_work_later(10);
 }
 
 void button_work_init() {

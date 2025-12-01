@@ -12,6 +12,7 @@
 #include "device.h"
 #include "../led_strip/led_strip.h"
 #include "protocol/stmisp.h"
+#include "../data_port/usb_host/usb_host.h"
 
 // 按键事件类型
 typedef enum {

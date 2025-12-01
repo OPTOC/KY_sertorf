@@ -12,6 +12,7 @@
 #include "usb/usb_types_cdc.h"
 #include "usb/cdc_acm_host_ops.h"
 #include "usb/cdc_host_types.h"
+#include "../esp_private/cdc_host_common.h"
 
 // Pass these to cdc_acm_host_open() to signal that you don't care about VID/PID of the opened device
 #define CDC_HOST_ANY_VID (0)
@@ -268,7 +269,6 @@ private:
 #endif
 
 /********************************DFU******************************/
-#define FC_ADDRESS         "0x08000000"
 
 #define DFU_DETACH          0x00
 #define DFU_DNLOAD          0x01
@@ -307,3 +307,8 @@ esp_err_t dfu_total_erasure(cdc_acm_dev_hdl_t cdc_hdl);
 
 esp_err_t dfu_read_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len);
 esp_err_t dfu_wirte_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len, uint32_t offset);
+
+int DFU_firmware_upgrade_start(void);
+int DFU_firmware_upgrade_write(void);
+int DFU_firmware_upgrade_write_end(void);
+int DFU_firmware_upgrade_end(void);

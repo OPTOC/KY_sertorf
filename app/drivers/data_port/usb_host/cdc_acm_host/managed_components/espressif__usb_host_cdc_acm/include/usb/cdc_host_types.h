@@ -112,4 +112,6 @@ typedef union
 typedef struct 
 {
     dfu_function_des_t fun_des; // 功能描述符
+    
+    uint32_t adder_offset;          //地址偏移
 }dfu_device_msg_t;

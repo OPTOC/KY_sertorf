@@ -3,8 +3,9 @@
 
 
 
+int usb_host_init(void* arg);
 
-int usb_host_init(void);
+sb_data_port_t *usbport_bind(os_work_t *rx_resume_work);
 
-sb_data_port_t *usb_cdc_bind(os_work_t *rx_resume_work);
+int DFU_firmware_upgrade_start(void);
 #endif

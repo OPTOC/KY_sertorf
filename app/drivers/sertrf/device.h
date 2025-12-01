@@ -11,6 +11,7 @@
 #include "../data_port/socket_inet/socket_inet.h"
 #include "../../config/app_config.h"
 #include "../../config/board_config.h"
+#include "usb/cdc_acm_host.h"
 #include "sys_log.h"
 
 #define PRODUCT0 0x24
@@ -78,6 +79,9 @@ typedef struct
     uint8_t wifi_mode;
 
     socket_listen_tcp_t tcp_listen;
+
+    // USB句柄
+    cdc_acm_dev_hdl_t* usb_dev;
 }init_device_t;
 
 typedef struct 

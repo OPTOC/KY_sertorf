@@ -5,10 +5,6 @@
  *
  * SPDX-License-Identifier: CC0-1.0
  */
-#ifdef CONFIG_SYS_LOG_LEVEL
-#undef CONFIG_SYS_LOG_LEVEL
-#endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_WRN
 
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +24,6 @@
 #include "cdc_host_common.h"
 #include "os/os.h"
 #include "sys_log.h"
-
 
 #define EXAMPLE_USB_HOST_PRIORITY   (20)
 #define EXAMPLE_USB_DEVICE_VID      (0x303A)
@@ -54,25 +49,7 @@ static uint8_t bufferException = 0;
 static TaskHandle_t s_usb_task_handle, s_device_task_handle;
 // CDC 设备句柄
 cdc_acm_dev_hdl_t cdc_dev = NULL;
-// USB 设备类型
-typedef enum {
-    USB_DEVICE_TYPE_NONE = 0, // 没有外设
-    USB_DEVICE_TYPE_CDC = 1,  // 外设处于cdc状态
-    USB_DEVICE_TYPE_DFU = 2,  // 外设处于dfu状态
-    USB_DEVICE_TYPE_MSC = 3,  // 外设处于dfu状态
-} usb_device_type_e;
-typedef struct {
-    uint8_t type; // usbport_status_e
-    uint32_t vendor_id;
-    uint32_t product_id;
-} usb_device_id_t;
-static const usb_device_id_t g_compatiable_usb_device_list[] = {
-    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x1209, .product_id = 0x5741},
-    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x483, .product_id = 0x5740},
-    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = EXAMPLE_USB_DEVICE_VID, .product_id = EXAMPLE_USB_DEVICE_PID},
-    {.type = USB_DEVICE_TYPE_DFU, .vendor_id = 0x483, .product_id = 0xDF11}};
-// 全局USB设备类型
-usb_device_type_e globalUsbDeviceType = USB_DEVICE_TYPE_NONE;
+
 // 全局连接状态
 uint8_t globalConnectionStatus = 0;
 
@@ -89,7 +66,7 @@ uint8_t globalConnectionStatus = 0;
  */
 static bool handle_rx(const uint8_t *data, size_t data_len, void *arg)
 {
-    SYS_LOG_INF("Data received");
+    // SYS_LOG_DBG("Data received");
     if (!bufferException)
     {
         int write_result = os_pipe_fifo_fill(&s_usb_data.pipe_obj, data, data_len);
@@ -103,9 +80,9 @@ static bool handle_rx(const uint8_t *data, size_t data_len, void *arg)
     if (os_pipe_get_empty_size(&s_usb_data.pipe_obj) < BUFFER_SIZE_BULK_IN)
     {
         bufferException = 1;
-        SYS_LOG_DBG("USB RX buffer nearly full, dropping incoming data");
+        // SYS_LOG_WRN("USB RX buffer nearly full, dropping incoming data");
     }
-
+    os_thread_sleep(1);
     return true;
 }
 /**
@@ -120,24 +97,152 @@ static void handle_event(const cdc_acm_host_dev_event_data_t *event, void *user_
 {
     switch (event->type) {
     case CDC_ACM_HOST_ERROR:
-        SYS_LOG_INF("CDC-ACM error has occurred, err_no = %i", event->data.error);
-        break;
-    case CDC_ACM_HOST_DEVICE_DISCONNECTED:
-        SYS_LOG_INF("Device suddenly disconnected");
+        SYS_LOG_WRN("CDC-ACM error has occurred, err_no = %i", event->data.error);
         globalConnectionStatus = 0;
         ESP_ERROR_CHECK(cdc_acm_host_close(event->data.cdc_hdl));
         os_pipe_clr(&s_usb_data.pipe_obj);
         bufferException = 0;
-        // xSemaphoreGive(device_disconnected_sem);
         break;
+    // case CDC_ACM_HOST_DEVICE_DISCONNECTED:
+    //     SYS_LOG_INF( "Device suddenly disconnected");
+    //     ESP_ERROR_CHECK(cdc_acm_host_close(event->data.cdc_hdl));
+    //     cdc_dev = NULL;
+    //     xSemaphoreGive(device_disconnected_sem);
+    //     break;
     case CDC_ACM_HOST_SERIAL_STATE:
-        SYS_LOG_INF("Serial state notif 0x%04X", event->data.serial_state.val);
+        SYS_LOG_INF( "Serial state notif 0x%04X", event->data.serial_state.val);
         break;
     case CDC_ACM_HOST_NETWORK_CONNECTION:
-        SYS_LOG_WRN("Unsupported CDC event: %i", event->type);
-        break;
     default:
         SYS_LOG_WRN("Unsupported CDC event: %i", event->type);
+        break;
+    }
+}
+// static void drvice_handle_event(cdc_host_event_t cdc_eventv, void *arg)
+// {
+//     SYS_LOG_INF("cdc event received: %d", cdc_eventv.event);
+//     switch (cdc_eventv.event) {
+//     // 打开CDC设备
+//     case CDC_DEVICE_CONNECTED:
+//         SYS_LOG_INF("Compatible USB device connected: Type=%d, VID=0x%04X, PID=0x%04X",
+//                  cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+//         // 打开cdc设备
+//         const cdc_acm_host_device_config_t dev_config = {
+//             .connection_timeout_ms = 1000,
+//             .out_buffer_size = 512,
+//             .in_buffer_size = 512,
+//             .user_arg = NULL,
+//             .event_cb = handle_event,
+//             .data_cb = handle_rx
+//         };
+    
+//         esp_err_t err = cdc_acm_host_open(cdc_eventv.vendor_id, cdc_eventv.product_id, 0, &dev_config, &cdc_dev);
+//         if (ESP_OK != err) {
+//             SYS_LOG_INF("Failed to open device");
+//             break;
+//         }
+//         globalConnectionStatus = 1;
+//         break;
+//     // 注销CDC设备
+//     case CDC_DEVICE_DISCONNECTED:
+//         cdc_acm_host_dev_event_data_t* cdc_acm_host_dev_event = (cdc_acm_host_dev_event_data_t *)arg;
+
+//         SYS_LOG_INF("Compatible USB device disconnected: Type=%d, VID=0x%04X, PID=0x%04X",
+//                  cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+//         globalConnectionStatus = 0;
+//         ESP_ERROR_CHECK(cdc_acm_host_close(cdc_acm_host_dev_event->data.cdc_hdl));
+//         os_pipe_clr(&s_usb_data.pipe_obj);
+//         bufferException = 0;
+//             // xSemaphoreGive(device_disconnected_sem);
+//         break;
+
+//     case DFU_DEVICE_CONNECTED:
+//         SYS_LOG_INF("Compatible DFU device connected: Type=%d, VID=0x%04X, PID=0x%04X",
+//                  cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+//         break;
+        
+//     case DFU_DEVICE_DISCONNECTED:
+//         SYS_LOG_INF("Compatible DFU device disconnected: Type=%d, VID=0x%04X, PID=0x%04X",
+//                  cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+//         break;
+//     default:
+//         SYS_LOG_WRN("Unknown event received: %d", cdc_eventv.event);
+//         break;
+//     }
+// }
+static void drvice_handle_event(cdc_host_event_t cdc_eventv, void *arg)
+{
+    switch (cdc_eventv.event) {
+    // 打开CDC设备
+    case CDC_DEVICE_CONNECTED:
+        SYS_LOG_INF("Compatible USB device connected: Type=%d, VID=0x%04X, PID=0x%04X",
+                 cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+        {
+            // 打开cdc设备
+            const cdc_acm_host_device_config_t dev_config = {
+                .connection_timeout_ms = 1000,
+                .out_buffer_size = 512,
+                .in_buffer_size = 512,
+                .user_arg = NULL,
+                .event_cb = handle_event,
+                .data_cb = handle_rx
+            };
+        
+            esp_err_t err = cdc_acm_host_open(cdc_eventv.vendor_id, cdc_eventv.product_id, 0, &dev_config, &cdc_dev);
+            if (ESP_OK != err) {
+                    SYS_LOG_INF("Failed to open device");
+            }
+            globalConnectionStatus = 1;
+        }
+        break;
+    // 注销CDC设备
+    case CDC_DEVICE_DISCONNECTED:
+        {
+            cdc_acm_host_dev_event_data_t* cdc_acm_host_dev_event = (cdc_acm_host_dev_event_data_t *)arg;
+
+            SYS_LOG_INF("Compatible USB device disconnected: Type=%d, VID=0x%04X, PID=0x%04X",
+                    cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+            globalConnectionStatus = 0;
+            ESP_ERROR_CHECK(cdc_acm_host_close(cdc_acm_host_dev_event->data.cdc_hdl));
+            os_pipe_clr(&s_usb_data.pipe_obj);
+            bufferException = 0;
+        }
+        break;
+
+    case DFU_DEVICE_CONNECTED:
+        SYS_LOG_INF("Compatible DFU device connected: Type=%d, VID=0x%04X, PID=0x%04X",
+                 cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+        
+        {
+            // 打开DFU设备
+            const cdc_acm_host_device_config_t dev_config = {
+                .connection_timeout_ms = 1000,
+                .out_buffer_size = 512,
+                .in_buffer_size = 512,
+                .user_arg = NULL,
+                .event_cb = handle_event,
+                .data_cb = handle_rx
+            };
+        
+            esp_err_t err = dfu_host_open(cdc_eventv.vendor_id, cdc_eventv.product_id, 0, &dev_config, &cdc_dev);
+            if (ESP_OK != err) {
+                    SYS_LOG_INF("Failed to open device");
+            }
+            dfu_host_desc_print(cdc_dev);
+        }
+        break;
+        
+    case DFU_DEVICE_DISCONNECTED:
+    {
+        cdc_acm_host_dev_event_data_t* cdc_acm_host_dev_event = (cdc_acm_host_dev_event_data_t *)arg;
+        SYS_LOG_INF("Compatible DFU device disconnected: Type=%d, VID=0x%04X, PID=0x%04X",
+                 cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
+        ESP_ERROR_CHECK(dfu_host_close(cdc_acm_host_dev_event->data.cdc_hdl));
+        xSemaphoreGive(device_disconnected_sem);
+    }
+        break;
+    default:
+        SYS_LOG_WRN("Unknown event received: %d", cdc_eventv.event);
         break;
     }
 }
@@ -168,40 +273,40 @@ static void usb_lib_task(void *arg)
     }
 }
 
-static void searchingForUsbDevices(void *arg)
-{
-    const cdc_acm_host_device_config_t dev_config = {
-        .connection_timeout_ms = 1000,
-        .out_buffer_size = 1024,
-        .in_buffer_size = 1024,
-        .user_arg = NULL,
-        .event_cb = handle_event,
-        .data_cb = handle_rx
-    };
-    while(1){
-        // 根据vendor_id 和 product_id 来打开设备
-        if(!globalConnectionStatus)
-        {
-            SYS_LOG_INF("Searching for compatible USB devices...");
-            for(int i = 0; i < sizeof(g_compatiable_usb_device_list)/sizeof(usb_device_id_t);i ++)
-            {
-                esp_err_t err = cdc_acm_host_open(g_compatiable_usb_device_list[i].vendor_id, g_compatiable_usb_device_list[i].product_id, 0, &dev_config, &cdc_dev);
-                if (ESP_OK == err) {
-                    // 连接上设备
-                    globalConnectionStatus = 1;
-                    SYS_LOG_INF("Opening CDC ACM device 0x%04X:0x%04X type %d...", g_compatiable_usb_device_list[i].vendor_id, g_compatiable_usb_device_list[i].product_id,g_compatiable_usb_device_list[i].type);
-                    globalUsbDeviceType = g_compatiable_usb_device_list[i].type;
-                    break;
-                } else if (err != ESP_ERR_NOT_FOUND) {
-                    SYS_LOG_WRN("cdc_acm_host_open failed vid=0x%04X pid=0x%04X err=%d",
-                                g_compatiable_usb_device_list[i].vendor_id,
-                                g_compatiable_usb_device_list[i].product_id, err);
-                }
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-}
+// static void searchingForUsbDevices(void *arg)
+// {
+//     const cdc_acm_host_device_config_t dev_config = {
+//         .connection_timeout_ms = 1000,
+//         .out_buffer_size = 1024,
+//         .in_buffer_size = 1024,
+//         .user_arg = NULL,
+//         .event_cb = handle_event,
+//         .data_cb = handle_rx
+//     };
+//     while(1){
+//         // 根据vendor_id 和 product_id 来打开设备
+//         if(!globalConnectionStatus)
+//         {
+//             SYS_LOG_INF("Searching for compatible USB devices...");
+//             for(int i = 0; i < sizeof(g_compatiable_usb_device_list)/sizeof(usb_device_id_t);i ++)
+//             {
+//                 esp_err_t err = cdc_acm_host_open(g_compatiable_usb_device_list[i].vendor_id, g_compatiable_usb_device_list[i].product_id, 0, &dev_config, &cdc_dev);
+//                 if (ESP_OK == err) {
+//                     // 连接上设备
+//                     globalConnectionStatus = 1;
+//                     SYS_LOG_INF("Opening CDC ACM device 0x%04X:0x%04X type %d...", g_compatiable_usb_device_list[i].vendor_id, g_compatiable_usb_device_list[i].product_id,g_compatiable_usb_device_list[i].type);
+//                     globalUsbDeviceType = g_compatiable_usb_device_list[i].type;
+//                     break;
+//                 } else if (err != ESP_ERR_NOT_FOUND) {
+//                     SYS_LOG_WRN("cdc_acm_host_open failed vid=0x%04X pid=0x%04X err=%d",
+//                                 g_compatiable_usb_device_list[i].vendor_id,
+//                                 g_compatiable_usb_device_list[i].product_id, err);
+//                 }
+//             }
+//         }
+//         vTaskDelay(pdMS_TO_TICKS(1000));
+//     }
+// }
 /**********************准备兼容性设备的接口******************************/
 static bool s_is_started = false;
 static int _usb_cdc_port_start(sb_data_port_t *port)
@@ -219,7 +324,7 @@ static int _usb_cdc_port_stop(sb_data_port_t *port)
 static int _usb_cdc_port_write(sb_data_port_t *port, const void *data, uint32_t size)
 {
     if(!globalConnectionStatus){
-        SYS_LOG_WRN("USB device not connected");
+        // SYS_LOG_WRN("USB device not connected");
         return -1;
     }
     esp_err_t err = cdc_acm_host_data_tx_blocking(cdc_dev, (const uint8_t *)data, size, 1000);
@@ -233,7 +338,7 @@ static int _usb_cdc_port_write(sb_data_port_t *port, const void *data, uint32_t 
 static int _usb_cdc_port_read(sb_data_port_t *port, void *data, uint32_t size)
 {
     if(!globalConnectionStatus){
-        SYS_LOG_WRN("USB device not connected");
+        // SYS_LOG_WRN("USB device not connected");
         return -1;
     }
     if (os_pipe_is_valid(&s_usb_data.pipe_obj))
@@ -244,7 +349,7 @@ static int _usb_cdc_port_read(sb_data_port_t *port, void *data, uint32_t size)
             bufferException = 0;
         }
 
-        SYS_LOG_INF("Data readed %d bytes", ret);
+        // SYS_LOG_INF("Data readed %d bytes", ret);
 
         return ret;
     }
@@ -263,7 +368,7 @@ static bool _usb_cdc_port_is_start(sb_data_port_t *port)
 static uint32_t _usb_cdc_port_get_rx_length(sb_data_port_t *port)
 {
     if(!globalConnectionStatus){
-        SYS_LOG_WRN("USB device not connected");
+        // SYS_LOG_WRN("USB device not connected");
         return 0;
     }
     return os_pipe_get_valid_size(&s_usb_data.pipe_obj);
@@ -279,7 +384,7 @@ static sb_data_port_vtable_t const s_usb_cdc_vtable = {
 };
 
 
-int usb_host_init(void)
+int usb_host_init(void* arg)
 {
     // 初始化接口
     SYS_LOG_INF("usbport_init");
@@ -317,16 +422,30 @@ int usb_host_init(void)
     }
     // 注册CDC驱动
     SYS_LOG_INF("Installing CDC-ACM driver");
-    ESP_ERROR_CHECK(cdc_acm_host_install(NULL));
+    const cdc_acm_host_driver_config_t cdc_acm_driver_config_default = {
+        .driver_task_stack_size = 4096,
+        .driver_task_priority = 10,
+        .xCoreID = 0,
+        .new_dev_cb = drvice_handle_event,
+    };
+    ESP_ERROR_CHECK(cdc_acm_host_install(&cdc_acm_driver_config_default));
 
-    if (s_device_task_handle == NULL)
-    {
-        xTaskCreatePinnedToCore(searchingForUsbDevices, "device_events", 4096, NULL, 15, &s_device_task_handle, 0);
-        assert(s_device_task_handle);
+    // if (s_device_task_handle == NULL)
+    // {
+    //     xTaskCreatePinnedToCore(searchingForUsbDevices, "device_events", 4096, NULL, 15, &s_device_task_handle, 0);
+    //     assert(s_device_task_handle);
+    // }
+    // 获取句柄
+    if(true){
+        // printf("get cdc device handle\n\n\n\n\n\n");
+        cdc_acm_dev_hdl_t **cdc_dev_ptr = (cdc_acm_dev_hdl_t**)arg;
+        *cdc_dev_ptr = &cdc_dev;
+        printf("get cdc device handle: %p %p\n\n\n\n\n\n", *cdc_dev_ptr,&cdc_dev);
     }
+       
     return 0;
 }
-sb_data_port_t *usb_cdc_bind(os_work_t *rx_resume_work)
+sb_data_port_t *usbport_bind(os_work_t *rx_resume_work)
 {
     if (s_port.data == NULL)
     {
@@ -341,3 +460,5 @@ sb_data_port_t *usb_cdc_bind(os_work_t *rx_resume_work)
 
     return &s_port;
 }
+
+
