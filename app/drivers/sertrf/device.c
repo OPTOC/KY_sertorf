@@ -20,6 +20,8 @@ static device_t *device_inside;
 uint8_t device_init(device_t *port)
 {
     uint8_t res = DEVICE_OK;
+    // 赋值设备
+    device_inside = port;
 #if UART_ENABLE
     res = uart_init(&port->init_device);
     if(res)
@@ -70,11 +72,31 @@ uint8_t device_init(device_t *port)
     SYS_LOG_DBG("device init success");
     // 赋值全局变量 RF开关
     rf_flag_off_overall = &port->rf_flag_off;
-    // 赋值设备
-    device_inside = port;
 
     return DEVICE_OK;
 }
+void device_set_vendor_data(device_t *port,uint8_t* mac_address)
+{
+    uint16_t checkDigit = 0;
+    fmav_crc_init(&checkDigit);
+    port->vendor_data.broadcast_header = BROADCAST_HEADER;
+    port->vendor_data.hardware_version = HARDWARE_VERSION;
+    port->vendor_data.software_version = SOFTWARE_VERSION;
+    port->vendor_data.product_identification = PRODUCT_IDENTIFICATION;
+    port->vendor_data.equipment_manufacturer = EQUIPMENT_MANUFACTURER;
+
+    port->vendor_data.mac_address0= mac_address[0];
+    port->vendor_data.mac_address1= mac_address[1];
+    port->vendor_data.mac_address2= mac_address[2];
+    port->vendor_data.mac_address3= mac_address[3];
+    port->vendor_data.mac_address4= mac_address[4];
+    port->vendor_data.mac_address5= mac_address[5];
+    checkDigit = fmav_crc_calculate((uint8_t *)&port->vendor_data, sizeof(vendorDataStructure) - sizeof(uint16_t));
+    
+    port->vendor_data.fullManufacturerDataVerification_0 = (uint8_t)(checkDigit & 0xFF);
+    port->vendor_data.fullManufacturerDataVerification_1 = (uint8_t)((checkDigit >> 8) & 0xFF);
+}
+
 uint8_t uart_init(init_device_t *port)
 {
     // port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 1024, 0, NULL);
@@ -125,11 +147,7 @@ static void ble_server_connect_handler(ble_server_status_t status)
 static void _sb_manufacturer_encode(uint8_t manufacturer_data[20])
 {
     memset(manufacturer_data, 0, 20);
-    manufacturer_data[0] = 0x59;
-    manufacturer_data[1] = 0x00;
-    manufacturer_data[2] = PRODUCT0;
-    manufacturer_data[3] = PRODUCT1;
-    manufacturer_data[4] = VERSIONS;
+    memcpy(manufacturer_data, &device_inside->vendor_data, sizeof(vendorDataStructure));
     
 }
 uint8_t ble_init(init_device_t *port)

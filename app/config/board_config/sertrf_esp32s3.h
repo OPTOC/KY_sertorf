@@ -1,11 +1,11 @@
 #if (CONFIG_BOARD_NAME_SERTRF_ESP32S3)
 
-#define CONFIG_IDF_TARGET "esp32c3" /* 警告：请使用命令 idf.py set-target <参数> 选择对应的平台 */
+#define CONFIG_IDF_TARGET "esp32s3" /* 警告：请使用命令 idf.py set-target <参数> 选择对应的平台 */
 
 static cfg_board_t const s_cfg_board_default = {
     .firmware_str = PRODUCT_ID,
     .platform_str = CONFIG_IDF_TARGET,
-    .board_name = "sertrf_esp32c3",
+    .board_name = "sertrf_esp32s3",
 
     /* 数据透传串口 */
     .uart_fc = {
