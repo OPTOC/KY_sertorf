@@ -19,6 +19,9 @@ uint16_t toggle_cycle = 1000;
 bool toggle_flag[EXAMPLE_LED_NUMBERS] = {false};
 bool toggle_flag_lat[EXAMPLE_LED_NUMBERS] = {false};
 
+// 呼吸灯标志位
+static int dir[EXAMPLE_LED_NUMBERS] = {0}, color_dir[EXAMPLE_LED_NUMBERS] = {0}, color_cnt[EXAMPLE_LED_NUMBERS] = {0};
+
 rgb_color_t rgb_color_none = {0,0,0,0,0,1,0,RGB_COLOR_NONE};
 rgb_color_t rgb_color_rad = {0,255,0,0,0,1,0,RGB_COLOR_RAD};
 rgb_color_t rgb_color_orange = {0,255,80,0,0,1,0,RGB_COLOR_ORANGE};
@@ -35,6 +38,8 @@ void led_strip_init(void)
     memset(rgb_toggle_cnt_lat,2000,sizeof(rgb_toggle_cnt_lat));
     memset(toggle_flag,true,sizeof(toggle_flag));
     memset(toggle_flag_lat,true,sizeof(toggle_flag_lat));
+    memset(dir,1,sizeof(int));
+    memset(color_dir,1,sizeof(int));
 
     // ESP_LOGI(TAG, "Create RMT TX channel");
     
@@ -172,7 +177,8 @@ void rgb_toggle(uint8_t index, rgb_color_t* rgb_color)
 
 uint8_t breathing_dispose(uint8_t index, rgb_color_t* rgb_color,int16_t* vel, uint8_t color_min, uint8_t color_max)
 {
-    static int dir[EXAMPLE_LED_NUMBERS] = {1,1}, color_dir[EXAMPLE_LED_NUMBERS] = {1,1}, color_cnt[EXAMPLE_LED_NUMBERS] = {0,0};
+    
+    
     *vel += dir[index] * rgb_color->colortoggle_speed;
     if(*vel > color_max){*vel = color_max; dir[index] = -1;}
     else if(*vel < color_min){*vel = color_min; dir[index] = 1; color_cnt[index] += color_dir[index];}

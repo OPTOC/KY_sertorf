@@ -166,11 +166,11 @@ void pc_thread(void* arg)
                 sertrf.device.ble_one_connect_flag = 0;
                 continue;
             }
-            if(!sertrf.firmware_update_flag && !sertrf.force_update)
+            if(!sertrf.firmware_update_flag && !sertrf.force_update && !sertrf.otau.flag)
                 embedded_device_write(&sertrf.device, data, pc_size);
         }
 
-        if(!sertrf.force_update && !sertrf.firmware_update_flag)
+        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag)
             get_fc_status();
         // printf_chill_time(10,1000);
         
@@ -285,6 +285,7 @@ void data_handle_thread(void* arg)
 
                     if(otau_write(&sertrf.otau, data, data_size))
                     {
+                        sertrf.otau.flag = 0;
                         app_send_error_code(SERTRF_ERROR_OTA_DATA);
                         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                         SYS_LOG_DBG("stmisp write error");
@@ -306,6 +307,7 @@ void data_handle_thread(void* arg)
                     rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
                     if(otau_write(&sertrf.otau, data, data_size))
                     {
+                        sertrf.otau.flag = 0;
                         SYS_LOG_DBG("stmisp write error");
                     }
                     else
@@ -475,12 +477,14 @@ void resend_user_parse(void *resend_device)
             break;
         case RESEND_CMD_OTA_START:
         {
+            sertrf.otau.flag = 1;
             //设置协议状态，为了后续灯颜色变化
             protocol_set_message_status(MESSAGE_OTA);
             // if(!sertrf.resend_device.status.resend_flag)
             //初始化ota会占用大量系统资源，需要先把飞控获取数据关闭，不然会导致栈溢出
             sb_data_port_stop(sertrf.device.embedded_device);
             if(otau_init(&sertrf.otau)){
+                sertrf.otau.flag = 0;
                 app_send_error_code(SERTRF_ERROR_OTA_INIT);
             }
 
@@ -509,9 +513,11 @@ void resend_user_parse(void *resend_device)
             while (sertrf.mode_status.task_state != DATA_HANDLE_IDLE){
                 os_thread_sleep(10);} 
             if(otau_end(&sertrf.otau)){
+                sertrf.otau.flag = 0;
                 app_send_error_code(SERTRF_ERROR_OTA_END);
             }
             protocol_set_message_status(MESSAGE_IDLE);
+            sertrf.otau.flag = 0;
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             os_thread_sleep(2);
             esp_restart();
