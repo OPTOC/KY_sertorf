@@ -89,6 +89,8 @@ typedef struct
 
     // 判断是否使用强刷固件
     uint8_t force_update;
+    // 固件升级标志位
+    uint8_t firmware_update_flag;
 }sertrf_t;
 
 typedef struct __attribute__((packed))

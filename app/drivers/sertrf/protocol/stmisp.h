@@ -32,8 +32,6 @@ typedef struct
     int (*send)(void* data, uint16_t len, int timeout);     // 发送数据
     int (*recv)(void* data, uint16_t len, int timeout);     // 接收数据
     int (*get_length )(void);                               // 获取数据长度
-
-    uint8_t flag;                   //启动标志位
     
     uint32_t adder_offset;          //地址偏移
 }stmisp_device_t;

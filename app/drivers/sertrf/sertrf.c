@@ -108,7 +108,7 @@ void embedded_thread(void* arg)
     while(true)
     {
         uint32_t embedded_size = embedded_device_get_rx_length(&sertrf.device);
-        if(embedded_size > 0 && !sertrf.stmisp_device.flag && !sertrf.force_update)
+        if(embedded_size > 0 && !sertrf.firmware_update_flag && !sertrf.force_update)
         {
             uint8_t data[embedded_size ];
             // data[embedded_size] = '\0';
@@ -166,11 +166,11 @@ void pc_thread(void* arg)
                 sertrf.device.ble_one_connect_flag = 0;
                 continue;
             }
-            if(!sertrf.stmisp_device.flag && !sertrf.force_update)
+            if(!sertrf.firmware_update_flag && !sertrf.force_update)
                 embedded_device_write(&sertrf.device, data, pc_size);
         }
 
-        if(!sertrf.force_update && !sertrf.stmisp_device.flag)
+        if(!sertrf.force_update && !sertrf.firmware_update_flag)
             get_fc_status();
         // printf_chill_time(10,1000);
         
@@ -566,8 +566,7 @@ void resend_user_parse(void *resend_device)
     }
 }
 
-
-
+/*************************ISP固件烧录函数开始*******************************/
 int ispbaudRatePairingErasesMemory(void)
 {
     /*关闭其他线程中相同串口的使用，并复位飞控，使其进入isp烧录模式，串口切换为偶校验模式
@@ -583,7 +582,7 @@ int ispbaudRatePairingErasesMemory(void)
     //     app_send_error_code(SERTRF_ERROR_FC_ISP_UART_DATA);
     // }
     //关闭其他线程中相同串口的使用
-    sertrf.stmisp_device.flag = 1;
+    sertrf.firmware_update_flag = 1;
     // 修改灯珠颜色
     protocol_set_message_status(MESSAGE_FC_ISP);
     // 重启飞控，并使其进入isp烧录模式 需要在能够识别飞控的情况下才需要重启
@@ -705,7 +704,7 @@ int ispFirmwareWriteEnd(void)
         SYS_LOG_DBG("stmisp: go error\n");
     }
     //开启其他线程中相同串口的使用
-    sertrf.stmisp_device.flag = 0;
+    sertrf.firmware_update_flag = 0;
     // 将串口切换为无校验模式
     uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
     return 0;
@@ -713,7 +712,7 @@ int ispFirmwareWriteEnd(void)
 void Examples_run(void)
 {
     // // //关闭其他线程中相同串口的使用
-    sertrf.stmisp_device.flag = 1;
+    sertrf.firmware_update_flag = 1;
     // // // 重启飞控，并使其进入isp烧录模式
 #if HARD_RESET_FLAG
     hard_reset_set(0);
