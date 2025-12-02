@@ -1635,12 +1635,8 @@ esp_err_t dfu_set_address_pointer(cdc_acm_dev_hdl_t cdc_hdl, uint32_t address)
 esp_err_t dfu_total_erasure(cdc_acm_dev_hdl_t cdc_hdl)
 {
     uint8_t status[6] = {0};
-    uint32_t address = 0x08000000; // STM32F4 FLASH 起始地址
     // STM32 全擦命令：DNLOAD block 0, payload 0x41 FF FF
-    const uint8_t mass_erase[] = {0x41,(uint8_t)(address & 0xFF),
-                                  (uint8_t)((address >> 8) & 0xFF),
-                                  (uint8_t)((address >> 16) & 0xFF),
-                                  (uint8_t)((address >> 24) & 0xFF)};
+    const uint8_t mass_erase[] = {0x41};
 
     esp_err_t ret = dfu_host_send_custom_request(
         cdc_hdl,
@@ -1668,8 +1664,9 @@ esp_err_t dfu_total_erasure(cdc_acm_dev_hdl_t cdc_hdl)
                 // 按 bwPollTimeout 等待（单位 ms）
                 uint32_t poll =
                     status[1] | (status[2] << 8) | (status[3] << 16);
-                vTaskDelay(pdMS_TO_TICKS(poll ? poll : 10));
-                // printf("DFU erase busy, wait %ld ms\r\n", poll);
+                // vTaskDelay(pdMS_TO_TICKS(poll ? poll : 10));
+                vTaskDelay(pdMS_TO_TICKS(20000));       // 这里需要等待20s，待全擦除完成
+                ESP_LOGD(TAG,"DFU erase busy, wait %d ms\r\n", poll);
                 continue;
             }
             // 到这里要么空闲(df uDNLOAD-IDLE/IDLE)，要么出错
@@ -1791,7 +1788,7 @@ esp_err_t dfu_wirte_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len,
 {
     uint8_t status[6] = {0};
     // 一次性传入数据大小不对
-    CDC_ACM_CHECK(buf_len != cdc_hdl->data.dfu_msg.fun_des.wTransferSize , ESP_ERR_INVALID_SIZE);
+    CDC_ACM_CHECK(buf_len == cdc_hdl->data.dfu_msg.fun_des.wTransferSize , ESP_ERR_INVALID_SIZE);
     // 计算所属快
     uint8_t size_num  = offset / cdc_hdl->data.dfu_msg.fun_des.wTransferSize + 2; // 计算块编号，块0和块1保留给特殊命令
     // 发送DNLOAD请求
