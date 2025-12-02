@@ -10,7 +10,7 @@
 typedef struct
 {   
     int* uart_fd;
-    sb_data_port_t* data_port;
+    sb_data_port_t** data_port;
 }protocol_port_t;
 typedef enum
 {

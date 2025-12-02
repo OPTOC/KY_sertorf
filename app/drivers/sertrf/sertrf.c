@@ -33,7 +33,7 @@ void sertrf_init(void)
     // 打开SYS_LOG打印
     app_cfg_set_sys_log(true);
     // 协议初始化
-    Protocol_init(PORT_LINUX_SBDATA, sertrf.device.embedded_device);
+    Protocol_init(PORT_LINUX_SBDATA, &sertrf.device.embedded_device);
     //RGB灯
     work_rgb_led_start();
     //按键初始化

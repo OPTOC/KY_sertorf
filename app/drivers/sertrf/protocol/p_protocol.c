@@ -9,7 +9,7 @@ int Protocol_read(void *data, uint32_t size, uint32_t wait_ms)
     case PORT_LINUX_UART:
         break;
     case PORT_LINUX_SBDATA:
-        return sb_data_port_read(protocol.port.data_port, data, size, 0);
+        return sb_data_port_read(*(protocol.port.data_port), data, size, 0);
         break;
     default:
         break;
@@ -23,7 +23,7 @@ int Protocol_write(const void *data, uint32_t size, uint32_t wait_ms)
     case PORT_LINUX_UART:
         break;
     case PORT_LINUX_SBDATA:
-        return sb_data_port_write(protocol.port.data_port, data, size, 0);
+        return sb_data_port_write(*(protocol.port.data_port), data, size, 0);
         break;
     default:
         break;
@@ -41,7 +41,7 @@ void Protocol_init(port_type_e port_type, void* port)
         protocol.port.uart_fd = (int*)port;
         break;
     case PORT_LINUX_SBDATA:
-        protocol.port.data_port = (sb_data_port_t*)port;
+        protocol.port.data_port = (sb_data_port_t**)port;
         break;
     default:
         break;
