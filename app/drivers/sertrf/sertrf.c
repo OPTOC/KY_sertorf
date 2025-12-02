@@ -126,6 +126,8 @@ void embedded_thread(void* arg)
         if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
             // 需要先关闭到UART的连接，否则缓存放会溢出
             sb_data_port_stop(sertrf.device.init_device.uart_port);
+            // 重新识别协议
+            set_protocol_type(PROTOCOL_IDLE);
             // 切换到USB连接
             uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
             if(res != DEVICE_OK){
@@ -134,6 +136,8 @@ void embedded_thread(void* arg)
         }else if(sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART){
             // 开启串口连接
             sb_data_port_start(sertrf.device.init_device.uart_port);
+            // 重新识别协议
+            set_protocol_type(PROTOCOL_IDLE);
             // 切换到UART连接
             uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
             if(res != DEVICE_OK){
@@ -841,12 +845,12 @@ int DFU_firmware_upgrade_start(void)
     os_thread_sleep(100);
     hard_reset_set(1);
 #else
-    boot_set_2(0);
     // 当使用强制软件烧录的时候关闭复位功能
     if(!sertrf.force_update)
         fc_reboot();
+    boot_set_2(0);
 #endif
-    os_thread_sleep(1000);
+    os_thread_sleep(5000);
     // 等待重启后的DFU设备连接
     usb_dev = *(sertrf.device.init_device.usb_dev);
     uint32_t while_time_cont = 0;

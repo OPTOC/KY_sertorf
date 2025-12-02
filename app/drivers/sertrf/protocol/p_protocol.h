@@ -120,4 +120,6 @@ void get_fc_arm_status(uint8_t arm);
  * @brief 请求武装情况
  */
 void get_fc_status(void);
+
+void set_protocol_type(uint8_t type);
 #endif
