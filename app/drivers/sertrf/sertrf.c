@@ -826,14 +826,47 @@ int app_send_error_code(uint8_t error_code)
 /*************************DFU固件烧录函数开始*******************************/
 int DFU_firmware_upgrade_start(void)
 {
-
+    // 获取重启前的USB句柄
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
 
     if(usb_dev == NULL){
-        SYS_LOG_WRN("No DFU device connected");
+        SYS_LOG_WRN("No USB device connected");
         return -1;
     }
     sertrf.firmware_update_flag = 1;
+    
+#if HARD_RESET_FLAG
+    hard_reset_set(0);
+    boot_set_2(0);
+    os_thread_sleep(100);
+    hard_reset_set(1);
+#else
+    boot_set_2(0);
+    // 当使用强制软件烧录的时候关闭复位功能
+    if(!sertrf.force_update)
+        fc_reboot();
+#endif
+    os_thread_sleep(1000);
+    // 等待重启后的DFU设备连接
+    usb_dev = *(sertrf.device.init_device.usb_dev);
+    uint32_t while_time_cont = 0;
+    while(true)
+    {
+        if(while_time_cont  < 50){
+            if(usb_dev != NULL){
+                if(is_dfu_device(usb_dev) == ESP_OK){
+                    SYS_LOG_WRN("Find DFU device connected");
+                    break;
+                }
+                
+            }
+            while_time_cont++;
+            os_thread_sleep(100);
+        } else {
+            SYS_LOG_WRN("FIND DFU TIME_OUT\n");
+            return -1;
+        }
+    }
     // 重置状态
     dfu_status_reset(usb_dev);
     // GET 命令列表缓冲，STM32 DFU 按 AN3156 4.2 返回 4 字节命令码
@@ -851,14 +884,21 @@ int DFU_firmware_upgrade_start(void)
         SYS_LOG_WRN("DFU_GET commands failed: %s", esp_err_to_name(ret));
     }
 
-    // // 设置地址 并 清除内存
-    // ret = dfu_total_erasure(*(sertrf.device.init_device.usb_dev));
-    // if (ret == ESP_OK)
-    // {
-    //     SYS_LOG_INF("DFU total erase successful");
-    // } else {
-    //     SYS_LOG_INF("DFU total erase failed: %s", esp_err_to_name(ret));
-    // }
+    //  清除内存
+    ret = dfu_total_erasure(*(sertrf.device.init_device.usb_dev));
+    if (ret == ESP_OK){
+        SYS_LOG_INF("DFU total erase successful");
+    } else {
+        SYS_LOG_INF("DFU total erase failed: %s", esp_err_to_name(ret));
+    }
+
+    // 设置地址 
+    ret = dfu_set_address_pointer(*(sertrf.device.init_device.usb_dev),0x08000000);
+    if (ret == ESP_OK){
+        SYS_LOG_INF("DFU set pointer successful");
+    } else {
+        SYS_LOG_INF("DFU set pointer failed: %s", esp_err_to_name(ret));
+    }
 
     return 0;
 }
@@ -870,9 +910,7 @@ int DFU_firmware_upgrade_write()
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
     if(data_size >= usb_dev->data.dfu_msg.fun_des.wTransferSize)
     {
-        // 因为H7要求数据必须为4的倍数
-        uint8_t data_multiple = data_size / usb_dev->data.dfu_msg.fun_des.wTransferSize;
-        data_size = usb_dev->data.dfu_msg.fun_des.wTransferSize * data_multiple;
+        data_size = usb_dev->data.dfu_msg.fun_des.wTransferSize;
 
         uint8_t data[data_size];
         rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
@@ -880,17 +918,18 @@ int DFU_firmware_upgrade_write()
         if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
             resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
             usb_dev->data.dfu_msg.adder_offset += data_size;
-            SYS_LOG_DBG("stmisp write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
+            SYS_LOG_DBG("DFU write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
         else
         {
-            app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
+            app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
             usb_dev->data.dfu_msg.adder_offset = 0;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_DBG("stmisp write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
+            SYS_LOG_DBG("DFU write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
-    } else  {
-
+    } else {
+        os_thread_sleep(20);
+        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
     }
     return 0;
 }
@@ -899,26 +938,25 @@ int DFU_firmware_upgrade_write_end(void)
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
     
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
-    if(data_size >= usb_dev->data.dfu_msg.fun_des.wTransferSize)
+    if(data_size > 0 )
     {
-        // 因为H7要求数据必须为4的倍数
-        uint8_t data_multiple = data_size / usb_dev->data.dfu_msg.fun_des.wTransferSize;
-        data_size = usb_dev->data.dfu_msg.fun_des.wTransferSize * data_multiple;
-
-        uint8_t data[data_size];
+        // 获取DFU大小的缓冲
+        uint8_t data[usb_dev->data.dfu_msg.fun_des.wTransferSize];
+        memset(data,0,usb_dev->data.dfu_msg.fun_des.wTransferSize);
+        // 将有数据部分读取出来
         rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
         
         if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
             resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
             usb_dev->data.dfu_msg.adder_offset += data_size;
-            SYS_LOG_DBG("stmisp write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
+            SYS_LOG_DBG("DFU write end ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
         else
         {
-            app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
+            app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
             usb_dev->data.dfu_msg.adder_offset = 0;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_DBG("stmisp write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
+            SYS_LOG_DBG("DFU write end error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
     } else  {
         usb_dev->data.dfu_msg.adder_offset = 0;
@@ -929,16 +967,17 @@ int DFU_firmware_upgrade_write_end(void)
 
 int DFU_firmware_upgrade_end(void)
 {
-    // // ISP下跳转到应用层运行地址
-    // if(cmd_go(&sertrf.stmisp_device, sertrf.fc_address))
-    // {
-    //     SYS_LOG_DBG("stmisp: go ok\n");
-    // }
-    // else
-    // {
-    //     app_send_error_code(SERTRF_ERROR_FC_ISP_GO);
-    //     SYS_LOG_DBG("stmisp: go error\n");
-    // }
+    cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
+    // DFU下跳转到应用层运行地址
+    if(!dfu_goto_app(usb_dev))
+    {
+        SYS_LOG_DBG("DFU: go ok\n");
+    }
+    else
+    {
+        app_send_error_code(SERTRF_ERROR_FC_DFU_GO);
+        SYS_LOG_DBG("DFU: go error\n");
+    }
     //开启其他线程中相同串口的使用
     sertrf.firmware_update_flag = 0;
     // 将串口切换为无校验模式

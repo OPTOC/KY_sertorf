@@ -19,7 +19,7 @@
 #define BROADCAST_HEADER            0xFA            // 广播头部
 #define HARDWARE_VERSION            0x01            // 硬件版本号
 #define SOFTWARE_VERSION            0x02            // 软件版本号
-#define PRODUCT_IDENTIFICATION      0x01            // 产品标识   
+#define PRODUCT_IDENTIFICATION      0x02            // 产品标识   
 #define EQUIPMENT_MANUFACTURER      0x32            // 设备制造商
 
 #define UART_ENABLE 1
