@@ -1790,7 +1790,7 @@ esp_err_t dfu_wirte_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len,
     // 一次性传入数据大小不对
     CDC_ACM_CHECK(buf_len == cdc_hdl->data.dfu_msg.fun_des.wTransferSize , ESP_ERR_INVALID_SIZE);
     // 计算所属快
-    uint8_t size_num  = offset / cdc_hdl->data.dfu_msg.fun_des.wTransferSize + 2; // 计算块编号，块0和块1保留给特殊命令
+    uint32_t size_num  = offset / cdc_hdl->data.dfu_msg.fun_des.wTransferSize + 2; // 计算块编号，块0和块1保留给特殊命令
     // 发送DNLOAD请求
     esp_err_t ret = dfu_host_send_custom_request(
         cdc_hdl,

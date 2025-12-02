@@ -91,7 +91,7 @@ void sertrf_start(void)
                      "data_handle_thread",
                      data_handle_thread,
                      NULL,
-                     4096,
+                     4096 * 2,
                      10);
 }
 void sertrf_rf_switch(uint8_t on)
