@@ -228,7 +228,7 @@ static void drvice_handle_event(cdc_host_event_t cdc_eventv, void *arg)
             if (ESP_OK != err) {
                     SYS_LOG_INF("Failed to open device");
             }
-            dfu_host_desc_print(cdc_dev);
+            // dfu_host_desc_print(cdc_dev);
         }
         break;
         
@@ -440,7 +440,7 @@ int usb_host_init(void* arg)
         // printf("get cdc device handle\n\n\n\n\n\n");
         cdc_acm_dev_hdl_t **cdc_dev_ptr = (cdc_acm_dev_hdl_t**)arg;
         *cdc_dev_ptr = &cdc_dev;
-        printf("get cdc device handle: %p %p\n\n\n\n\n\n", *cdc_dev_ptr,&cdc_dev);
+        // printf("get cdc device handle: %p %p\n\n\n\n\n\n", *cdc_dev_ptr,&cdc_dev);
     }
        
     return 0;

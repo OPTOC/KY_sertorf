@@ -134,7 +134,7 @@ static void drvice_handle_event(cdc_host_event_t cdc_eventv, void *arg)
             if (ESP_OK != err) {
                     ESP_LOGI(TAG, "Failed to open device");
             }
-            dfu_host_desc_print(cdc_dev);
+            // dfu_host_desc_print(cdc_dev);
         }
         break;
         
