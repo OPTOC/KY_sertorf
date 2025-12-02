@@ -299,14 +299,17 @@ esp_err_t dfu_host_open(uint16_t vid, uint16_t pid, uint8_t interface_idx, const
 esp_err_t dfu_host_close(cdc_acm_dev_hdl_t cdc_hdl);
 
 esp_err_t dfu_host_send_custom_request(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, uint16_t wLength, uint8_t *data);
-
+esp_err_t dfu_host_send_custom_request_no_mex(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, uint16_t wLength, uint8_t *data);
 esp_err_t dfu_status_reset(cdc_acm_dev_hdl_t cdc_hdl);
 esp_err_t dfu_set_address_pointer(cdc_acm_dev_hdl_t cdc_hdl, uint32_t address);
 esp_err_t dfu_unprotect(cdc_acm_dev_hdl_t cdc_hdl);
 esp_err_t dfu_total_erasure(cdc_acm_dev_hdl_t cdc_hdl);
+esp_err_t dfu_goto_app(cdc_acm_dev_hdl_t cdc_hdl);
 
 esp_err_t dfu_read_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len);
 esp_err_t dfu_wirte_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len, uint32_t offset);
+
+esp_err_t is_dfu_device(cdc_acm_dev_hdl_t cdc_hdl);
 
 int DFU_firmware_upgrade_start(void);
 int DFU_firmware_upgrade_write(void);

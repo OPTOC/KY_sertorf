@@ -1336,7 +1336,7 @@ static esp_err_t dfu_acm_start(cdc_dev_t *cdc_dev, cdc_acm_host_dev_callback_t e
     CDC_ACM_ENTER_CRITICAL();
     SLIST_INSERT_HEAD(&p_cdc_acm_obj->cdc_devices_list, cdc_dev, list_entry);
     CDC_ACM_EXIT_CRITICAL();
-    printf("DFU device started successfully %p %p\r\n",p_cdc_acm_obj->cdc_devices_list.slh_first,cdc_dev);
+    // printf("DFU device started successfully %p %p\r\n",p_cdc_acm_obj->cdc_devices_list.slh_first,cdc_dev);
     return ret;
 
 err:
@@ -1507,6 +1507,44 @@ esp_err_t dfu_host_send_custom_request(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bmRequ
     if (in_transfer) {
         memcpy(data, start_of_data, wLength);
     }
+    ret = ESP_OK;
+
+unblock:
+    xSemaphoreGive(cdc_dev->ctrl_mux);
+    return ret;
+}
+esp_err_t dfu_host_send_custom_request_no_mex(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, uint16_t wLength, uint8_t *data)
+{
+    CDC_ACM_CHECK(cdc_hdl, ESP_ERR_INVALID_ARG);
+    cdc_dev_t *cdc_dev = (cdc_dev_t *)cdc_hdl;
+    if (wLength > 0) {
+        CDC_ACM_CHECK(data, ESP_ERR_INVALID_ARG);
+    }
+    // 因为CDC只有少量参数，所以需要检查长度
+    // CDC_ACM_CHECK(cdc_dev->ctrl_transfer->data_buffer_size >= wLength, ESP_ERR_INVALID_SIZE);
+
+    esp_err_t ret;
+
+
+    usb_setup_packet_t *req = (usb_setup_packet_t *)(cdc_dev->ctrl_transfer->data_buffer);
+    uint8_t *start_of_data = (uint8_t *)req + sizeof(usb_setup_packet_t);
+    req->bmRequestType = bmRequestType;
+    req->bRequest = bRequest;
+    req->wValue = wValue;
+    req->wIndex = wIndex;
+    req->wLength = wLength;
+
+    // For IN transfers we must transfer data ownership to CDC driver
+    const bool in_transfer = bmRequestType & USB_BM_REQUEST_TYPE_DIR_IN;
+    if (!in_transfer) {
+        memcpy(start_of_data, data, wLength);
+    }
+
+    cdc_dev->ctrl_transfer->num_bytes = wLength + sizeof(usb_setup_packet_t);
+    ESP_GOTO_ON_ERROR(
+        usb_host_transfer_submit_control(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->ctrl_transfer),
+        unblock, TAG, "CTRL transfer failed");
+
     ret = ESP_OK;
 
 unblock:
@@ -1690,6 +1728,26 @@ esp_err_t dfu_unprotect(cdc_acm_dev_hdl_t cdc_hdl)
     }
     return ESP_OK;
 }
+esp_err_t dfu_goto_app(cdc_acm_dev_hdl_t cdc_hdl)
+{
+    uint8_t status[6] = {0};
+
+    esp_err_t ret = dfu_host_send_custom_request(
+        cdc_hdl,
+        USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
+        DFU_DNLOAD, 0, EXAMPLE_DFU_INTERFACE, 0, NULL);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "DFU go app requested");
+        ret = dfu_host_send_custom_request_no_mex(
+            cdc_hdl,
+            USB_BM_REQUEST_TYPE_DIR_IN | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
+            DFU_GETSTATUS, 0, EXAMPLE_DFU_INTERFACE, sizeof(status), status);
+    } else {
+        ESP_LOGW(TAG, "DFU go app failed: %s", esp_err_to_name(ret));
+        return ret;
+    }
+    return ESP_OK;
+}
 // 读取数据
 esp_err_t dfu_read_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len)
 {
@@ -1767,4 +1825,28 @@ clr_error:
 
     return ret;
 }
+
+esp_err_t is_dfu_device(cdc_acm_dev_hdl_t cdc_hdl)
+{
+    cdc_dev_t *cdc_dev = (cdc_dev_t *)cdc_hdl;
+    if (cdc_dev == NULL || cdc_dev->dev_hdl == NULL) {
+        ESP_LOGW(TAG, "DFU check failed: null handle");
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    const usb_device_desc_t *device_desc = NULL;
+    esp_err_t err = usb_host_get_device_descriptor(cdc_dev->dev_hdl, &device_desc);
+    if (err != ESP_OK || device_desc == NULL) {
+        ESP_LOGW(TAG, "DFU check failed: get descriptor err=%s", esp_err_to_name(err));
+        return err;
+    }
+
+    if (device_desc->idVendor == 0x483 && device_desc->idProduct == 0xDF11) {
+        return ESP_OK;
+    }
+
+    printf("vid %04X pid %04X\n", device_desc->idVendor, device_desc->idProduct);
+    return ESP_FAIL;
+}
+
 
