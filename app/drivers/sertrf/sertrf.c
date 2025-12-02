@@ -693,7 +693,7 @@ int ispFirmwareDataTransfer(void)
             SYS_LOG_DBG("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
         }
     } else  {
-
+        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
     }
     return 0;
 }
