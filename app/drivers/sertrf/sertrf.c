@@ -671,11 +671,15 @@ int ispbaudRatePairingErasesMemory(void)
 }
 int ispFirmwareDataTransfer(void)
 {
+    // 缓存收到过的字节数
+    static size_t data_size_lat = 0;
+
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
     if(data_size >= 256)
     {
         // 因为H7要求数据必须为4的倍数
         uint8_t data_multiple = data_size / 256;
+        data_size_lat = data_size - (256 * data_multiple);
         data_size = 256 * data_multiple;
 
         uint8_t data[data_size];
@@ -697,7 +701,11 @@ int ispFirmwareDataTransfer(void)
             SYS_LOG_DBG("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
         }
     } else  {
-        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+        // 防止重复进入触发发送数据
+        if(data_size_lat != data_size){
+            data_size_lat = data_size;
+            resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+        }
     }
     return 0;
 }
@@ -909,31 +917,38 @@ int DFU_firmware_upgrade_start(void)
 
 int DFU_firmware_upgrade_write()
 {
+    // 缓存收到过的字节数
+    static size_t data_size_lat = 0;
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
     
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
     if(data_size >= usb_dev->data.dfu_msg.fun_des.wTransferSize)
     {
+        data_size_lat = data_size - usb_dev->data.dfu_msg.fun_des.wTransferSize;
+        
         data_size = usb_dev->data.dfu_msg.fun_des.wTransferSize;
 
         uint8_t data[data_size];
         rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-        
+
         if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
             resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
             usb_dev->data.dfu_msg.adder_offset += data_size;
             SYS_LOG_DBG("DFU write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
-        }
-        else
-        {
+        } else {
             app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
             usb_dev->data.dfu_msg.adder_offset = 0;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
             SYS_LOG_DBG("DFU write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
+        
     } else {
-        os_thread_sleep(20);
-        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+        // 防止重复进入，导致APP快速发送数据，模块处理不过来
+        if(data_size != data_size_lat){
+            data_size_lat = data_size;
+            resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+        }
+            
     }
     return 0;
 }
