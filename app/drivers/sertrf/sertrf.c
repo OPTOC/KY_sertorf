@@ -68,19 +68,19 @@ void sertrf_start(void)
                      embedded_thread,
                      NULL,
                      4096,
-                     20);
+                     10);
     os_thread_create(&sertrf.pc_thread,
                      "pc_thread",
                      pc_thread,
                      NULL,
                      4096,
-                     20);
+                     10);
     os_thread_create(&sertrf.app_thread,
                      "app_thread",
                      app_thread,
                      NULL,
                      4096,
-                     15);
+                     10);
     os_thread_create(&sertrf.task_thread,
                      "task_thread",
                      task_thread,
@@ -527,7 +527,7 @@ void resend_user_parse(void *resend_device)
             protocol_set_message_status(MESSAGE_IDLE);
             sertrf.otau.flag = 0;
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-            os_thread_sleep(2);
+            os_thread_sleep(1000);
             esp_restart();
         }
         break;
@@ -596,6 +596,7 @@ void resend_user_parse(void *resend_device)
             SYS_LOG_DBG("RESEND_CMD_FC_ISP_END2");
             protocol_set_message_status(MESSAGE_IDLE);
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+            os_thread_sleep(1000);
             esp_restart();
             break;
 
