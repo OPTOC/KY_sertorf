@@ -1229,16 +1229,16 @@ static esp_err_t dfu_transfers_allocate(cdc_dev_t *cdc_dev, const usb_ep_desc_t 
 
     // 1. Setup notification transfer if it is supported
     // 分配通知传输对象，大小，主要是接收通知
-    if (notif_ep_desc) {
-        ESP_GOTO_ON_ERROR(
-            usb_host_transfer_alloc(1024 + sizeof(usb_setup_packet_t), 0, &cdc_dev->notif.xfer),
-            err, TAG,);
-        cdc_dev->notif.xfer->device_handle = cdc_dev->dev_hdl;
-        cdc_dev->notif.xfer->bEndpointAddress = notif_ep_desc->bEndpointAddress;
-        cdc_dev->notif.xfer->callback = notif_xfer_cb;
-        cdc_dev->notif.xfer->context = cdc_dev;
-        cdc_dev->notif.xfer->num_bytes = USB_EP_DESC_GET_MPS(notif_ep_desc);
-    }
+    // if (notif_ep_desc) {
+    //     ESP_GOTO_ON_ERROR(
+    //         usb_host_transfer_alloc(1024 + sizeof(usb_setup_packet_t), 0, &cdc_dev->notif.xfer),
+    //         err, TAG,);
+    //     cdc_dev->notif.xfer->device_handle = cdc_dev->dev_hdl;
+    //     cdc_dev->notif.xfer->bEndpointAddress = notif_ep_desc->bEndpointAddress;
+    //     cdc_dev->notif.xfer->callback = notif_xfer_cb;
+    //     cdc_dev->notif.xfer->context = cdc_dev;
+    //     cdc_dev->notif.xfer->num_bytes = USB_EP_DESC_GET_MPS(notif_ep_desc);
+    // }
 
     // 2. Setup control transfer 
     // 分配控制传输对象 
@@ -1319,19 +1319,19 @@ static esp_err_t dfu_acm_start(cdc_dev_t *cdc_dev, cdc_acm_host_dev_callback_t e
 
     // If notification are supported, claim its interface and start polling its IN endpoint
     // 如果支持通知接口，则声明该接口并开始轮询其IN端点
-    if (cdc_dev->notif.xfer) {
-        if (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc) {
-            ESP_GOTO_ON_ERROR(
-                usb_host_interface_claim(
-                    p_cdc_acm_obj->cdc_acm_client_hdl,
-                    cdc_dev->dev_hdl,
-                    cdc_dev->notif.intf_desc->bInterfaceNumber,
-                    cdc_dev->notif.intf_desc->bAlternateSetting),
-                err, TAG, "Could not claim interface");
-        }
-        ESP_LOGD(TAG, "Submitting poll for INTR IN transfer");
-        ESP_ERROR_CHECK(usb_host_transfer_submit(cdc_dev->notif.xfer));
-    }
+    // if (cdc_dev->notif.xfer) {
+    //     if (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc) {
+    //         ESP_GOTO_ON_ERROR(
+    //             usb_host_interface_claim(
+    //                 p_cdc_acm_obj->cdc_acm_client_hdl,
+    //                 cdc_dev->dev_hdl,
+    //                 cdc_dev->notif.intf_desc->bInterfaceNumber,
+    //                 cdc_dev->notif.intf_desc->bAlternateSetting),
+    //             err, TAG, "Could not claim interface");
+    //     }
+    //     ESP_LOGD(TAG, "Submitting poll for INTR IN transfer");
+    //     ESP_ERROR_CHECK(usb_host_transfer_submit(cdc_dev->notif.xfer));
+    // }
 
     // Everything OK, add the device into list and return
     CDC_ACM_ENTER_CRITICAL();
@@ -1340,11 +1340,11 @@ static esp_err_t dfu_acm_start(cdc_dev_t *cdc_dev, cdc_acm_host_dev_callback_t e
     // printf("DFU device started successfully %p %p\r\n",p_cdc_acm_obj->cdc_devices_list.slh_first,cdc_dev);
     return ret;
 
-err:
-    if (cdc_dev->notif.xfer && (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc)) {
-        usb_host_interface_release(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->dev_hdl, cdc_dev->notif.intf_desc->bInterfaceNumber);
-    }
-    return ret;
+// err:
+//     if (cdc_dev->notif.xfer && (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc)) {
+//         usb_host_interface_release(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->dev_hdl, cdc_dev->notif.intf_desc->bInterfaceNumber);
+//     }
+//     return ret;
 }
 
 esp_err_t dfu_host_open(uint16_t vid, uint16_t pid, uint8_t interface_idx, const cdc_acm_host_device_config_t *dev_config, cdc_acm_dev_hdl_t *cdc_hdl_ret)
@@ -1442,9 +1442,9 @@ esp_err_t dfu_host_close(cdc_acm_dev_hdl_t cdc_hdl)
     CDC_ACM_EXIT_CRITICAL();
 
     // Cancel polling of BULK IN and INTERRUPT IN
-    if (cdc_dev->notif.xfer != NULL) {
-        ESP_ERROR_CHECK(cdc_acm_reset_transfer_endpoint(cdc_dev->dev_hdl, cdc_dev->notif.xfer));
-    }
+    // if (cdc_dev->notif.xfer != NULL) {
+    //     ESP_ERROR_CHECK(cdc_acm_reset_transfer_endpoint(cdc_dev->dev_hdl, cdc_dev->notif.xfer));
+    // }
 
     // // Release all interfaces // 会存在重复注销接口的问题
     // if ((cdc_dev->notif.intf_desc != NULL)) {
