@@ -948,8 +948,7 @@ static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg
             usb_host_device_close(p_cdc_acm_obj->cdc_acm_client_hdl, new_dev);
             if(i_save < 255 )
             {
-                if(compatible_usb_device.device_id.type == USB_DEVICE_TYPE_CDC)
-                {
+                if(compatible_usb_device.device_id.type == USB_DEVICE_TYPE_CDC) {
                     const cdc_host_event_t disconn_event = {
                         .event = CDC_DEVICE_CONNECTED,
                         .type = (uint8_t)g_compatiable_usb_device_list[i_save].type,
@@ -1229,6 +1228,7 @@ static esp_err_t dfu_transfers_allocate(cdc_dev_t *cdc_dev, const usb_ep_desc_t 
     esp_err_t ret;
 
     // 1. Setup notification transfer if it is supported
+    // 分配通知传输对象，大小，主要是接收通知
     if (notif_ep_desc) {
         ESP_GOTO_ON_ERROR(
             usb_host_transfer_alloc(1024 + sizeof(usb_setup_packet_t), 0, &cdc_dev->notif.xfer),
@@ -1241,6 +1241,7 @@ static esp_err_t dfu_transfers_allocate(cdc_dev_t *cdc_dev, const usb_ep_desc_t 
     }
 
     // 2. Setup control transfer 
+    // 分配控制传输对象 
     ESP_GOTO_ON_ERROR(
         usb_host_transfer_alloc(cdc_dev->data.dfu_msg.fun_des.wTransferSize + sizeof(usb_setup_packet_t), 0, &cdc_dev->ctrl_transfer),
         err, TAG,);
@@ -1367,7 +1368,7 @@ esp_err_t dfu_host_open(uint16_t vid, uint16_t pid, uint8_t interface_idx, const
     const usb_device_desc_t *device_desc;
     // 获取设备描述符
     ESP_ERROR_CHECK(usb_host_get_device_descriptor(cdc_dev->dev_hdl, &device_desc));
-    // // 获取配置描述符
+    // 获取配置描述符
     ESP_ERROR_CHECK(usb_host_get_active_config_descriptor(cdc_dev->dev_hdl, &config_desc));
     
     // 保存功能描述符
@@ -1393,7 +1394,8 @@ esp_err_t dfu_host_open(uint16_t vid, uint16_t pid, uint8_t interface_idx, const
     // where fixed size of IN buffer (equal to IN Maximum Packet Size) was used
     const size_t in_buf_size = (dev_config->data_cb && (dev_config->in_buffer_size == 0)) ? USB_EP_DESC_GET_MPS(cdc_info.in_ep) : dev_config->in_buffer_size;
 
-    // // Allocate USB transfers, claim CDC interfaces and return CDC-ACM handle
+    // Allocate USB transfers, claim CDC interfaces and return CDC-ACM handle
+    // 分配 USB 传输任务，获取 CDC 接口并返回 CDC-ACM 命柄
     ESP_GOTO_ON_ERROR(
         dfu_transfers_allocate(cdc_dev, cdc_info.notif_ep, cdc_info.in_ep, in_buf_size, cdc_info.out_ep, dev_config->out_buffer_size),
         err, TAG,);
@@ -1525,7 +1527,6 @@ esp_err_t dfu_host_send_custom_request_no_mex(cdc_acm_dev_hdl_t cdc_hdl, uint8_t
 
     esp_err_t ret;
 
-
     usb_setup_packet_t *req = (usb_setup_packet_t *)(cdc_dev->ctrl_transfer->data_buffer);
     uint8_t *start_of_data = (uint8_t *)req + sizeof(usb_setup_packet_t);
     req->bmRequestType = bmRequestType;
@@ -1548,7 +1549,6 @@ esp_err_t dfu_host_send_custom_request_no_mex(cdc_acm_dev_hdl_t cdc_hdl, uint8_t
     ret = ESP_OK;
 
 unblock:
-    xSemaphoreGive(cdc_dev->ctrl_mux);
     return ret;
 }
 // 确认DFU状态，如果存在问题则复位
@@ -1564,7 +1564,7 @@ esp_err_t dfu_status_reset(cdc_acm_dev_hdl_t cdc_hdl)
     ESP_LOGI(TAG, "DFU Status before: %02X %02X %02X %02X %02X %02X",
                 status[0], status[1], status[2], status[3], status[4], status[5]);
 
-    if (status[0] != 0x00) {
+    if (status[0] != DFU_STATUS_OK) {
         ESP_ERROR_CHECK(dfu_host_send_custom_request(
             cdc_hdl,
             USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
