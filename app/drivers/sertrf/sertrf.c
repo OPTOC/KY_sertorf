@@ -11,7 +11,7 @@
 #endif
 #define SYS_LOG_DOMAIN "Seryrf"
 
-sertrf_t sertrf;
+sertrf_t sertrf = {0};
 
 void sertrf_init(void)
 {
@@ -85,7 +85,7 @@ void sertrf_start(void)
                      "task_thread",
                      task_thread,
                      NULL,
-                     2048,
+                     4096,
                      10);
     os_thread_create(&sertrf.data_handle_thread,
                      "data_handle_thread",
@@ -272,7 +272,7 @@ void task_thread(void* arg)
         } else if(protocol.parse_data.arm == 0){
             rf_start(&sertrf.device);
         }
-
+        // fine_usb_device_host();
         os_thread_sleep(100); 
     }
 }
