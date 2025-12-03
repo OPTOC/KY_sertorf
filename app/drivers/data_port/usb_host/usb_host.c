@@ -461,4 +461,12 @@ sb_data_port_t *usbport_bind(os_work_t *rx_resume_work)
     return &s_port;
 }
 
+void fine_usb_device_host(void)
+{
+    static uint64_t new;
+    if(os_get_sys_time() - new > 5000){
+        fine_usb_device();
+        new = os_get_sys_time();
+    }
+}
 

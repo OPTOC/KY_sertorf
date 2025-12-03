@@ -311,6 +311,9 @@ esp_err_t dfu_wirte_buf(cdc_acm_dev_hdl_t cdc_hdl, uint8_t *buf, size_t buf_len,
 
 esp_err_t is_dfu_device(cdc_acm_dev_hdl_t cdc_hdl);
 
+
+void fine_usb_device(void);
+
 int DFU_firmware_upgrade_start(void);
 int DFU_firmware_upgrade_write(void);
 int DFU_firmware_upgrade_write_end(void);

@@ -1846,4 +1846,11 @@ esp_err_t is_dfu_device(cdc_acm_dev_hdl_t cdc_hdl)
     return ESP_FAIL;
 }
 
+void fine_usb_device(void)
+{
+    uint8_t dev_addr_list[10];
+    int num_of_devices;
+    ESP_ERROR_CHECK(usb_host_device_addr_list_fill(sizeof(dev_addr_list), dev_addr_list, &num_of_devices));
 
+    printf("usb device %d\n\n",num_of_devices);
+}
