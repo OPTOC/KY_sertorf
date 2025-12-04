@@ -4,12 +4,23 @@ list(APPEND incs "../components/system/include")
 list(APPEND incs "../components/system/source")
 list(APPEND incs "../components/system/source/k_kit")
 list(APPEND incs "../components/system/source/shell")
-list(APPEND incs "drivers/data_port/usb-host")
+# list(APPEND incs "drivers/data_port/usb-host")
 list(APPEND incs "drivers/data_port/ble_spp")
 list(APPEND incs "drivers/data_port/socket_inet")
 list(APPEND incs "drivers/sertrf")
 list(APPEND incs "drivers/sertrf/protocol")
 list(APPEND incs "drivers/sertrf/protocol/mavlinkv2")
+# USB Host
+list(APPEND incs "drivers/data_port/usb_host")
+    # CDC ACM
+list(APPEND incs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/include")
+list(APPEND incs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/include/esp_private")
+list(APPEND incs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/private_include")
+list(APPEND incs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/interface")
+    # MSC
+list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/include")
+list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/include/esp_private")
+list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/private_include")
 
 list(APPEND srcs "app_main.c")
 list(APPEND srcs "app_info.c")
@@ -59,11 +70,24 @@ list(APPEND srcs "drivers/data_port/socket_inet/socket_inet_server_shell.c")
 endif()
 
 if(CONFIG_IDF_TARGET_ESP32S3)
-list(APPEND srcs "drivers/data_port/usb-host/usbport.c")
-list(APPEND srcs "drivers/data_port/usb-host/msc/diskio_usb.c")
-list(APPEND srcs "drivers/data_port/usb-host/msc/msc_host_vfs.c")
-list(APPEND srcs "drivers/data_port/usb-host/msc/msc_host.c")
-list(APPEND srcs "drivers/data_port/usb-host/msc/msc_scsi_bot.c")
+# list(APPEND srcs "drivers/data_port/usb-host/usbport.c")
+# list(APPEND srcs "drivers/data_port/usb-host/msc/diskio_usb.c")
+# list(APPEND srcs "drivers/data_port/usb-host/msc/msc_host_vfs.c")
+# list(APPEND srcs "drivers/data_port/usb-host/msc/msc_host.c")
+# list(APPEND srcs "drivers/data_port/usb-host/msc/msc_scsi_bot.c")
+# USB Host
+list(APPEND srcs "drivers/data_port/usb_host/usb_host.c")
+# CDC ACM
+list(APPEND srcs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/cdc_acm_host.c")
+list(APPEND srcs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/cdc_host_acm_compliant.c")
+list(APPEND srcs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/cdc_host_descriptor_parsing.c")
+list(APPEND srcs "drivers/data_port/usb_host/cdc_acm_host/managed_components/espressif__usb_host_cdc_acm/cdc_host_ops.c")
+# MSC
+list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/diskio_usb.c")
+list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_host_vfs.c")
+list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_host.c")
+list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_scsi_bot.c")
+
 endif()
 
 idf_component_register(

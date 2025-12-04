@@ -10,7 +10,7 @@
 typedef struct
 {   
     int* uart_fd;
-    sb_data_port_t* data_port;
+    sb_data_port_t** data_port;
 }protocol_port_t;
 typedef enum
 {
@@ -120,4 +120,6 @@ void get_fc_arm_status(uint8_t arm);
  * @brief 请求武装情况
  */
 void get_fc_status(void);
+
+void set_protocol_type(uint8_t type);
 #endif

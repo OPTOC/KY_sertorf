@@ -1,5 +1,10 @@
 #include "p_protocol.h"
 
+#ifdef CONFIG_SYS_LOG_LEVEL
+#undef CONFIG_SYS_LOG_LEVEL
+#endif
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+
 protocol_t protocol;
 
 int Protocol_read(void *data, uint32_t size, uint32_t wait_ms)
@@ -9,7 +14,7 @@ int Protocol_read(void *data, uint32_t size, uint32_t wait_ms)
     case PORT_LINUX_UART:
         break;
     case PORT_LINUX_SBDATA:
-        return sb_data_port_read(protocol.port.data_port, data, size, 0);
+        return sb_data_port_read(*(protocol.port.data_port), data, size, 0);
         break;
     default:
         break;
@@ -23,7 +28,7 @@ int Protocol_write(const void *data, uint32_t size, uint32_t wait_ms)
     case PORT_LINUX_UART:
         break;
     case PORT_LINUX_SBDATA:
-        return sb_data_port_write(protocol.port.data_port, data, size, 0);
+        return sb_data_port_write(*(protocol.port.data_port), data, size, 0);
         break;
     default:
         break;
@@ -41,7 +46,7 @@ void Protocol_init(port_type_e port_type, void* port)
         protocol.port.uart_fd = (int*)port;
         break;
     case PORT_LINUX_SBDATA:
-        protocol.port.data_port = (sb_data_port_t*)port;
+        protocol.port.data_port = (sb_data_port_t**)port;
         break;
     default:
         break;
@@ -113,6 +118,7 @@ int Protocol_buf_search(void* data, uint32_t size)
         if(mavlink_message(&protocol.mavlink_device, &message,c)){
             mavlik_packet_processing(&protocol.mavlink_device, &message);
             memcpy(&protocol.message,&message,sizeof(mavlink_message_t));
+            SYS_LOG_DBG("discern is MAVLINK\n");
             return PROTOCOL_MAVLINK;
         }
         // MSP 解析
@@ -121,6 +127,7 @@ int Protocol_buf_search(void* data, uint32_t size)
             if (protocol.msp.c_state == MSP_COMMAND_RECEIVED)
             {
                 msp_process_received_command(&protocol.msp);
+                SYS_LOG_DBG("discern is MSP\n");
                 return PROTOCOL_MSP;
             }
         }
@@ -222,4 +229,8 @@ void get_fc_status(void)
 void get_fc_arm_status(uint8_t arm)
 {
     protocol.parse_data.arm = arm;
+}
+void set_protocol_type(uint8_t type)
+{
+    protocol.pro_type = type;
 }

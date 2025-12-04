@@ -26,6 +26,16 @@
 
 #define HARD_RESET_FLAG         0X00                            //飞控硬复位标志位
 
+
+
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    #define STMISP_ENABLE            0                               //是否启用STMISP协议
+    #define DFU_ENABLE              1                               //是否启用DFU协议
+#elif (CONFIG_IDF_TARGET_ESP32C3)
+    #define STMISP_ENABLE            1                               //是否启用STMISP协议
+    #define DFU_ENABLE              0                               //是否启用DFU协议
+#endif
+
 typedef enum
 {
     DATA_HANDLE_IDLE = 0,
@@ -46,6 +56,13 @@ typedef enum
     SERTRF_ERROR_FC_ISP_SYNC,                   // 飞控ISP 无法与ISP建立连接，需判断BOOT键是否有效
     SERTRF_ERROR_FC_ISP_DATA,                   // 飞控ISP 写数据失败
     SERTRF_ERROR_FC_ISP_GO,                     // 飞控ISP 跳转应用层失败
+
+    SERTRF_ERROR_FC_DFU_UART_TYPE = 40,         // 飞控DFU 无法识别其协议
+    SERTRF_ERROR_FC_DFU_UART_DATA,              // 飞控DFU 无法收到其数据
+    SERTRF_ERROR_FC_DFU_SYNC,                   // 飞控DFU 无法与ISP建立连接，需判断BOOT键是否有效
+    SERTRF_ERROR_FC_DFU_DATA,                   // 飞控DFU 写数据失败
+    SERTRF_ERROR_FC_DFU_GO,                     // 飞控DFU 跳转应用层失败
+
 }sertrf_error_code_e;
 typedef struct __attribute__((packed))
 {
@@ -87,6 +104,8 @@ typedef struct
 
     // 判断是否使用强刷固件
     uint8_t force_update;
+    // 固件升级标志位
+    uint8_t firmware_update_flag;
 }sertrf_t;
 
 typedef struct __attribute__((packed))

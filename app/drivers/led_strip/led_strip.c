@@ -7,17 +7,20 @@ rmt_transmit_config_t tx_config = {
 };
 
 // 颜色结构体
-static rgb_color_t expression[EXAMPLE_LED_NUMBERS];
+static rgb_color_t expression[EXAMPLE_LED_NUMBERS] = {0};
 static rgb_color_t expression_lat[EXAMPLE_LED_NUMBERS] = {0};
 // 延时计数
-static uint16_t rgb_toggle_cnt[EXAMPLE_LED_NUMBERS] = {10,10};
-static uint16_t rgb_toggle_cnt_lat[EXAMPLE_LED_NUMBERS] = {2000,2000};
+static uint16_t rgb_toggle_cnt[EXAMPLE_LED_NUMBERS] = {0};
+static uint16_t rgb_toggle_cnt_lat[EXAMPLE_LED_NUMBERS] = {0};
 
 static uint8_t led_strip_pixels[EXAMPLE_LED_NUMBERS * 3];
 uint16_t toggle_cycle = 1000;
 // 翻转标志位
-bool toggle_flag[EXAMPLE_LED_NUMBERS] = {true,true};
-bool toggle_flag_lat[EXAMPLE_LED_NUMBERS] = {true,true};
+bool toggle_flag[EXAMPLE_LED_NUMBERS] = {false};
+bool toggle_flag_lat[EXAMPLE_LED_NUMBERS] = {false};
+
+// 呼吸灯标志位
+static int dir[EXAMPLE_LED_NUMBERS] = {0}, color_dir[EXAMPLE_LED_NUMBERS] = {0}, color_cnt[EXAMPLE_LED_NUMBERS] = {0};
 
 rgb_color_t rgb_color_none = {0,0,0,0,0,1,0,RGB_COLOR_NONE};
 rgb_color_t rgb_color_rad = {0,255,0,0,0,1,0,RGB_COLOR_RAD};
@@ -31,7 +34,13 @@ rgb_color_t rgb_color_green_white = {0,0,255,0,0,2,20,RGB_COLOR_GREEN_WHITE};
 rgb_color_t rgb_color_green_purple = {0,0,255,0,0,2,20,RGB_COLOR_GREEN_PURPLE};
 void led_strip_init(void)
 {
-    
+    memset(rgb_toggle_cnt,10,sizeof(rgb_toggle_cnt));
+    memset(rgb_toggle_cnt_lat,2000,sizeof(rgb_toggle_cnt_lat));
+    memset(toggle_flag,true,sizeof(toggle_flag));
+    memset(toggle_flag_lat,true,sizeof(toggle_flag_lat));
+    memset(dir,1,sizeof(int));
+    memset(color_dir,1,sizeof(int));
+
     // ESP_LOGI(TAG, "Create RMT TX channel");
     
     rmt_tx_channel_config_t tx_chan_config = {
@@ -79,27 +88,34 @@ void work_rgb_led_start(void)
 
 void _work_rgb_led(void *arg)
 {
-    static uint16_t rgb_toggle_cnt_update[EXAMPLE_LED_NUMBERS] = {10,10};
+    static uint16_t rgb_toggle_cnt_update[EXAMPLE_LED_NUMBERS] = {0};
+
     if(!rgb_toggle_cnt_update[0]--)
     {
         rgb_toggle_cnt_update[0] = rgb_toggle_cnt[0];
         rgb_toggle(0,&expression[0]);
     }
+#if EXAMPLE_LED_NUMBERS > 1
     if(!rgb_toggle_cnt_update[1]--)
     {
         rgb_toggle_cnt_update[1] = rgb_toggle_cnt[1];
         rgb_toggle(1,&expression[1]);
     }
+#endif
     os_work_later(WORD_TIME_MS);
 }
 void rgb_update_cyle(uint8_t index, uint16_t cyle)
 {
+    if(index >= EXAMPLE_LED_NUMBERS)
+        return;
     toggle_flag[index] = (cyle == 888 ?  false : true);
     
     rgb_toggle_cnt[index] = cyle / WORD_TIME_MS - 1;
 }
 void rgb_color_change(uint8_t index, uint8_t color)
 {
+    if(index >= EXAMPLE_LED_NUMBERS)
+        return;
     static uint8_t rgb_color_lat[EXAMPLE_LED_NUMBERS] = {0};
     if(rgb_color_lat[index] != color)
     {
@@ -161,7 +177,8 @@ void rgb_toggle(uint8_t index, rgb_color_t* rgb_color)
 
 uint8_t breathing_dispose(uint8_t index, rgb_color_t* rgb_color,int16_t* vel, uint8_t color_min, uint8_t color_max)
 {
-    static int dir[EXAMPLE_LED_NUMBERS] = {1,1}, color_dir[EXAMPLE_LED_NUMBERS] = {1,1}, color_cnt[EXAMPLE_LED_NUMBERS] = {0,0};
+    
+    
     *vel += dir[index] * rgb_color->colortoggle_speed;
     if(*vel > color_max){*vel = color_max; dir[index] = -1;}
     else if(*vel < color_min){*vel = color_min; dir[index] = 1; color_cnt[index] += color_dir[index];}

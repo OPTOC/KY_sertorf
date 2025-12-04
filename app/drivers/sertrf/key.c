@@ -4,20 +4,20 @@ button_t btn;
 
 #if HARD_RESET_FLAG
 cfg_board_pin_io_t key_switch = {
-    .pin  = 7,
+    .pin  = 10,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
-    .pin  = 7,
+    .pin  = 10,
     .en_lev = 0,};
 cfg_board_pin_io_t fc_reset_switch = {
-    .pin  = 6,
+    .pin  = 11,
     .en_lev = 1,};
 #else
 cfg_board_pin_io_t key_switch = {
-    .pin  = 18,
+    .pin  = 10,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
-    .pin  = 18,
+    .pin  = 10,
     .en_lev = 0,};
 cfg_board_pin_io_t fc_reset_switch = {
     .pin  = ~0,
@@ -56,6 +56,7 @@ static void my_button_handler(button_event_t evt) {
         case EVT_LONG_PRESS:         //长按
             SYS_LOG_INF("[Event] LONG_PRESS");  
             // Examples_run();
+            DFU_firmware_upgrade_start();
             rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
             // sertrf_rf_switch(0);
             break;

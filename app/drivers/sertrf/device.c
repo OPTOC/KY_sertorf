@@ -1,5 +1,8 @@
 #include "device.h"
 #include "config/board_config.h"
+#ifdef CONFIG_SYS_LOG_LEVEL
+#undef CONFIG_SYS_LOG_LEVEL
+#endif
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
 /**
  * @brief PC OR 手机数据内部接口 
@@ -40,7 +43,15 @@ uint8_t device_init(device_t *port)
         return DEVICE_WIFI_ERROR;
     }
 #endif
+#if USB_ENABLE
+    res = usb_init(&port->init_device);
+    if(res)
+    {
+        return DEVICE_USB_ERROR;
+    }
+#endif 
     //默认选择串口
+    // res = embedded_device_choice(port, DATA_PORT_TYPE_UART);
     res = embedded_device_choice(port, DATA_PORT_TYPE_UART);
     if(res == DEVICE_EMBEDDED_ERROR)
     {
@@ -80,7 +91,7 @@ void device_set_vendor_data(device_t *port,uint8_t* mac_address)
     port->vendor_data.mac_address3= mac_address[3];
     port->vendor_data.mac_address4= mac_address[4];
     port->vendor_data.mac_address5= mac_address[5];
-    checkDigit = fmav_crc_calculate(&port->vendor_data, sizeof(vendorDataStructure) - sizeof(uint16_t));
+    checkDigit = fmav_crc_calculate((uint8_t *)&port->vendor_data, sizeof(vendorDataStructure) - sizeof(uint16_t));
     
     port->vendor_data.fullManufacturerDataVerification_0 = (uint8_t)(checkDigit & 0xFF);
     port->vendor_data.fullManufacturerDataVerification_1 = (uint8_t)((checkDigit >> 8) & 0xFF);
@@ -88,7 +99,7 @@ void device_set_vendor_data(device_t *port,uint8_t* mac_address)
 uint8_t uart_init(init_device_t *port)
 {
     // port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 1024, 0, NULL);
-    port->uart_port = sb_uart_port_bind(1, 115200, 21, 20, 21, 2048, 0, NULL);
+    port->uart_port = sb_uart_port_bind(1, 115200, 17, 18, 21, 2048, 0, NULL);
 
     if(port->uart_port == NULL)
     {
@@ -124,6 +135,8 @@ static void ble_server_connect_handler(ble_server_status_t status)
             // disconnected / other
         } else {
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
+            if(res == DEVICE_PC_ERROR){
+            }
             device_inside->ble_recv_connect_flag = 0;
             SYS_LOG_DBG("ble stop");
         }
@@ -336,6 +349,18 @@ void wifi_mode_switch(init_device_t *port)
     }
     wifi_start();
 }
+uint8_t usb_init(init_device_t *port)
+{
+    usb_host_init(&port->usb_dev);
+    port->usb_port = usbport_bind(NULL);
+
+    if (port->usb_port)
+    {
+        sb_data_port_start(port->usb_port);
+    }
+
+    return DEVICE_OK;
+}
 void device_wifi_start(void)
 {
     if(device_inside->wifi_flag_off == 0)
@@ -379,6 +404,8 @@ void rf_start(device_t *port)
     sb_data_port_start(port->init_device.ble_spp_server_cmd);
     sb_data_port_start(port->init_device.ble_spp_server_val);
     uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
+    if(res == DEVICE_PC_ERROR){
+    }
 }
 
 void rf_stop(device_t *port)
@@ -387,6 +414,8 @@ void rf_stop(device_t *port)
         return;
     port->rf_flag_off = 1;
     uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_RF_OFF, CONNECT_RF_OFF);
+    if(res == DEVICE_PC_ERROR){
+    }
     sb_data_port_stop(port->init_device.wifi_tcp);
     sb_data_port_stop(port->init_device.wifi_udp);
     sb_data_port_stop(port->init_device.ble_spp_server_cmd);
@@ -395,6 +424,9 @@ void rf_stop(device_t *port)
 
 uint8_t embedded_device_choice(device_t *port, uint8_t type)
 {
+    // 端口初始化过，直接跳过
+    if(port->embedded_device_type == type)
+        return DEVICE_OK;
     //端口与PC一致
     if((port->pc_device_type == type || port->app_device_type == type) && type != DATA_PORT_TYPE_NONE)
     {
@@ -423,6 +455,9 @@ uint8_t embedded_device_choice(device_t *port, uint8_t type)
         case DATA_PORT_TYPE_BLE_VAL:
             port->embedded_device = port->init_device.ble_spp_server_val;
             break;
+        case DATA_PORT_TYPE_USB:
+            port->embedded_device = port->init_device.usb_port;
+            break;
         default:
             break;
     }
@@ -448,7 +483,7 @@ int embedded_device_write(device_t *port, void *buffer, uint32_t length)
 {
     if(port->embedded_device == NULL)
         return -1;
-
+        
     return sb_data_port_write(port->embedded_device, buffer, length, 0);
 }
 uint32_t embedded_device_get_rx_length(device_t *port)
@@ -475,6 +510,9 @@ static uint8_t pc_device_choice_inside(device_t *port, uint8_t type, uint8_t con
 }
 uint8_t pc_device_choice(device_t *port, uint8_t type)
 {
+    // 端口初始化过，直接跳过
+    if(port->pc_device_type == type)
+        return DEVICE_OK;
     //端口与embedded一致
     if((port->embedded_device_type == type || port->app_device_type == type) && type != DATA_PORT_TYPE_NONE)
     {
@@ -502,6 +540,9 @@ uint8_t pc_device_choice(device_t *port, uint8_t type)
             break;
         case DATA_PORT_TYPE_BLE_VAL:
             port->pc_device = port->init_device.ble_spp_server_val;
+            break;
+        case DATA_PORT_TYPE_USB:
+            port->pc_device = port->init_device.usb_port;
             break;
         default:
             break;
@@ -551,6 +592,9 @@ uint32_t pc_device_get_rx_length(device_t *port)
 
 uint8_t app_device_choice(device_t *port, uint8_t type)
 {
+    // 端口初始化过，直接跳过
+    if(port->app_device_type == type)
+        return DEVICE_OK;
     //端口与PC一致
     if((port->pc_device_type == type || port->embedded_device_type == type) && type != DATA_PORT_TYPE_NONE)
     {
@@ -578,6 +622,9 @@ uint8_t app_device_choice(device_t *port, uint8_t type)
             break;
         case DATA_PORT_TYPE_BLE_VAL:
             port->app_device = port->init_device.ble_spp_server_val;
+            break;
+        case DATA_PORT_TYPE_USB:
+            port->app_device = port->init_device.usb_port;
             break;
         default:
             break;
