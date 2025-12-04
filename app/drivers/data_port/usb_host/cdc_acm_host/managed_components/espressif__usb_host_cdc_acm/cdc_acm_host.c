@@ -964,24 +964,9 @@ static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg
                         .product_id = (uint32_t)g_compatiable_usb_device_list[i_save].product_id
                     };
                     _new_dev_cb(disconn_event,NULL);
-                    // // DFU测试
-                    // dfu_ctx_t ctx = {
-                    //     .client = p_cdc_acm_obj->cdc_acm_client_hdl,
-                    //     .dev    = event_msg->dev_gone.dev_hdl,
-                    //     .intf   = 0,
-                    //     .alt    = 0,
-                    //     .wTransferSize = 1024,  // 或解析 DFU 描述符获取
-                    // };
-                    // // 认领接口
-                    // ESP_ERROR_CHECK(usb_host_interface_claim(ctx.client, ctx.dev, ctx.intf, ctx.alt));
-                    // // 清状态，然后全擦
-                    // ESP_ERROR_CHECK(dfu_clear_status(&ctx));
-                    // ESP_ERROR_CHECK(dfu_mass_erase(&ctx));
-                    // // Manifest：可视需要发送 0 长度 DNLOAD 或直接等待重启
-                    // ESP_ERROR_CHECK(dfu_ctrl(&ctx, DFU_RT_DNLOAD, DFU_DNLOAD, 1, ctx.intf, 0, NULL, 1000));
-                    // ESP_LOGI(TAG, "Erase + manifest done, device will reset/re-enum");
                 }  
             }
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
 
         break;
@@ -1042,6 +1027,7 @@ static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg
                 };
                 _new_dev_cb(disconn_event,&cdc_acm_host);
             }
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
         break;
     }
