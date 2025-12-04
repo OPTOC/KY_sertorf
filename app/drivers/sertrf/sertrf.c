@@ -839,6 +839,7 @@ int app_send_error_code(uint8_t error_code)
 /*************************DFU固件烧录函数开始*******************************/
 int DFU_firmware_upgrade_start(void)
 {
+#if USB_ENABLE
     // 获取重启前的USB句柄
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
 
@@ -913,11 +914,13 @@ int DFU_firmware_upgrade_start(void)
         SYS_LOG_INF("DFU set pointer failed: %s", esp_err_to_name(ret));
     }
 
+#endif
     return 0;
 }
 
 int DFU_firmware_upgrade_write()
 {
+#if USB_ENABLE
     // 缓存收到过的字节数
     static size_t data_size_lat = 0;
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
@@ -951,10 +954,12 @@ int DFU_firmware_upgrade_write()
         }
             
     }
+#endif
     return 0;
 }
 int DFU_firmware_upgrade_write_end(void)
 {
+#if USB_ENABLE
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
     
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
@@ -982,11 +987,15 @@ int DFU_firmware_upgrade_write_end(void)
         usb_dev->data.dfu_msg.adder_offset = 0;
         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
     }
+
+#endif
+
     return 0;
 }
 
 int DFU_firmware_upgrade_end(void)
 {
+#if USB_ENABLE
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
     // DFU下跳转到应用层运行地址
     if(!dfu_goto_app(usb_dev))
@@ -1002,6 +1011,7 @@ int DFU_firmware_upgrade_end(void)
     sertrf.firmware_update_flag = 0;
     // 将串口切换为无校验模式
     uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+#endif
     return 0;
 }
 /*************************DFU固件烧录函数结束*******************************/

@@ -35,7 +35,7 @@
 
 #define FW_VERSION_MAIN 1
 #define FW_VERSION_MINOR 0
-#define FW_VERSION_BUILD 0
+#define FW_VERSION_BUILD 1
 
 #else
 #error 未定义配置

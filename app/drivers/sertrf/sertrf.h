@@ -26,8 +26,16 @@
 
 #define HARD_RESET_FLAG         0X00                            //飞控硬复位标志位
 
-#define STMISP_ENABLE            0                               //是否启用STMISP协议
-#define DFU_ENABLE              1                               //是否启用DFU协议
+
+
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    #define STMISP_ENABLE            0                               //是否启用STMISP协议
+    #define DFU_ENABLE              1                               //是否启用DFU协议
+#elif (CONFIG_IDF_TARGET_ESP32C3)
+    #define STMISP_ENABLE            1                               //是否启用STMISP协议
+    #define DFU_ENABLE              0                               //是否启用DFU协议
+#endif
+
 typedef enum
 {
     DATA_HANDLE_IDLE = 0,

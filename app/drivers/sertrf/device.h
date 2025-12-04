@@ -25,7 +25,12 @@
 #define UART_ENABLE 1
 #define BLE_ENABLE 1
 #define WIFI_ENABLE 1
+
+#if (CONFIG_IDF_TARGET_ESP32S3)
 #define USB_ENABLE 1
+#else
+#define USB_ENABLE 0
+#endif
 
 enum DEVICE_ERROR
 {
