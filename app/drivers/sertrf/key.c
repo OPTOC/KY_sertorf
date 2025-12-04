@@ -1,17 +1,35 @@
 #include "key.h"
-
+#include "sertrf.h"
 button_t btn;
 
+#if HARD_RESET_FLAG
 cfg_board_pin_io_t key_switch = {
-    .pin  = 9,
+    .pin  = 7,
+    .en_lev = 1,};
+cfg_board_pin_io_t boot_switch = {
+    .pin  = 7,
     .en_lev = 0,};
+cfg_board_pin_io_t fc_reset_switch = {
+    .pin  = 6,
+    .en_lev = 1,};
+#else
+cfg_board_pin_io_t key_switch = {
+    .pin  = 18,
+    .en_lev = 1,};
+cfg_board_pin_io_t boot_switch = {
+    .pin  = 18,
+    .en_lev = 0,};
+cfg_board_pin_io_t fc_reset_switch = {
+    .pin  = ~0,
+    .en_lev = 0,};
+#endif
 // 新增事件类型
 // EVT_DOUBLE_CLICK: 双击
 // EVT_SINGLE_LONG_PRESS: 单击后长按
 
 bool key_single_click = 0,key_press_down = 0,key_press_up = 0;
 
-
+static os_work_t work_handler_button;
 // 用户在此处理按键事件
 static void my_button_handler(button_event_t evt) {
     switch (evt) {
@@ -31,11 +49,18 @@ static void my_button_handler(button_event_t evt) {
             break;
         case EVT_DOUBLE_CLICK:        //双击
             // SYS_LOG_INF("[Event] DOUBLE_CLICK"); 
+            // sertrf_rf_switch(1);
+            // aes_test();
+            // key_test();
             break;
         case EVT_LONG_PRESS:         //长按
-            // SYS_LOG_INF("[Event] LONG_PRESS");   
+            SYS_LOG_INF("[Event] LONG_PRESS");  
+            // Examples_run();
+            rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
+            // sertrf_rf_switch(0);
             break;
         case EVT_SINGLE_LONG_PRESS:     //单击后长按
+            rgb_Indicator_light_off(0); 
             wifi_mode_switch(NULL);
             SYS_LOG_INF("[Event] SINGLE_LONG_PRESS"); 
             break;
@@ -94,7 +119,8 @@ static void button_scan(button_t *btn) {
                 btn->state = 0;
             }
         } else if (btn->tick_cnt >= LONG_PRESS_TICKS) {
-            // 长按开始
+            //长按开始 长按后提示
+            rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
             // 可加 EVT_LONG_PRESS_START 如需区分开始和持续
         }
         break;
@@ -120,6 +146,11 @@ static void button_scan(button_t *btn) {
 
     case 3: // 第二次按下状态
         btn->tick_cnt++;
+        // 单击长按后提示
+        if(btn->tick_cnt > LONG_PRESS_TICKS)
+        {
+            rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
+        }
         if (!btn->stable_state) {
             // 第二次松开 -> 双击
             btn->callback(EVT_PRESS_UP);
@@ -132,6 +163,7 @@ static void button_scan(button_t *btn) {
             btn->click_count = 0;
             btn->state = 0;
         }
+        
         break;
 
     default:
@@ -154,9 +186,70 @@ void _work_button(void *arg) {
 }
 
 void button_work_init() {
+
+    pin_cfg_input(&key_switch);
+    
+    pin_cfg_output(&fc_reset_switch);
+    hard_reset_set(1);
+
     button_init(&btn, read_button_pin, my_button_handler);
 
-    static os_work_t work_handler_button;
     os_work_create(&work_handler_button, "work-button", _work_button, NULL, OS_PRIORITY_NORMAL);
     os_work_submit(default_os_work_q_hdl, &work_handler_button, 10);
+}
+
+void boot_set(uint8_t value)
+{
+    // 设置按键为高阻态，防止冲突
+    gpio_to_high_z(&key_switch);
+    os_work_suspend(&work_handler_button);
+
+    pin_cfg_output(&boot_switch);
+    pin_set_valid(&boot_switch, value);
+}
+
+void boot_set_high_z(void)
+{
+    gpio_to_high_z(&boot_switch);
+    //重新初始化按键
+    pin_cfg_input(&key_switch);
+    os_work_resume(&work_handler_button,10);
+    // os_work_later(10);
+}
+
+void key_test(void)
+{
+    boot_set(0);
+
+    os_thread_sleep(5000);
+
+    boot_set_high_z();
+}
+
+void boot_set_2(uint8_t value)
+{
+    pin_cfg_output(&boot_switch);
+    pin_set_valid(&boot_switch, value);
+    os_work_suspend(&work_handler_button);
+}
+
+void boot_set_high_z_2(void)
+{
+    pin_cfg_input(&key_switch);
+    os_work_resume(&work_handler_button,10);
+}
+
+bool key_get_status(void)
+{
+    return pin_get_valid(&key_switch);
+}
+
+void hard_reset_set(uint8_t value)
+{
+    pin_cfg_output(&fc_reset_switch);
+    pin_set_valid(&fc_reset_switch, value);
+}
+void hard_reset_high_z()
+{
+    gpio_to_high_z(&fc_reset_switch);
 }

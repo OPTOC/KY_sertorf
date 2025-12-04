@@ -10,6 +10,8 @@
 #include "sys_log.h"
 #include "os/os.h"
 #include "device.h"
+#include "../led_strip/led_strip.h"
+#include "protocol/stmisp.h"
 
 // 按键事件类型
 typedef enum {
@@ -45,4 +47,29 @@ typedef struct {
 
 extern bool key_single_click,key_press_down,key_press_up;
 void _work_button(void *arg);
+/**
+ * @brief 初始化按键
+ */
 void button_work_init();
+/**
+ * @brief 设置boot按键输出
+ */
+void boot_set(uint8_t value);
+/**
+ * @brief 设置boot按键为高阻态
+ */
+void boot_set_high_z(void);
+
+void key_test(void);
+
+bool key_get_status(void);
+
+// 按键与boot一致时，防止冲突
+void boot_set_2(uint8_t value);
+
+void boot_set_high_z_2(void);
+
+// 硬件复位
+void hard_reset_set(uint8_t value);
+
+void hard_reset_high_z();

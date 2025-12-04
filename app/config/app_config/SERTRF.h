@@ -1,7 +1,7 @@
 #if (CONFIG_PRODUCT_ID_SERTRF)
 
-#define _DEFAULT_DEVICE_NAME_BLE "SpeedyBee SERTRF-BLE"
-#define _DEFAULT_DEVICE_NAME_WIFI "SpeedyBee SERTRF-WIF"
+#define _DEFAULT_DEVICE_NAME_BLE "Sertorf"
+#define _DEFAULT_DEVICE_NAME_WIFI "Sertorf"
 #define _DEFAULT_DRONE_DATA "MODE1_1.0"
 
 static cfg_app_t const s_cfg_app_default = {
@@ -31,11 +31,11 @@ static cfg_app_t const s_cfg_app_default = {
         .uartBaudRate = 115200,                              // 串口透传波特率
     },
 
-    .wifi_ap_ipv4 = {192, 168, 1, 1},                               // WIFI AP 模式下的 IP 地址
-    .app_config_wifi_para.wifi_ap_ssid = _DEFAULT_DEVICE_NAME_WIFI, // WIFI AP 模式下的 SSID
-    .app_config_wifi_para.wifi_ap_password = "",                    // WIFI AP 模式下的 密码
-    .app_config_wifi_para.wifi_sta_ssid = "eFLY",                   // WIFI STA 模式下的 SSID
-    .app_config_wifi_para.wifi_sta_password = "88888888",           // WIFI STA 模式下的 密码
+    .wifi_ap_ipv4 = {192, 168, 1, 1},                                   // WIFI AP 模式下的 IP 地址
+    .app_config_wifi_para.wifi_ap_ssid = _DEFAULT_DEVICE_NAME_WIFI,     // WIFI AP 模式下的 SSID
+    .app_config_wifi_para.wifi_ap_password = "",                        // WIFI AP 模式下的 密码
+    .app_config_wifi_para.wifi_sta_ssid = _DEFAULT_DEVICE_NAME_WIFI,    // WIFI STA 模式下的 SSID
+    .app_config_wifi_para.wifi_sta_password = "88888888",               // WIFI STA 模式下的 密码
 
     .udp_port_passthrough_broadcast = 14550, // udp 透传端口（广播端口） TODO
     .udp_port_command = 14551,               // udp 命令端口（本地端口）

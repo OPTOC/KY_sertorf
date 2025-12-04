@@ -380,7 +380,7 @@ int app_cfg_set_wifi_ap_ssid(const void *ssid)
         return -1;
     }
     strncpy(s_cfg_app.app_config_wifi_para.wifi_ap_ssid, ssid, __ARRAY_SIZE(s_cfg_app.app_config_wifi_para.wifi_ap_ssid));
-    app_cfg_do_save(1000);
+    app_cfg_do_save(0);
     return 0;
 }
 int app_cfg_set_wifi_ap_password(const void *password)
@@ -397,7 +397,7 @@ int app_cfg_set_wifi_ap_password(const void *password)
         return -1;
     }
     strncpy(s_cfg_app.app_config_wifi_para.wifi_ap_password, password, __ARRAY_SIZE(s_cfg_app.app_config_wifi_para.wifi_ap_password));
-    app_cfg_do_save(1000);
+    app_cfg_do_save(0);
     return 0;
 }
 int app_cfg_set_wifi_sta_ssid(const void *ssid)
@@ -414,7 +414,7 @@ int app_cfg_set_wifi_sta_ssid(const void *ssid)
         return -1;
     }
     strncpy(s_cfg_app.app_config_wifi_para.wifi_sta_ssid, ssid, __ARRAY_SIZE(s_cfg_app.app_config_wifi_para.wifi_sta_ssid));
-    app_cfg_do_save(1000);
+    app_cfg_do_save(0);
     return 0;
 }
 int app_cfg_set_wifi_sta_password(const void *password)
@@ -431,7 +431,7 @@ int app_cfg_set_wifi_sta_password(const void *password)
         return -1;
     }
     strncpy(s_cfg_app.app_config_wifi_para.wifi_sta_password, password, __ARRAY_SIZE(s_cfg_app.app_config_wifi_para.wifi_sta_password));
-    app_cfg_do_save(1000);
+    app_cfg_do_save(0);
     return 0;
 }
 
