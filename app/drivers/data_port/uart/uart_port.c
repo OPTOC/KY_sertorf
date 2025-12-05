@@ -194,6 +194,7 @@ static void _uart_rx_thread(void *parmas)
                 tick = 1;
             }
         }
+        os_thread_sleep(1);
     }
 }
 

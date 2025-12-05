@@ -842,6 +842,7 @@ static void _thread_handler_udp_listen(void *arg)
                     }
                 }
             }
+            os_thread_sleep(1);
         }
     }
 
@@ -937,6 +938,7 @@ static void _thread_handler_tcp_listen(void *arg)
                         break;
                     }
                 }
+                os_thread_sleep(1);
             }
 
             if (port_data->sock == -1)
@@ -1036,6 +1038,7 @@ static void _thread_handler_tcp_listen(void *arg)
                             break;
                         }
                     }
+                    os_thread_sleep(1);
                 }
             }
         }
@@ -1127,6 +1130,7 @@ static void _thread_handler_tcp_recv(void *arg)
                 }
                 break;
             }
+            os_thread_sleep(1);
         }
 
         if (port_data->tcp.connect)
@@ -1474,6 +1478,7 @@ void socket_inet_server_unbind_tcp(socket_listen_tcp_t listen_tcp)
             {
                 break;
             }
+            os_thread_sleep(1);
         }
 
         for (;;)
@@ -1490,6 +1495,7 @@ void socket_inet_server_unbind_tcp(socket_listen_tcp_t listen_tcp)
             {
                 break;
             }
+            os_thread_sleep(1);
         }
 
         for (;;)
@@ -1507,6 +1513,7 @@ void socket_inet_server_unbind_tcp(socket_listen_tcp_t listen_tcp)
             {
                 break;
             }
+            os_thread_sleep(1);
         }
 
         /* 关闭 socket */

@@ -900,6 +900,7 @@ static void out_xfer_cb(usb_transfer_t *transfer)
     ESP_LOGD(TAG, "out/ctrl xfer cb");
     assert(transfer->context);
     xSemaphoreGive((SemaphoreHandle_t)transfer->context);
+    vTaskDelay(pdMS_TO_TICKS(1));
 }
 
 static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg)

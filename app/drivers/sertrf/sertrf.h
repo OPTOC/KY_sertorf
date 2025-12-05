@@ -172,5 +172,9 @@ void data_handle_thread(void* arg);
 void pc_link_rgb_color(device_t* device);
 
 int app_send_error_code(uint8_t error_code);
+/**
+ * @brief 打印运行状态
+ */
+void print_run_stats(void);
 
 
