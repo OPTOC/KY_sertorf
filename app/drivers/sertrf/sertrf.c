@@ -284,6 +284,7 @@ void data_handle_thread(void* arg)
         {   
             case DATA_HANDLE_OTA_DATA:
             {
+                static size_t data_size_lat = 0;
                 size_t data_size = rb_size(&sertrf.data_handle_buffer);
                 if(data_size > 1024)
                 {
@@ -299,7 +300,14 @@ void data_handle_thread(void* arg)
                     }
                     else
                     {
+                        data_size_lat = 0;
+                        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
                         SYS_LOG_DBG("OTA write ok");
+                    }
+                } else {
+                    if(data_size != data_size_lat){
+                        data_size_lat = data_size;
+                        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
                     }
                 }
                 
@@ -515,7 +523,6 @@ void resend_user_parse(void *resend_device)
             {
                 SYS_LOG_DBG("RESEND_CMD_OTA_DATA buffer full");
             }
-            resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
         }
             break;
         case RESEND_CMD_OTA_END:
@@ -641,37 +648,37 @@ int ispbaudRatePairingErasesMemory(void)
     boot_set_2(0);
 #endif
     os_thread_sleep(2000);
-//     //串口切换为偶校验模式，并清除缓存
-//     uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
-//     os_thread_sleep(100);
+    //串口切换为偶校验模式，并清除缓存
+    uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
+    os_thread_sleep(100);
 
-//     // 与isp确定通讯波特率，并建立联系
-//     if(!send_sync(&sertrf.stmisp_device, 5))
-//     {
-//         SYS_LOG_DBG("stmisp: sync error\n");
-//         app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
-//         return 1;
-//     }
-//     else
-//         SYS_LOG_DBG("stmisp: sync ok\n");
+    // 与isp确定通讯波特率，并建立联系
+    if(!send_sync(&sertrf.stmisp_device, 5))
+    {
+        SYS_LOG_DBG("stmisp: sync error\n");
+        app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
+        return 1;
+    }
+    else
+        SYS_LOG_DBG("stmisp: sync ok\n");
 
-//     os_thread_sleep(100);
+    os_thread_sleep(100);
 
-// #if HARD_RESET_FLAG
-//     // 需要将复位键设置为悬空，不然解除写保护重启后，会存在问题
-//     hard_reset_high_z();    
-// #endif
+#if HARD_RESET_FLAG
+    // 需要将复位键设置为悬空，不然解除写保护重启后，会存在问题
+    hard_reset_high_z();    
+#endif
     
-//     boot_set_high_z_2();
-//     // 全盘擦除
-//     if(!cmd_extended_erase_mass(&sertrf.stmisp_device))
-//         SYS_LOG_DBG("stmisp: erase mass error\n");
-//     else 
-//         SYS_LOG_DBG("stmisp: erase mass ok\n");
+    boot_set_high_z_2();
+    // 全盘擦除
+    if(!cmd_extended_erase_mass(&sertrf.stmisp_device))
+        SYS_LOG_DBG("stmisp: erase mass error\n");
+    else 
+        SYS_LOG_DBG("stmisp: erase mass ok\n");
 
-//     os_thread_sleep(10);
+    os_thread_sleep(10);
 
-//     SYS_LOG_DBG("stmisp: isp start\n");
+    SYS_LOG_DBG("stmisp: isp start\n");
     return 0;
 }
 int ispFirmwareDataTransfer(void)
@@ -1019,3 +1026,8 @@ int DFU_firmware_upgrade_end(void)
     return 0;
 }
 /*************************DFU固件烧录函数结束*******************************/
+void print_run_stats(void) {
+    static char buf[1024];
+    vTaskGetRunTimeStats(buf);
+    printf("Run stats:\n%s\n", buf);
+}
