@@ -12,10 +12,10 @@
 
 #define RMT_LED_STRIP_RESOLUTION_HZ 10000000 // 10MHz resolution, 1 tick = 0.1us (led strip needs a high resolution)
 // #define RMT_LED_STRIP_GPIO_NUM      g_cfg_board->rgb_io.io.pin
-#define RMT_LED_STRIP_GPIO_NUM      48
+#define RMT_LED_STRIP_GPIO_NUM      g_cfg_board->led_spi.bat_led_pin[0]
 
-#define EXAMPLE_LED_NUMBERS         1
-#define EXAMPLE_CHASE_SPEED_MS      10
+#define EXAMPLE_LED_NUMBERS         5
+#define EXAMPLE_CHASE_SPEED_MS      20
 
 #define WORD_TIME_MS                50
 // static const char *TAG = "example";

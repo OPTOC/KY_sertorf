@@ -99,7 +99,7 @@ void device_set_vendor_data(device_t *port,uint8_t* mac_address)
 uint8_t uart_init(init_device_t *port)
 {
     // port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 1024, 0, NULL);
-    port->uart_port = sb_uart_port_bind(1, 115200, 17, 18, 21, 2048, 0, NULL);
+    port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 2048, 0, NULL);
 
     if(port->uart_port == NULL)
     {
@@ -351,6 +351,7 @@ void wifi_mode_switch(init_device_t *port)
 }
 uint8_t usb_init(init_device_t *port)
 {
+#if USB_ENABLE
     usb_host_init(&port->usb_dev);
     port->usb_port = usbport_bind(NULL);
 
@@ -358,7 +359,7 @@ uint8_t usb_init(init_device_t *port)
     {
         sb_data_port_start(port->usb_port);
     }
-
+#endif
     return DEVICE_OK;
 }
 void device_wifi_start(void)

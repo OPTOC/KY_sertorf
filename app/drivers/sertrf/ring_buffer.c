@@ -8,8 +8,8 @@
 
 static SemaphoreHandle_t ringbuff_lock;
 
-#define RING_BUFF_ENTER_CRITICAL()   xSemaphoreTake(ringbuff_lock, pdMS_TO_TICKS(100))
-#define RING_BUFF_EXIT_CRITICAL()    xSemaphoreGive(ringbuff_lock);
+#define RING_BUFF_ENTER_CRITICAL()   pdTRUE
+#define RING_BUFF_EXIT_CRITICAL()     
 
 bool rb_init(RingBuffer *rb, size_t capacity, size_t elem_size) {
     rb->buffer = malloc(capacity * elem_size);

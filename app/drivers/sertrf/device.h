@@ -11,7 +11,6 @@
 #include "../data_port/socket_inet/socket_inet.h"
 #include "../../config/app_config.h"
 #include "../../config/board_config.h"
-#include "usb/cdc_acm_host.h"
 #include "sys_log.h"
 #include "protocol/resend_crc.h"
 
@@ -32,6 +31,9 @@
 #define USB_ENABLE 0
 #endif
 
+#if USB_ENABLE
+#include "usb/cdc_acm_host.h"
+#endif 
 enum DEVICE_ERROR
 {
     DEVICE_OK = 0,
@@ -107,9 +109,10 @@ typedef struct
     uint8_t wifi_mode;
 
     socket_listen_tcp_t tcp_listen;
-
+#if USB_ENABLE
     // USB句柄
     cdc_acm_dev_hdl_t* usb_dev;
+#endif 
 }init_device_t;
 
 typedef struct 

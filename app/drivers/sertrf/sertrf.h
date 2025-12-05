@@ -28,10 +28,10 @@
 
 
 
-#if (CONFIG_IDF_TARGET_ESP32S3)
+#if (USB_ENABLE)
     #define STMISP_ENABLE            0                               //是否启用STMISP协议
     #define DFU_ENABLE              1                               //是否启用DFU协议
-#elif (CONFIG_IDF_TARGET_ESP32C3)
+#else
     #define STMISP_ENABLE            1                               //是否启用STMISP协议
     #define DFU_ENABLE              0                               //是否启用DFU协议
 #endif

@@ -106,7 +106,7 @@ void _work_rgb_led(void *arg)
 }
 void rgb_update_cyle(uint8_t index, uint16_t cyle)
 {
-    if(index >= EXAMPLE_LED_NUMBERS)
+    if(index >= g_cfg_board->led_spi.bat_led_pin[1])
         return;
     toggle_flag[index] = (cyle == 888 ?  false : true);
     
@@ -114,7 +114,7 @@ void rgb_update_cyle(uint8_t index, uint16_t cyle)
 }
 void rgb_color_change(uint8_t index, uint8_t color)
 {
-    if(index >= EXAMPLE_LED_NUMBERS)
+    if(index >= g_cfg_board->led_spi.bat_led_pin[1])
         return;
     static uint8_t rgb_color_lat[EXAMPLE_LED_NUMBERS] = {0};
     if(rgb_color_lat[index] != color)

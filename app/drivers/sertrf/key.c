@@ -14,10 +14,10 @@ cfg_board_pin_io_t fc_reset_switch = {
     .en_lev = 1,};
 #else
 cfg_board_pin_io_t key_switch = {
-    .pin  = 10,
+    .pin  = 18,
     .en_lev = 1,};
 cfg_board_pin_io_t boot_switch = {
-    .pin  = 10,
+    .pin  = 18,
     .en_lev = 0,};
 cfg_board_pin_io_t fc_reset_switch = {
     .pin  = ~0,
@@ -30,6 +30,8 @@ cfg_board_pin_io_t fc_reset_switch = {
 bool key_single_click = 0,key_press_down = 0,key_press_up = 0;
 
 static os_work_t work_handler_button;
+
+uint8_t key_flag = 1;
 // 用户在此处理按键事件
 static void my_button_handler(button_event_t evt) {
     switch (evt) {
@@ -182,11 +184,18 @@ static bool read_button_pin(void) {
 
 //添加自定义初始化
 void _work_button(void *arg) {
-    button_scan(&btn);
-    os_work_later(10);
+    if(key_flag)
+        button_scan(&btn);
+    os_work_later(20);
 }
 
 void button_work_init() {
+
+#if !HARD_RESET_FLAG
+    memcpy(&key_switch, &g_cfg_board->key_mode_switch, sizeof(key_switch));
+    memcpy(&boot_switch, &g_cfg_board->fc_boot, sizeof(boot_switch));
+    memcpy(&fc_reset_switch, &g_cfg_board->fc_reset, sizeof(fc_reset_switch));
+#endif
 
     pin_cfg_input(&key_switch);
     
@@ -203,7 +212,8 @@ void boot_set(uint8_t value)
 {
     // 设置按键为高阻态，防止冲突
     gpio_to_high_z(&key_switch);
-    os_work_suspend(&work_handler_button);
+    // os_work_suspend(&work_handler_button);
+    key_flag = 0;
 
     pin_cfg_output(&boot_switch);
     pin_set_valid(&boot_switch, value);
@@ -214,7 +224,8 @@ void boot_set_high_z(void)
     gpio_to_high_z(&boot_switch);
     //重新初始化按键
     pin_cfg_input(&key_switch);
-    os_work_resume(&work_handler_button,10);
+    key_flag = 1;
+    // os_work_resume(&work_handler_button,10);
     // os_work_later(10);
 }
 

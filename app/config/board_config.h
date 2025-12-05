@@ -110,6 +110,10 @@ typedef struct // 数据结构一旦定下不可随意变更
     cfg_board_pin_io_t sw_pwr_9v;    // 9V 电源输出控制引脚，有效电平为打开 9V 电源的电平
     cfg_board_pin_io_t sw_usb;       // USB 切换的模拟开关，有效电平为切换为本模块控制的电平
 
+    cfg_board_pin_io_t key_mode_switch;  // 切换模式按键
+    cfg_board_pin_io_t fc_boot;         // 与飞控启动引脚
+    cfg_board_pin_io_t fc_reset;        // 与飞控复位引脚
+
     cfg_board_pin_io_t led_rf_status; // 射频指示灯，单色 LED. 引脚号值为 0 时，射频连接状态通过灯带展示，值为非 0 时，射频连接状态通过这个引脚控制的 LED 展示，有效电平为点亮电平
     cfg_board_pin_io_t led_strip_on;  // 灯带控制主机切换的指示灯，有效电平为点亮电平
     cfg_board_pin_io_t led_bat[4];    // 电池电量指示灯，有效电平为点亮电平

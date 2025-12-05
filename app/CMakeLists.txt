@@ -10,6 +10,8 @@ list(APPEND incs "drivers/data_port/socket_inet")
 list(APPEND incs "drivers/sertrf")
 list(APPEND incs "drivers/sertrf/protocol")
 list(APPEND incs "drivers/sertrf/protocol/mavlinkv2")
+
+if(CONFIG_IDF_TARGET_ESP32S3)
 # USB Host
 list(APPEND incs "drivers/data_port/usb_host")
     # CDC ACM
@@ -21,6 +23,7 @@ list(APPEND incs "drivers/data_port/usb_host/cdc_acm_host/managed_components/esp
 list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/include")
 list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/include/esp_private")
 list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/private_include")
+endif()
 
 list(APPEND srcs "app_main.c")
 list(APPEND srcs "app_info.c")
