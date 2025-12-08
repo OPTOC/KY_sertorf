@@ -34,12 +34,14 @@ rgb_color_t rgb_color_green_white = {0,0,255,0,0,2,20,RGB_COLOR_GREEN_WHITE};
 rgb_color_t rgb_color_green_purple = {0,0,255,0,0,2,20,RGB_COLOR_GREEN_PURPLE};
 void led_strip_init(void)
 {
-    memset(rgb_toggle_cnt,10,sizeof(rgb_toggle_cnt));
-    memset(rgb_toggle_cnt_lat,2000,sizeof(rgb_toggle_cnt_lat));
+    for(uint8_t i = 0; i < g_cfg_board->led_spi.bat_led_pin[1]; i++){
+        rgb_toggle_cnt[i] = 10;
+        rgb_toggle_cnt_lat[i] = 2000; 
+    }
     memset(toggle_flag,true,sizeof(toggle_flag));
     memset(toggle_flag_lat,true,sizeof(toggle_flag_lat));
-    memset(dir,1,sizeof(int));
-    memset(color_dir,1,sizeof(int));
+    memset(dir,1,sizeof(dir));
+    memset(color_dir,1,sizeof(dir));
 
     // ESP_LOGI(TAG, "Create RMT TX channel");
     
@@ -96,7 +98,7 @@ void _work_rgb_led(void *arg)
         rgb_toggle(0,&expression[0]);
     }
 #if EXAMPLE_LED_NUMBERS > 1
-    if(!rgb_toggle_cnt_update[1]--)
+    if(!rgb_toggle_cnt_update[1]-- && g_cfg_board->led_spi.bat_led_pin[1] > 1)
     {
         rgb_toggle_cnt_update[1] = rgb_toggle_cnt[1];
         rgb_toggle(1,&expression[1]);
