@@ -137,6 +137,12 @@ int Protocol_buf_search(void* data, uint32_t size)
 }
 void Protocol_buf_decode(void* data, uint32_t size)
 {
+    // 如果WIFI连接存在异常，会导致数据过大，而造成内存溢出
+    if(size > 0x2000){
+        SYS_LOG_WRN("size over 0x2000");
+        return;
+    }
+        
     switch(protocol.pro_type)
     {
         case PROTOCOL_IDLE:

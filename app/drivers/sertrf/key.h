@@ -74,3 +74,8 @@ void boot_set_high_z_2(void);
 void hard_reset_set(uint8_t value);
 
 void hard_reset_high_z();
+
+// USB模拟开关
+void usb_switch_on(void);
+
+void usb_switch_off(void);

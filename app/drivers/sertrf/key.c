@@ -196,6 +196,10 @@ void button_work_init() {
     memcpy(&boot_switch, &g_cfg_board->fc_boot, sizeof(boot_switch));
     memcpy(&fc_reset_switch, &g_cfg_board->fc_reset, sizeof(fc_reset_switch));
 #endif
+    // USB模拟开关
+#if (USB_ENABLE)
+    pin_cfg_output(&g_cfg_board->usb_switch);
+#endif 
 
     pin_cfg_input(&key_switch);
     
@@ -265,3 +269,14 @@ void hard_reset_high_z()
 {
     gpio_to_high_z(&fc_reset_switch);
 }
+
+#if (USB_ENABLE)
+void usb_switch_off(void)
+{
+    pin_set_valid(&g_cfg_board->usb_switch, 0);
+}
+void usb_switch_on(void)
+{
+    pin_set_valid(&g_cfg_board->usb_switch, 1);
+}
+#endif 

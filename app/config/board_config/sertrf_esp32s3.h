@@ -9,8 +9,8 @@ static cfg_board_t const s_cfg_board_default = {
 
     /* 数据透传串口 */
     .uart_fc = {
-        .pin_txd = {17, _GPIO_DIR_OUT, _GPIO_PUD_PULL_UP},
-        .pin_rxd = {18, _GPIO_DIR_IN, _GPIO_PUD_PULL_UP},
+        .pin_txd = {8, _GPIO_DIR_OUT, _GPIO_PUD_PULL_UP},
+        .pin_rxd = {21, _GPIO_DIR_IN, _GPIO_PUD_PULL_UP},
         .id = UART_NUM_1,
         .irq_prior = 24,
         .br = 115200,
@@ -23,13 +23,15 @@ static cfg_board_t const s_cfg_board_default = {
     },
 
     .led_spi = {
-        .bat_led_pin[0] = 48,
+        .bat_led_pin[0] = 9,
         .bat_led_pin[1] = 1,
     },
+    
 
-    .key_mode_switch = {.pin  = 10,.en_lev = 1},
-    .fc_boot = {.pin = 10, .en_lev = 0},  
+    .key_mode_switch = {.pin  = 6,.en_lev = 1},
+    .fc_boot = {.pin = 6, .en_lev = 0},  
     .fc_reset = {.pin = ~0, .en_lev = 0}, 
+    .usb_switch = {.pin = 18, .en_lev = 1},
 };
 
 #endif

@@ -65,32 +65,32 @@ void sertrf_start(void)
                      "embedded_thread",
                      embedded_thread,
                      NULL,
-                     4096,
-                     10);
+                     4096 * 2,
+                     3);
     os_thread_create(&sertrf.pc_thread,
                      "pc_thread",
                      pc_thread,
                      NULL,
-                     4096,
-                     10);
+                     4096 * 2,
+                     3);
     os_thread_create(&sertrf.app_thread,
                      "app_thread",
                      app_thread,
                      NULL,
-                     4096,
-                     10);
+                     4096 * 2,
+                     3);
     os_thread_create(&sertrf.task_thread,
                      "task_thread",
                      task_thread,
                      NULL,
-                     4096,
-                     10);
+                     4096 * 2,
+                     3);
     os_thread_create(&sertrf.data_handle_thread,
                      "data_handle_thread",
                      data_handle_thread,
                      NULL,
                      4096 * 2,
-                     10);
+                     4);
 }
 void sertrf_rf_switch(uint8_t on)
 {
@@ -122,6 +122,8 @@ void embedded_thread(void* arg)
 #if USB_ENABLE
         // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
         if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
+            // 开启USB连接
+            usb_switch_on();
             // 需要先关闭到UART的连接，否则缓存放会溢出
             sb_data_port_stop(sertrf.device.init_device.uart_port);
             // 重新识别协议
@@ -141,6 +143,8 @@ void embedded_thread(void* arg)
             if(res != DEVICE_OK){
                 SYS_LOG_WRN("embedded device choice error");
             }
+            // 断开USB连接
+            usb_switch_off();
         }
 #endif
         // printf_chill_time(10,1000);
@@ -1020,8 +1024,8 @@ int DFU_firmware_upgrade_end(void)
     }
     //开启其他线程中相同串口的使用
     sertrf.firmware_update_flag = 0;
-    // 将串口切换为无校验模式
-    uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+    // 关闭USB
+    usb_switch_off();
 #endif
     return 0;
 }
@@ -1030,4 +1034,15 @@ void print_run_stats(void) {
     static char buf[1024];
     vTaskGetRunTimeStats(buf);
     printf("Run stats:\n%s\n", buf);
+}
+void show_tasks() {
+    char buf[1024] = {0};
+    vTaskList(buf);
+    printf("Task list:\n%s\n", buf);
+
+    #if ( configGENERATE_RUN_TIME_STATS == 1 )
+    char rtbuf[1024] = {0};
+    vTaskGetRunTimeStats(rtbuf);
+    printf("Run-time stats:\n%s\n", rtbuf);
+    #endif
 }
