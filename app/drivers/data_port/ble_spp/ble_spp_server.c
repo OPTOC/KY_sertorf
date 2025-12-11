@@ -744,8 +744,24 @@ static void _ble_spp_server_init(void)
 {
     esp_err_t ret;
     esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    static bool classic_mem_released = false;
+    esp_bt_controller_status_t ctrl_status;
 
-    ESP_ERROR_CHECK(esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT));
+    /* Wait until controller is idle before releasing classic BT memory */
+    do
+    {
+        ctrl_status = esp_bt_controller_get_status();
+        if (ctrl_status != ESP_BT_CONTROLLER_STATUS_IDLE)
+        {
+            os_thread_sleep(1);
+        }
+    } while (ctrl_status != ESP_BT_CONTROLLER_STATUS_IDLE);
+
+    if (!classic_mem_released)
+    {
+        ESP_ERROR_CHECK(esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT));
+        classic_mem_released = true;
+    }
 
     ret = esp_bt_controller_init(&bt_cfg);
     if (ret)
