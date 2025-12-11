@@ -58,12 +58,12 @@ static void my_button_handler(button_event_t evt) {
         case EVT_LONG_PRESS:         //长按
             SYS_LOG_INF("[Event] LONG_PRESS");  
             // Examples_run();
-            DFU_firmware_upgrade_start();
-            rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
+            // DFU_firmware_upgrade_start();
+            rf_rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
             // sertrf_rf_switch(0);
             break;
         case EVT_SINGLE_LONG_PRESS:     //单击后长按
-            rgb_Indicator_light_off(0); 
+            rf_rgb_Indicator_light_off(0); 
             wifi_mode_switch(NULL);
             SYS_LOG_INF("[Event] SINGLE_LONG_PRESS"); 
             break;
@@ -123,7 +123,7 @@ static void button_scan(button_t *btn) {
             }
         } else if (btn->tick_cnt >= LONG_PRESS_TICKS) {
             //长按开始 长按后提示
-            rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
+            rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
             // 可加 EVT_LONG_PRESS_START 如需区分开始和持续
         }
         break;
@@ -152,7 +152,7 @@ static void button_scan(button_t *btn) {
         // 单击长按后提示
         if(btn->tick_cnt > LONG_PRESS_TICKS)
         {
-            rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
+            rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
         }
         if (!btn->stable_state) {
             // 第二次松开 -> 双击

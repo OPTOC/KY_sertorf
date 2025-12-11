@@ -33,7 +33,7 @@ void sertrf_init(void)
     // 协议初始化
     Protocol_init(PORT_LINUX_SBDATA, &sertrf.device.embedded_device);
     //RGB灯
-    work_rgb_led_start();
+    rgb_led_word_start();
     //按键初始化
     button_work_init();
     // 协议初始化
@@ -246,28 +246,29 @@ void task_thread(void* arg)
                 {
                     case PROTOCOL_STATUS_OK:
                         // rgb_color_change(1, sertrf.device.last_color);
-                        rgb_color_change(1, RGB_COLOR_ORANGE);
+                        power_rgb_color_change(1, RGB_COLOR_ORANGE);
                         break;
                     case PROTOCOL_STATUS_NO_DATA:
-                        rgb_color_change(1, RGB_COLOR_RAD);
+                        power_rgb_color_change(1, RGB_COLOR_RAD);
                         break;
                     case PROTOCOL_STATUS_TYPE_IDLE:
-                        rgb_color_change(1, RGB_COLOR_RAD);
+                        power_rgb_color_change(1, RGB_COLOR_RAD);
                         break;
                     case PROTOCOL_STATUS_ANALYSIS_ERROR:
-                        rgb_color_change(1, RGB_COLOR_RAD);
+                        power_rgb_color_change(1, RGB_COLOR_RAD);
                         break;
                     case PROTOCOL_STATUS_IN_OTA:
-                        rgb_color_change(1, RGB_COLOR_BLUE);
+                        power_rgb_color_change(1, RGB_COLOR_BLUE);
                     default:
                         break;
                 }
                 end_time = os_get_sys_time();
+                // show_tasks();
             }
         }
         else
         {
-            rgb_color_change(1, RGB_COLOR_ORANGE);
+            power_rgb_color_change(1, RGB_COLOR_ORANGE);
         }
         // 飞控解锁并且模块未被连接的情况下，会断开射频
         if(protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
@@ -429,7 +430,7 @@ void pc_link_rgb_color(device_t* device)
         }
 
         if(device->last_color != new_color)
-            rgb_color_change(0,new_color);
+            rf_rgb_color_change(0,new_color);
 
         device->last_color = new_color;
 
@@ -438,10 +439,10 @@ void pc_link_rgb_color(device_t* device)
 
         if(device->connect_pc == DISCONNECT)
         {
-            rgb_update_cyle(0,50);
+            rf_rgb_update_cyle(0,50);
         }
         else if(device->connect_pc){
-            rgb_update_cyle(0,888);
+            rf_rgb_update_cyle(0,888);
         }
     }
 }

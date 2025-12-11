@@ -51,7 +51,17 @@ typedef struct // LED: WS2812
     uint8_t bat_led_pin[2]; // 用于指示电池电量的 RGB 灯，[0]为IO非 255 表示有效,[1]为电量灯珠数目
     uint8_t rf_status_pin;  // 板上用于指示状态的 RGB 灯珠，非 255 表示有效
 } cfg_board_led_spi_t;
+typedef struct // WS2812 单引脚RGB灯
+{
+    uint8_t pin;        // 引脚
+    uint8_t led_count;  // 灯珠数量
+}cfg_board_rgb_one_pin_t;
+typedef struct // LED 总配置
+{
+    cfg_board_rgb_one_pin_t rgb_one_led[2];    
 
+    uint8_t rgb_one_pin_count;  // WS2812 启用单引脚RGB灯数 
+}cfg_board_led_total_t;
 typedef struct
 {
     ledc_channel_t pwm_output; // pwm 输出控制引脚，有效电平为打开热输出的电平
@@ -113,6 +123,7 @@ typedef struct // 数据结构一旦定下不可随意变更
     cfg_board_pin_io_t key_mode_switch;  // 切换模式按键
     cfg_board_pin_io_t fc_boot;         // 与飞控启动引脚
     cfg_board_pin_io_t fc_reset;        // 与飞控复位引脚
+    cfg_board_pin_io_t usb_switch;      // USB 切换的模拟开关
 
     cfg_board_pin_io_t led_rf_status; // 射频指示灯，单色 LED. 引脚号值为 0 时，射频连接状态通过灯带展示，值为非 0 时，射频连接状态通过这个引脚控制的 LED 展示，有效电平为点亮电平
     cfg_board_pin_io_t led_strip_on;  // 灯带控制主机切换的指示灯，有效电平为点亮电平
@@ -122,6 +133,7 @@ typedef struct // 数据结构一旦定下不可随意变更
     cfg_pwm_config_t heat_pwm;               // 用于控制 PWM 输出的配置
     cfg_thermistor_config_t heat_thermistor; // 热敏电阻配置
 
+    cfg_board_led_total_t led_total;        // led配置
     /* 产品功能描述类 */
 
 } cfg_board_t;

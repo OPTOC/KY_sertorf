@@ -9,32 +9,24 @@
 #include "freertos/FreeRTOS.h"
 #include "os/os.h"
 #include "../../config/board_config.h"
+#include "sys_log.h"
+
+#define RGB_CHAN_MAX_COUNT 2    // 支持RGB的通道(对应几个PIN)
+#define RGB_MAX_COUNT 5 // 支持单个pin下的RGB灯最大数量
 
 #define RMT_LED_STRIP_RESOLUTION_HZ 10000000 // 10MHz resolution, 1 tick = 0.1us (led strip needs a high resolution)
-// #define RMT_LED_STRIP_GPIO_NUM      g_cfg_board->rgb_io.io.pin
-#define RMT_LED_STRIP_GPIO_NUM      g_cfg_board->led_spi.bat_led_pin[0]
-
-#define EXAMPLE_LED_NUMBERS         5
-#define EXAMPLE_CHASE_SPEED_MS      20
-
-#define WORD_TIME_MS                50
-// static const char *TAG = "example";
-
-extern rmt_channel_handle_t led_chan;
-extern rmt_encoder_handle_t led_encoder;
-extern rmt_transmit_config_t tx_config;
-
+#define WORD_TIME_MS                50  //工作队列循环时间
 
 typedef struct rgb_color_s
 {
-    uint8_t index;
+    uint8_t ledChip_index;              // 灯号
     uint8_t red;
     uint8_t green;
-    uint8_t blue;
-    uint8_t toggle_flag;
-    uint8_t color_cnt;
-    uint8_t colortoggle_speed;
-    uint8_t color_type;
+    uint8_t blue;               
+    uint8_t toggle_flag;        // 翻转标志位
+    uint8_t color_cnt;          // 颜色变化次数
+    uint8_t colortoggle_speed;  // 颜色变化速度
+    uint8_t color_type;         // 颜色类型
 }rgb_color_t;
 
 typedef enum
@@ -49,16 +41,115 @@ typedef enum
     RGB_COLOR_BLUE,
     RGB_COLOR_GREEN_WHITE,
     RGB_COLOR_GREEN_PURPLE,
+    RGB_COLOR_GREEN_WHITE_PURPLE,
 }RGB_COLOR;
 
-void led_strip_init(void);
-void led_strip_set_pixel(uint8_t pin, uint8_t index, uint8_t green, uint8_t blue, uint8_t red);
-void work_rgb_led_start(void);
-void _work_rgb_led(void *arg);
-void rgb_update_cyle(uint8_t index, uint16_t cyle);
-void rgb_toggle(uint8_t index, rgb_color_t* rgb_color);
-void rgb_color_change(uint8_t index, uint8_t color);
-void rgb_Indicator_light_on(uint8_t index, uint8_t color, uint16_t cyle);
-void rgb_Indicator_light_off(uint8_t index);
+typedef struct 
+{
+    rmt_channel_handle_t led_chan;      // 通道
+    rmt_encoder_handle_t led_encoder;   // 编码器
+    rmt_transmit_config_t tx_config;    // 发送配置
 
-void breathing_color_change(uint8_t index, rgb_color_t* rgb_color);
+    int8_t led_strip_pixels[RGB_MAX_COUNT * 3]; // rgb数据填充
+
+    // 灯珠变化
+    uint16_t rgb_change_cnt_update[RGB_MAX_COUNT];  // 灯珠变化计时
+    uint16_t rgb_change_cnt[RGB_MAX_COUNT];         // 灯珠变化周期
+    // 翻转灯是否启动
+    uint8_t  toggle_enable[RGB_MAX_COUNT];
+    // 灯珠颜色
+    rgb_color_t expression[RGB_MAX_COUNT];
+
+    // 灯珠数量
+    uint8_t ledChip_count;
+
+    // 呼吸灯
+    int dir[RGB_MAX_COUNT];
+    int color_dir[RGB_MAX_COUNT];
+    int color_cnt[RGB_MAX_COUNT];
+    int16_t COLOR_SUM[RGB_MAX_COUNT];
+
+    //流水灯 目前只支持单色
+    rgb_color_t running_water_corlor;
+    uint8_t running_water_enable[RGB_MAX_COUNT];
+    uint8_t running_water_start_index;      // 流水灯起始灯号
+    uint8_t running_water_end_index;        // 流水灯结束灯号
+    uint8_t running_water_count;            // 流水灯数量
+    uint8_t running_water_update_index;     // 流水灯当前灯号
+    uint8_t running_water_mode;             // 流水灯模式
+    uint8_t running_water_stepCount;            // 流水步数
+
+    // 按键闪烁体现
+    rgb_color_t expression_lat[RGB_MAX_COUNT];      // 灯珠旧颜色
+    uint16_t rgb_change_cnt_lat[RGB_MAX_COUNT];     // 灯珠变化周期旧
+}led_strip_t;
+
+/**
+ * @brief 灯珠初始化
+ */
+void led_strip_rgb_init();
+/**
+ * @brief 设置灯珠颜色
+ * 
+ * @param led_strip  led接口
+ * @param ledChip_index  灯号
+ * @param green  绿色
+ * @param blue  蓝色
+ * @param red  红色
+ */
+void led_strip_set_rgb_pixel(led_strip_t* led_strip, uint8_t ledChip_index, uint8_t green, uint8_t blue, uint8_t red);
+/**
+ * @brief 灯珠任务启动
+ */
+void rgb_led_word_start(void);
+/**
+ * @brief 灯珠变化任务
+ */
+void _rgb_led_work(void *arg);
+/**
+ * @brief 灯珠变化
+ * 
+ * @param led_strip  led接口
+ * @param ledChip_index  灯号
+ */
+void rgb_change(led_strip_t* led_strip,uint8_t ledChip_index);
+/**
+ * @brief 更新周期
+ * 
+ * @param led_strip  led接口
+ * @param ledChip_index  灯号
+ * @param cyle  周期
+ */
+void rgb_update_cyle(led_strip_t* led_strip, uint8_t ledChip_index, uint16_t cyle);
+/**
+ * @brief 顔色选择
+ * 
+ * @param led_strip  led接口
+ * @param ledChip_index  灯号
+ * @param color  颜色
+ */
+void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t color);
+/**
+ * @brief 呼吸灯
+ * 
+ * @param led_strip  led接口
+ * @param ledChip_index  灯号
+ */
+void breathing_color_change(led_strip_t* led_strip, uint8_t ledChip_index);
+
+/**
+ * @brief 流水灯
+ */
+void runningwater_init(led_strip_t* led_strip, uint8_t statr_index, uint8_t end_index, uint8_t color, uint16_t speed);
+void runningwater_stop(led_strip_t* led_strip);
+void runningwater_processing(led_strip_t* led_strip, uint8_t ledChip_index);
+
+/******************************外部使用接口*******************************/
+void rf_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue);
+void rf_rgb_update_cyle(uint8_t ledChip_index, uint16_t cyle);
+void rf_rgb_color_change(uint8_t ledChip_index, uint8_t color);
+void rf_rgb_Indicator_light_on( uint8_t ledChip_index, uint8_t color, uint16_t cyle);
+void rf_rgb_Indicator_light_off(uint8_t ledChip_index);
+void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue);
+void power_update_cyle(uint8_t ledChip_index, uint16_t cyle);
+void power_rgb_color_change(uint8_t ledChip_index, uint8_t color);
