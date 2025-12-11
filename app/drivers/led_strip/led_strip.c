@@ -96,7 +96,7 @@ void _rgb_led_work(void *arg)
         for(int j = 0; j < RGB_MAX_COUNT; j++)
         {
             // 计时触发灯珠变化
-            if(!led_strip[i].rgb_change_cnt_update[j]--) 
+            if(led_strip[i].expression[j].color_type != RGB_COLOR_NONE && !led_strip[i].rgb_change_cnt_update[j]--) 
             {
                 if(led_strip[i].running_water_enable[j] == false){
                     rgb_change(&led_strip[i],j);
@@ -172,6 +172,7 @@ void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t colo
         }
         led_strip->expression[ledChip_index].ledChip_index = ledChip_index;
         led_strip->expression[ledChip_index].color_type = color;
+        led_strip->rgb_change_cnt_update[ledChip_index] = led_strip->rgb_change_cnt[ledChip_index];
         printf("led_strip->expression[%d].color_type = %d\n",ledChip_index,led_strip->expression[ledChip_index].color_type);
     }
 }
