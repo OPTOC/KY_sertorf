@@ -58,7 +58,7 @@ void led_strip_rgb_init()
         
     }
     // 设置默认启动色
-    // rgb_color_change(&led_strip[0],0,RGB_COLOR_GREEN);
+    // rgb_color_change(&led_strip[1],0,RGB_COLOR_GREEN);
     // rgb_color_change(&led_strip[0],1,RGB_COLOR_GREEN);
     // rgb_color_change(&led_strip[0],2,RGB_COLOR_GREEN);
     // rgb_color_change(&led_strip[0],3,RGB_COLOR_GREEN);
@@ -441,7 +441,7 @@ void rgb_Indicator_light_off(led_strip_t* led_strip, uint8_t ledChip_index)
     // 进行数据恢复
     // memcpy(&led_strip->expression[ledChip_index], &led_strip->expression_lat[ledChip_index], sizeof(rgb_color_t));
     // led_strip->rgb_change_cnt[ledChip_index] = led_strip->rgb_change_cnt_lat[ledChip_index];
-    printf("yes %d %d\n",led_strip->expression[ledChip_index].color_type,led_strip->expression_lat[ledChip_index].color_type);
+    
     rgb_color_change(led_strip,ledChip_index, led_strip->expression_lat[ledChip_index].color_type);
     rgb_update_cyle(led_strip,ledChip_index, (led_strip->rgb_change_cnt_lat[ledChip_index] + 1) * WORD_TIME_MS);
 
@@ -483,5 +483,55 @@ void power_update_cyle(uint8_t ledChip_index, uint16_t cyle)
 }
 void power_rgb_color_change(uint8_t ledChip_index, uint8_t color)
 {
+    return;
     rgb_color_change(&led_strip[1], ledChip_index, color);
+}
+
+void power_rgb_voltage_display(float voltage)
+{   
+    // 计算每个灯与电源的比例值
+    float voltage_set_max = 4.2, voltage_set_min = 3.3;
+    float voltage_difference = voltage_set_max - voltage_set_min;               // 计算总差值
+    float voltage_percent = voltage_difference / led_strip[1].ledChip_count;    // 计算每个灯从亮到灭的差值
+    // 分配颜色
+    static uint8_t color[3] = {1,1,1};
+    // 电量充足为白色
+    if(voltage > voltage_set_min + (voltage_difference * 0.5)){
+        color[0] = 1;
+        color[1] = 1;
+        color[2] = 1;
+        // 电量良好为黄色
+    } else if(voltage > voltage_set_min + (voltage_difference * 0.25)){
+        color[0] = 1;
+        color[1] = 1;
+        color[2] = 0;
+        // 电量不足为红色
+    } else {
+        color[0] = 1;
+        color[1] = 0;
+        color[2] = 0;
+    }
+    if(voltage <= voltage_set_min){
+        rgb_color_change(&led_strip[1],0,RGB_COLOR_RAD);
+        // rgb_update_cyle(&led_strip[1],0,50);
+        return ;
+    } else {
+        rgb_color_change(&led_strip[1],1,RGB_COLOR_NONE);
+    }
+
+    for(int i = 0; i < led_strip[1].ledChip_count; i++){
+        
+        // 该灯不在电源显示范围内需要灭灯
+        if(voltage < voltage_set_min + voltage_percent * i){
+            led_strip_set_rgb_pixel(&led_strip[1], i, 0, 0, 0);
+        } else if(voltage < voltage_set_min + voltage_percent * (i + 1)) {
+            float voltage_percent_value = voltage - (voltage_set_min + voltage_percent * i);
+
+            uint8_t color_value = 255 * (voltage_percent_value / voltage_percent);
+
+            led_strip_set_rgb_pixel(&led_strip[1], i, color_value * color[1], color_value * color[2], color_value * color[0]);
+        } else {
+            led_strip_set_rgb_pixel(&led_strip[1], i, 255  * color[1], 255 * color[2], 255 * color[0]);
+        }
+    }
 }

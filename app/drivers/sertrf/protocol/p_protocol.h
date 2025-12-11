@@ -6,7 +6,7 @@
 #include "../device.h"
 #include "mavlink_control.h"
 #include "MSP.h"
-
+#include "../led_strip/led_strip.h"
 typedef struct
 {   
     int* uart_fd;
@@ -40,6 +40,14 @@ typedef enum
 typedef struct 
 {
     uint8_t arm;    //飞控武装状态
+    uint8_t mode;   //飞控模式
+
+    struct 
+    {
+        float voltage_min;  //电池最小电压
+        float voltage_max;  //电池最大电压
+    }power;
+
 }protocol_parse_data_t;
 typedef struct
 {
@@ -120,6 +128,13 @@ void get_fc_arm_status(uint8_t arm);
  * @brief 请求武装情况
  */
 void get_fc_status(void);
-
+/**
+ * @brief 获取飞控电源状态
+ */
+void get_fc_powerStatus(float voltage_min, float voltage_max);
+/**
+ * @brief 设置协议类型
+ */
 void set_protocol_type(uint8_t type);
+
 #endif

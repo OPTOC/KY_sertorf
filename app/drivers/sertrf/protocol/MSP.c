@@ -2,7 +2,7 @@
 
 #include <string.h>
 #include <stdio.h>
-
+#include "p_protocol.h"
 
 void msp_init(msp_port_t *msp)
 {
@@ -394,7 +394,8 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
     case MSP_ANALOG:
     {
         const msp_analog_t *pkt = (const msp_analog_t *)src->ptr;
-        msp_handle_get_analog(*pkt);
+        // msp_handle_get_analog(*pkt);
+        printf("%d \n",pkt->vbat);
     }
     break;
     case MSP_ATTITUDE:
@@ -409,6 +410,13 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
         const msp2_inav_status_t *pkt = (const msp2_inav_status_t *)src->ptr;
         // printf("printf MSP_STATUS_EX1  %d %d %d\n",(pkt->arming_flags & 256) >> 8, pkt->arming_flags >> 8, pkt->arming_flags);
         get_fc_arm_status((pkt->arming_flags & 256) >> 8);
+    }
+    break;
+    case MSP2_INAV_BATTERY_STATE:
+    {   
+        const msp2_inav_battery_state_t *pkt = (const msp2_inav_battery_state_t *)src->ptr;
+        // printf("MSP2_INAV_BATTERY_STATE %d %d\n",pkt->voltage_cellMin,pkt->voltage_cellMax);
+        get_fc_powerStatus((float)(pkt->voltage_cellMin) * 0.01, (float)(pkt->voltage_cellMax) * 0.01);
     }
     break;
     }
@@ -475,6 +483,11 @@ void msp_request_type(msp_port_t *msp)
 void msp_request_arm(msp_port_t *msp)
 {
     msp_send2(msp, MSP2_INAV_STATUS, NULL, 0);
+}
+// MSP请求电源信息
+void msp_request_analog(msp_port_t *msp)
+{
+    msp_send2(msp, MSP2_INAV_BATTERY_STATE, NULL, 0);
 }
 // MSP数据读取,并根据读取的数据进行处理
 void msp_recv_loop(msp_port_t *msp)

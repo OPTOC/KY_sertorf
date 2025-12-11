@@ -58,8 +58,8 @@
 
 // v2 commands
 #define MSP2_INAV_STATUS 0x2000
+#define MSP2_INAV_BATTERY_STATE 0x2005 // 获取电源状态
 #define MSP2_ESP32 0x2040
-
 #define MSP2_COMMON_SET_RADAR_POS 0x100B // SET radar position information
 #define MSP2_COMMON_SET_RADAR_GCS 0x7537 // SET radar position information
 #define MSP2_COMMON_SET_RADAR_ITD 0x100C // SET radar information to display
@@ -190,7 +190,22 @@ typedef struct msp2_inav_status_s{
     uint32_t arming_flags;           // 解锁/禁用解锁等标志位（INAV armingFlags 位图）
     uint32_t active_modes;           // 当前激活的 BOX/模式位图（低 32 位）
 } msp2_inav_status_t;
+typedef struct msp2_inav_battery_state_s{
+    uint16_t voltage_scale;
+    uint8_t id;
+    uint8_t voltage_cells;
+    uint16_t voltage_cellDetect;
+    uint16_t voltage_cellMin;
+    uint16_t voltage_cellMax;
+    uint16_t voltage_cellWarning;
 
+    uint16_t offset;
+    uint16_t scale;
+    uint32_t capacity_value;
+    uint32_t capacity_warning;
+    uint32_t capacity_critical;
+    uint8_t capacity_capacity_unit;
+}msp2_inav_battery_state_t;
 /**************数据类型结构体*****************/
 // MSP_RAW_GPS reply
 typedef struct __attribute__((packed))
@@ -392,7 +407,7 @@ void fc_put_ack(void);
 // 发送MSP重启命令
 void msp_send_reboot(msp_port_t *msp);
 void msp_request_arm(msp_port_t *msp);
-void get_fc_arm_status(uint8_t arm);
+void msp_request_analog(msp_port_t *msp);
 // 请求飞控类型
 void msp_request_type(msp_port_t *msp);
 // 接口层

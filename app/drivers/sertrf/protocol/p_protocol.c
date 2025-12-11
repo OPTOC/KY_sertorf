@@ -226,15 +226,30 @@ int fc_reboot(void)
 void get_fc_status(void)
 {
     static uint32_t time_end = 0;
+    uint8_t time_count = 0;
     if((protocol.pro_type == PROTOCOL_MSP || protocol.pro_type == PROTOCOL_IDLE) && os_get_sys_time() - time_end > 1000)
     {
         msp_request_arm(&protocol.msp);
+
+        if(time_count % 5 == 0) // 5S 请求一次电压
+            msp_request_analog(&protocol.msp);
+
         time_end = os_get_sys_time();
+        time_count++;
     }
+
 }
 void get_fc_arm_status(uint8_t arm)
 {
     protocol.parse_data.arm = arm;
+}
+
+void get_fc_powerStatus(float voltage_min, float voltage_max)
+{
+    protocol.parse_data.power.voltage_min = voltage_min;
+    protocol.parse_data.power.voltage_max = voltage_max;
+
+    power_rgb_voltage_display(protocol.parse_data.power.voltage_min);
 }
 void set_protocol_type(uint8_t type)
 {

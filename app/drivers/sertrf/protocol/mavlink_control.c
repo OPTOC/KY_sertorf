@@ -101,8 +101,26 @@ void mavlik_packet_processing(mavlink_device_t* mavlink_device, mavlink_message_
 
         case MAVLINK_MSG_ID_BATTERY_STATUS:
         {
-            //printf("MAVLINK_MSG_ID_BATTERY_STATUS\n");
+            // printf("MAVLINK_MSG_ID_BATTERY_STATUS\n");
             mavlink_msg_battery_status_decode(message, &(mavlink_device->current_messages.battery_status));
+            float volat_average = 0, volat_max = 0, volat_min = 65535; // 获取电池电压
+            for(uint8_t i = 0; i < 10; i++){
+                
+                // 获取平均电压
+                if(mavlink_device->current_messages.battery_status.voltages[i] >= 65535){
+                    volat_average /= i;
+                    break;
+                }
+                volat_average += mavlink_device->current_messages.battery_status.voltages[i] * 0.001; 
+                // 获取最大电压
+                if(mavlink_device->current_messages.battery_status.voltages[i] * 0.001 < volat_min)
+                    volat_min = mavlink_device->current_messages.battery_status.voltages[i] * 0.001;
+                // 获取最小电压
+                if(mavlink_device->current_messages.battery_status.voltages[i] * 0.001 > volat_max)
+                    volat_max = mavlink_device->current_messages.battery_status.voltages[i] * 0.001;
+            }
+            // printf(" average voltage: %f, max voltage: %f, min voltage: %f\n", volat_average, volat_max, volat_min);
+            get_fc_powerStatus(volat_min, volat_max);
             break;
         }
 
