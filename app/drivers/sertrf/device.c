@@ -113,7 +113,8 @@ uint8_t uart_init(init_device_t *port)
     }
     return DEVICE_OK;
 }
-// 蓝牙连接回调函数
+/******************************BLE相关开始***************************************/
+#if BLE_ENABLE
 static void ble_server_connect_handler(ble_server_status_t status)
 {
     if(rf_flag_off_overall != NULL && *rf_flag_off_overall == 0){
@@ -179,8 +180,26 @@ uint8_t ble_init(init_device_t *port)
 
     return DEVICE_OK;
 }
-
-//WIFI连接回调函数
+void device_ble_start(void)
+{
+    if(device_inside->ble_flag_off == 0)
+        return;
+    device_inside->ble_flag_off = 0;
+    sb_data_port_start(device_inside->init_device.ble_spp_server_cmd);
+    sb_data_port_start(device_inside->init_device.ble_spp_server_val);
+}
+void device_ble_stop(void)
+{
+    if(device_inside->ble_flag_off == 1)
+        return;
+    device_inside->ble_flag_off = 1;
+    sb_data_port_stop(device_inside->init_device.ble_spp_server_cmd);
+    sb_data_port_stop(device_inside->init_device.ble_spp_server_val);
+}
+#endif
+/******************************BLE相关结束***************************************/
+/******************************WIFI相关开始***************************************/
+#if WIFI_ENABLE
 static void wifi_event_handler(bool is_connect, sb_data_port_t *port)
 {
     //实现自动切换发送对象
@@ -349,19 +368,6 @@ void wifi_mode_switch(init_device_t *port)
     }
     wifi_start();
 }
-uint8_t usb_init(init_device_t *port)
-{
-#if USB_ENABLE
-    usb_host_init(&port->usb_dev);
-    port->usb_port = usbport_bind(NULL);
-
-    if (port->usb_port)
-    {
-        sb_data_port_start(port->usb_port);
-    }
-#endif
-    return DEVICE_OK;
-}
 void device_wifi_start(void)
 {
     if(device_inside->wifi_flag_off == 0)
@@ -378,23 +384,24 @@ void device_wifi_stop(void)
     sb_data_port_stop(device_inside->init_device.wifi_tcp);
     sb_data_port_stop(device_inside->init_device.wifi_udp);
 }
-void device_ble_start(void)
+#endif
+/******************************WIFI相关结束**************************************/
+/******************************USB相关开始***************************************/
+uint8_t usb_init(init_device_t *port)
 {
-    if(device_inside->ble_flag_off == 0)
-        return;
-    device_inside->ble_flag_off = 0;
-    sb_data_port_start(device_inside->init_device.ble_spp_server_cmd);
-    sb_data_port_start(device_inside->init_device.ble_spp_server_val);
-}
-void device_ble_stop(void)
-{
-    if(device_inside->ble_flag_off == 1)
-        return;
-    device_inside->ble_flag_off = 1;
-    sb_data_port_stop(device_inside->init_device.ble_spp_server_cmd);
-    sb_data_port_stop(device_inside->init_device.ble_spp_server_val);
-}
+#if USB_ENABLE
+    usb_host_init(&port->usb_dev);
+    port->usb_port = usbport_bind(NULL);
 
+    if (port->usb_port)
+    {
+        sb_data_port_start(port->usb_port);
+    }
+#endif
+    return DEVICE_OK;
+}
+/******************************USB相关结束***************************************/
+/******************************功能性函数开始***************************************/
 void rf_start(device_t *port)
 {
     if(port->rf_flag_off == 0)
@@ -673,3 +680,29 @@ uint32_t app_device_get_rx_length(device_t *port)
 
     return sb_data_port_get_rx_length(port->app_device);
 }
+/******************************功能性函数结束***************************************/
+
+#if !UART_ENABLE
+#endif
+
+#if !BLE_ENABLE
+static void ble_server_connect_handler(ble_server_status_t status){}
+static void _sb_manufacturer_encode(uint8_t manufacturer_data[20]){}
+uint8_t ble_init(init_device_t *port){return DEVICE_OK;}
+void device_ble_start(void){}
+void device_ble_stop(void){}
+#endif
+
+#if !WIFI_ENABLE
+static void wifi_event_handler(bool is_connect, sb_data_port_t *port){}
+static void wifi_ap_connect_handler(wifi_ap_connect_status_t status, uint8_t connect_cnt){}
+static void wifi_sta_connect_handler(wifi_sta_connect_status_t status, uint8_t ip_v4[4]){}
+uint8_t wifi_init(init_device_t *port){return DEVICE_OK;}
+void wifi_mode_switch(init_device_t *port){}
+void device_wifi_start(void){}
+void device_wifi_stop(void){}
+#endif
+
+#if !USB_ENABLE
+
+#endif
