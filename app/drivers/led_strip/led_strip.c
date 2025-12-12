@@ -472,6 +472,7 @@ void rf_rgb_Indicator_light_off(uint8_t ledChip_index)
 {
     rgb_Indicator_light_off(&led_strip[0], ledChip_index);
 }
+#if (CONFIG_IDF_TARGET_ESP32S3)
 // 电量显示灯
 void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue)
 {
@@ -535,3 +536,4 @@ void power_rgb_voltage_display(float voltage)
         }
     }
 }
+#endif

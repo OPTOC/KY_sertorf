@@ -248,8 +248,9 @@ void get_fc_powerStatus(float voltage_min, float voltage_max)
 {
     protocol.parse_data.power.voltage_min = voltage_min;
     protocol.parse_data.power.voltage_max = voltage_max;
-
+#if (CONFIG_IDF_TARGET_ESP32S3)
     power_rgb_voltage_display(protocol.parse_data.power.voltage_min);
+#endif
 }
 void set_protocol_type(uint8_t type)
 {

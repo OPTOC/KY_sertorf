@@ -242,6 +242,7 @@ void task_thread(void* arg)
             if(start_time - end_time > 2000)
             {
                 sertrf.fc_protocol_status = get_protocol_status();
+#if (CONFIG_IDF_TARGET_ESP32S3)
                 switch(sertrf.fc_protocol_status)
                 {
                     case PROTOCOL_STATUS_OK:
@@ -262,13 +263,41 @@ void task_thread(void* arg)
                     default:
                         break;
                 }
+#endif
+#if (CONFIG_IDF_TARGET_ESP32C3)
+                switch(sertrf.fc_protocol_status)
+                {
+                    case PROTOCOL_STATUS_OK:
+                        // rgb_color_change(1, sertrf.device.last_color);
+                        rf_rgb_color_change(1, RGB_COLOR_ORANGE);
+                        break;
+                    case PROTOCOL_STATUS_NO_DATA:
+                        rf_rgb_color_change(1, RGB_COLOR_RAD);
+                        break;
+                    case PROTOCOL_STATUS_TYPE_IDLE:
+                        rf_rgb_color_change(1, RGB_COLOR_RAD);
+                        break;
+                    case PROTOCOL_STATUS_ANALYSIS_ERROR:
+                        rf_rgb_color_change(1, RGB_COLOR_RAD);
+                        break;
+                    case PROTOCOL_STATUS_IN_OTA:
+                        rf_rgb_color_change(1, RGB_COLOR_BLUE);
+                    default:
+                        break;
+                }
+#endif
                 end_time = os_get_sys_time();
                 // show_tasks();
             }
         }
         else
         {
+#if (CONFIG_IDF_TARGET_ESP32S3)
             power_rgb_color_change(1, RGB_COLOR_ORANGE);
+#endif
+#if (CONFIG_IDF_TARGET_ESP32C3)
+            rf_rgb_color_change(1, RGB_COLOR_ORANGE);
+#endif
         }
         // 飞控解锁并且模块未被连接的情况下，会断开射频
         if(protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
@@ -893,6 +922,7 @@ int DFU_firmware_upgrade_start(void)
             while_time_cont++;
             os_thread_sleep(100);
         } else {
+            sertrf.firmware_update_flag = 0;
             SYS_LOG_WRN("FIND DFU TIME_OUT\n");
             return -1;
         }
@@ -1029,6 +1059,10 @@ int DFU_firmware_upgrade_end(void)
     usb_switch_off();
 #endif
     return 0;
+}
+void firmware_parameter_reser()
+{
+    sertrf.firmware_update_flag = 0;
 }
 /*************************DFU固件烧录函数结束*******************************/
 void print_run_stats(void) {

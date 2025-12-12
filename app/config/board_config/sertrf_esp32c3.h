@@ -27,6 +27,12 @@ static cfg_board_t const s_cfg_board_default = {
         .bat_led_pin[1] = 2,
     },
 
+    .led_total = {
+        .rgb_one_led[0].pin = 8,
+        .rgb_one_led[0].led_count = 2,  // 无线状态灯
+
+        .rgb_one_pin_count = 1,
+    },
     .key_mode_switch = {.pin  = 18,.en_lev = 1},
     .fc_boot = {.pin = 18, .en_lev = 0},  
     .fc_reset = {.pin = ~0, .en_lev = 0}, 
