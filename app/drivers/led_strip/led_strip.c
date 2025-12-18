@@ -6,17 +6,19 @@ led_strip_t led_strip[RGB_CHAN_MAX_COUNT] = {0};
 
 
 // 初始化颜色种
-rgb_color_t rgb_color_none = {0,0,0,0,0,1,0,RGB_COLOR_NONE};                            // 无
-rgb_color_t rgb_color_rad = {0,255,0,0,0,1,0,RGB_COLOR_RAD};                            // 红
-rgb_color_t rgb_color_orange = {0,255,80,0,0,1,0,RGB_COLOR_ORANGE};                     // 橙
-rgb_color_t rgb_color_green = {0,0,255,0,0,1,0,RGB_COLOR_GREEN};                        // 绿
-rgb_color_t rgb_color_blue = {0,0,0,255,0,1,0,RGB_COLOR_BLUE};                          // 蓝
-rgb_color_t rgb_color_cyan = {0,0,255,255,0,1,0,RGB_COLOR_CYAN};                        // 青
-rgb_color_t rgb_color_purple = {0,255,0,255,0,1,0,RGB_COLOR_PURPLE};                    // 紫
-rgb_color_t rgb_color_white = {0,255,255,255,0,1,0,RGB_COLOR_WHITE};                    // 白
-rgb_color_t rgb_color_green_white = {0,0,255,0,0,2,20,RGB_COLOR_GREEN_WHITE};           // 绿白 呼吸
-rgb_color_t rgb_color_green_purple = {0,0,255,0,0,2,20,RGB_COLOR_GREEN_PURPLE};         // 绿紫 呼吸
-rgb_color_t rgb_color_green_white_purple = {0,0,255,0,0,3,20,RGB_COLOR_GREEN_WHITE_PURPLE}; // 绿白紫 呼吸
+rgb_color_t rgb_color_none = {0,0,0,0,1,1,0,RGB_COLOR_NONE};                            // 无
+rgb_color_t rgb_color_rad = {0,255,0,0,1,1,0,RGB_COLOR_RAD};                            // 红
+rgb_color_t rgb_color_orange = {0,255,80,0,1,1,0,RGB_COLOR_ORANGE};                     // 橙
+rgb_color_t rgb_color_yellow = {0,255,255,0,0,1,0,RGB_COLOR_YELLOW};                    // 黄
+rgb_color_t rgb_color_green = {0,0,255,0,1,1,0,RGB_COLOR_GREEN};                        // 绿
+rgb_color_t rgb_color_blue = {0,0,0,255,1,1,0,RGB_COLOR_BLUE};                          // 蓝
+rgb_color_t rgb_color_cyan = {0,0,255,255,1,1,0,RGB_COLOR_CYAN};                        // 青
+rgb_color_t rgb_color_purple = {0,255,0,255,1,1,0,RGB_COLOR_PURPLE};                    // 紫
+rgb_color_t rgb_color_white = {0,255,255,255,1,1,0,RGB_COLOR_WHITE};                    // 白
+rgb_color_t rgb_color_white_white = {0,255,255,255,1,2,20,RGB_COLOR_WHITE_WHITE};       // 白白 呼吸
+rgb_color_t rgb_color_green_white = {0,0,255,0,1,2,20,RGB_COLOR_GREEN_WHITE};           // 绿白 呼吸
+rgb_color_t rgb_color_green_purple = {0,0,255,0,1,2,20,RGB_COLOR_GREEN_PURPLE};         // 绿紫 呼吸
+rgb_color_t rgb_color_green_white_purple = {0,0,255,0,1,3,20,RGB_COLOR_GREEN_WHITE_PURPLE}; // 绿白紫 呼吸
 static void led_strip_parameter_init()
 {
     for(int i = 0; i < RGB_CHAN_MAX_COUNT; i++)
@@ -58,7 +60,7 @@ void led_strip_rgb_init()
         
     }
     // 设置默认启动色
-    // rgb_color_change(&led_strip[1],0,RGB_COLOR_GREEN);
+    // rgb_color_change(&led_strip[0],0,RGB_COLOR_GREEN);
     // rgb_color_change(&led_strip[0],1,RGB_COLOR_GREEN);
     // rgb_color_change(&led_strip[0],2,RGB_COLOR_GREEN);
     // rgb_color_change(&led_strip[0],3,RGB_COLOR_GREEN);
@@ -118,6 +120,9 @@ void rgb_update_cyle(led_strip_t* led_strip, uint8_t ledChip_index, uint16_t cyl
     // 限制灯珠数量
     if(ledChip_index >= led_strip->ledChip_count)
         return;
+    // 开启闪烁功能，暂时关闭其他人选择
+    if(led_strip->flicker_flag[ledChip_index] == true)
+        return;
     // 根据cyle来判断是否启动闪烁功能
     led_strip->toggle_enable[ledChip_index] = (cyle == 888 ?  false : true);
     // 获取变色周期
@@ -128,6 +133,9 @@ void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t colo
 {
     // 限制灯珠数量
     if(ledChip_index >= led_strip->ledChip_count)
+        return;
+    // 开启闪烁功能，暂时关闭其他人选择
+    if(led_strip->flicker_flag[ledChip_index] == true)
         return;
     // 防止重复进入
     if(led_strip->expression[ledChip_index].color_type != color)
@@ -143,6 +151,9 @@ void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t colo
             case RGB_COLOR_ORANGE:
                 memcpy(&led_strip->expression[ledChip_index], &rgb_color_orange, sizeof(rgb_color_orange));
                 break;
+            case RGB_COLOR_YELLOW:
+                memcpy(&led_strip->expression[ledChip_index], &rgb_color_yellow, sizeof(rgb_color_yellow));
+                break;
             case RGB_COLOR_GREEN:
                 memcpy(&led_strip->expression[ledChip_index], &rgb_color_green, sizeof(rgb_color_green));
                 break;
@@ -157,6 +168,9 @@ void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t colo
                 break;
             case RGB_COLOR_BLUE:
                 memcpy(&led_strip->expression[ledChip_index], &rgb_color_blue, sizeof(rgb_color_blue));
+                break;
+            case RGB_COLOR_WHITE_WHITE:
+                memcpy(&led_strip->expression[ledChip_index], &rgb_color_white_white, sizeof(rgb_color_white_white));
                 break;
             case RGB_COLOR_GREEN_WHITE:
                 memcpy(&led_strip->expression[ledChip_index], &rgb_color_green_white, sizeof(rgb_color_green_white));
@@ -222,6 +236,27 @@ void breathing_color_change(led_strip_t* led_strip, uint8_t ledChip_index)
     switch (led_strip->expression[ledChip_index].color_type)
     {
         // 双色区
+        case RGB_COLOR_WHITE_WHITE:
+        {
+            switch(color_cnt)
+            {
+                case 0:
+                {
+                    led_strip->expression[ledChip_index].red = (uint8_t)led_strip->COLOR_SUM[ledChip_index];
+                    led_strip->expression[ledChip_index].green = (uint8_t)led_strip->COLOR_SUM[ledChip_index];
+                    led_strip->expression[ledChip_index].blue = (uint8_t)led_strip->COLOR_SUM[ledChip_index];
+                    break;
+                }   
+                case 1:
+                {
+                    led_strip->expression[ledChip_index].red = (uint8_t)led_strip->COLOR_SUM[ledChip_index];
+                    led_strip->expression[ledChip_index].green = (uint8_t)led_strip->COLOR_SUM[ledChip_index];
+                    led_strip->expression[ledChip_index].blue = (uint8_t)led_strip->COLOR_SUM[ledChip_index];
+                    break;
+                }
+            }
+            break;
+        }
         case RGB_COLOR_GREEN_WHITE:
         {
             switch(color_cnt)
@@ -330,6 +365,9 @@ void runningwater_init(led_strip_t* led_strip, uint8_t statr_index, uint8_t end_
             case RGB_COLOR_ORANGE:
                 memcpy(&led_strip->running_water_corlor, &rgb_color_orange, sizeof(rgb_color_orange));
                 break;
+            case RGB_COLOR_YELLOW:
+                memcpy(&led_strip->running_water_corlor, &rgb_color_yellow, sizeof(rgb_color_yellow));
+                break;
             case RGB_COLOR_GREEN:
                 memcpy(&led_strip->running_water_corlor, &rgb_color_green, sizeof(rgb_color_green));
                 break;
@@ -425,29 +463,37 @@ void runningwater_processing(led_strip_t* led_strip, uint8_t ledChip_index)
 void rgb_Indicator_light_on(led_strip_t* led_strip, uint8_t ledChip_index, uint8_t color, uint16_t cyle)
 {
     // 防止重复进入
-    if(led_strip->expression[ledChip_index].color_type == color && led_strip->rgb_change_cnt[ledChip_index] == (cyle / WORD_TIME_MS - 1)) {
+    if(led_strip->flicker_flag[ledChip_index] == true) {
         return;
     }
     // 进行数据备份
     memcpy(&led_strip->expression_lat[ledChip_index], &led_strip->expression[ledChip_index], sizeof(rgb_color_t));
     led_strip->rgb_change_cnt_lat[ledChip_index] = led_strip->rgb_change_cnt[ledChip_index];
+    led_strip->toggle_enable_lat[ledChip_index] = led_strip->toggle_enable[ledChip_index];
     // 进行参数替换
     rgb_color_change(led_strip,ledChip_index, color);
     rgb_update_cyle(led_strip,ledChip_index, cyle);
 
+    // 闪烁要关闭其他操作
+    led_strip->flicker_flag[ledChip_index] = true;
 }
 void rgb_Indicator_light_off(led_strip_t* led_strip, uint8_t ledChip_index)
 {
+    // 防止重复进入
+    if(led_strip->flicker_flag[ledChip_index] == false) {
+        return;
+    }
+    // 先清除标志位
+    led_strip->flicker_flag[ledChip_index] = false;
     // 进行数据恢复
-    // memcpy(&led_strip->expression[ledChip_index], &led_strip->expression_lat[ledChip_index], sizeof(rgb_color_t));
-    // led_strip->rgb_change_cnt[ledChip_index] = led_strip->rgb_change_cnt_lat[ledChip_index];
-    
     rgb_color_change(led_strip,ledChip_index, led_strip->expression_lat[ledChip_index].color_type);
     rgb_update_cyle(led_strip,ledChip_index, (led_strip->rgb_change_cnt_lat[ledChip_index] + 1) * WORD_TIME_MS);
-
+    led_strip->toggle_enable[ledChip_index] = led_strip->toggle_enable_lat[ledChip_index];
+    led_strip->rgb_change_cnt_update[ledChip_index] = 0;
     // 清除数据
     memset(&led_strip->expression_lat[ledChip_index], 0, sizeof(rgb_color_t));
     led_strip->rgb_change_cnt_lat[ledChip_index] = 0;
+    led_strip->toggle_enable_lat[ledChip_index] = 0;
 }
 
 /******************************外部使用接口*******************************/

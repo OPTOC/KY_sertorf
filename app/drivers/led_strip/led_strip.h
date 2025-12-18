@@ -34,11 +34,13 @@ typedef enum
     RGB_COLOR_NONE = 0,
     RGB_COLOR_RAD,
     RGB_COLOR_ORANGE,
+    RGB_COLOR_YELLOW,
     RGB_COLOR_GREEN,
     RGB_COLOR_WHITE,
     RGB_COLOR_PURPLE,
     RGB_COLOR_CYAN,
     RGB_COLOR_BLUE,
+    RGB_COLOR_WHITE_WHITE,
     RGB_COLOR_GREEN_WHITE,
     RGB_COLOR_GREEN_PURPLE,
     RGB_COLOR_GREEN_WHITE_PURPLE,
@@ -80,8 +82,10 @@ typedef struct
     uint8_t running_water_stepCount;            // 流水步数
 
     // 按键闪烁体现
+    uint8_t flicker_flag[RGB_MAX_COUNT];        // 闪烁标志位
     rgb_color_t expression_lat[RGB_MAX_COUNT];      // 灯珠旧颜色
     uint16_t rgb_change_cnt_lat[RGB_MAX_COUNT];     // 灯珠变化周期旧
+    uint16_t toggle_enable_lat[RGB_MAX_COUNT];      // 翻转灯是否启动旧
 }led_strip_t;
 
 /**

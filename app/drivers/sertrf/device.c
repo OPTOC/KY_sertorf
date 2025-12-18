@@ -126,7 +126,7 @@ static void ble_server_connect_handler(ble_server_status_t status)
             device_wifi_stop();
             device_inside->ble_one_connect_flag = 1;
             SYS_LOG_DBG("ble Connected");
-        } else if(status == BLE_SERVER_STATUS_DISCONNECTED && device_inside->wifi_flag_off) {
+        } else if(status == BLE_SERVER_STATUS_DISCONNECTED && (device_inside->wifi_flag_off || !WIFI_ENABLE)) {
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_BLE_VAL, DISCONNECT);
             if(res == DEVICE_PC_ERROR){
             }
@@ -210,7 +210,7 @@ static void wifi_event_handler(bool is_connect, sb_data_port_t *port)
             SYS_LOG_ERR("wifi pc device choice error");
         }
         SYS_LOG_DBG("wifi tcp connect");
-    }else if(device_inside->ble_flag_off){
+    }else if(device_inside->ble_flag_off || !BLE_ENABLE){
         uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, CONNECT_WIFI_UDP);
         if(res == DEVICE_PC_ERROR)
         {
@@ -233,7 +233,7 @@ static void wifi_ap_connect_handler(wifi_ap_connect_status_t status, uint8_t con
             }
             device_ble_stop();
             SYS_LOG_DBG("wifi connect");
-        }else if(device_inside->ble_flag_off){
+        }else if(device_inside->ble_flag_off || !BLE_ENABLE){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, DISCONNECT);
             if(res == DEVICE_PC_ERROR)
             {
@@ -257,7 +257,7 @@ static void wifi_sta_connect_handler(wifi_sta_connect_status_t status, uint8_t i
                 SYS_LOG_ERR("wifi pc device choice error");
             }
             SYS_LOG_DBG("wifi connect");
-        }else if(device_inside->ble_flag_off){
+        }else if(device_inside->ble_flag_off || !BLE_ENABLE){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, DISCONNECT);
             if(res == DEVICE_PC_ERROR)
             {
