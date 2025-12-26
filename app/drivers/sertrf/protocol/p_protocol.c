@@ -127,8 +127,10 @@ int Protocol_buf_search(void* data, uint32_t size)
             if (protocol.msp.c_state == MSP_COMMAND_RECEIVED)
             {
                 msp_process_received_command(&protocol.msp);
-                SYS_LOG_DBG("discern is MSP\n");
-                return PROTOCOL_MSP;
+                if((strncmp((char*)protocol.msp.FC_type, "INAV", 4) == 0)){
+                    SYS_LOG_DBG("discern is MSP\n");
+                    return PROTOCOL_MSP;
+                }
             }
         }
     }
@@ -227,7 +229,12 @@ void get_fc_status(void)
 {
     static uint32_t time_end = 0;
     uint8_t time_count = 0;
-    if((protocol.pro_type == PROTOCOL_MSP || protocol.pro_type == PROTOCOL_IDLE) && os_get_sys_time() - time_end > 1000)
+    if(protocol.pro_type == PROTOCOL_IDLE && os_get_sys_time() - time_end > 1000)
+    {
+        msp_request_type(&protocol.msp);
+        time_end = os_get_sys_time();
+    }
+    if(protocol.pro_type == PROTOCOL_MSP && os_get_sys_time() - time_end > 1000)
     {
         msp_request_arm(&protocol.msp);
 

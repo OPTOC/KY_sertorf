@@ -145,6 +145,7 @@ typedef struct msp_port_s
   uint8_t checksum1;
   uint8_t checksum2;
 
+  uint8_t FC_type[5];                  // 飞控类型识别
   int (*read)(void *data, uint32_t size, uint32_t wait_ms);
   int (*write)(const void *data, uint32_t size, uint32_t wait_ms);
 } msp_port_t;

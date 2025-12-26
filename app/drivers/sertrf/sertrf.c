@@ -126,20 +126,20 @@ void embedded_thread(void* arg)
             usb_switch_on();
             // 需要先关闭到UART的连接，否则缓存放会溢出
             sb_data_port_stop(sertrf.device.init_device.uart_port);
-            // 重新识别协议
-            set_protocol_type(PROTOCOL_IDLE);
             // 切换到USB连接
             uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
+            // 重新识别协议
+            set_protocol_type(PROTOCOL_IDLE);
             if(res != DEVICE_OK){
                 SYS_LOG_WRN("embedded device choice error");
             }
         }else if(sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART){
             // 开启串口连接
             sb_data_port_start(sertrf.device.init_device.uart_port);
-            // 重新识别协议
-            set_protocol_type(PROTOCOL_IDLE);
             // 切换到UART连接
             uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
+            // 重新识别协议
+            set_protocol_type(PROTOCOL_IDLE);
             if(res != DEVICE_OK){
                 SYS_LOG_WRN("embedded device choice error");
             }

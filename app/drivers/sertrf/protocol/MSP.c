@@ -4,9 +4,10 @@
 #include <stdio.h>
 #include "p_protocol.h"
 
+static msp_port_t* msp_port;
 void msp_init(msp_port_t *msp)
 {
-
+    msp_port = msp;
 }
 
 uint8_t crc8_dvb_s2_apm(uint8_t crc, unsigned char a)
@@ -420,14 +421,14 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
     }
     break;
     }
-    
 
     return MSP_RESULT_NO_REPLY;
 }
 // 接收数据包处理
 void msp_handle_fc(msp_apm_data_t pkt)
 {
-
+    memcpy(msp_port->FC_type, pkt.variant, 4);
+    // SYS_LOG_INF("FC_TYPE %s \n", msp_port->FC_type);
 }
 void msp_handle_get_gps(msp_raw_gps_t pkt)
 {
