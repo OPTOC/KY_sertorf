@@ -19,7 +19,7 @@
 
 #define _MAX_UART_NUM 3
 
-#define UART_IN_TAST_STK_SIZE 2304
+#define UART_IN_TAST_STK_SIZE 4096
 
 typedef struct
 {
@@ -506,7 +506,7 @@ void uart_set_parity_switch(sb_data_port_t *port, uint8_t parity)
     //清除缓存数据
     os_pipe_clr(&uart_data->rx_pipe);
     int size = _uart_port_get_rx_length(port);
-    printf("size: %d\n", size);
+    printf("bytesRemainingAfterClearing: %d\n", size);
 
     uart_set_parity(uart_data->uart_num, parity);     // 切换为偶校验
 }
