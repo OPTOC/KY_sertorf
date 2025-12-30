@@ -46,7 +46,7 @@ static __usb_data_t s_usb_data;
 // 防止缓冲区溢出标志位
 static uint8_t bufferException = 0;
 // 任务句柄
-static TaskHandle_t s_usb_task_handle, s_device_task_handle;
+static TaskHandle_t s_usb_task_handle;
 // CDC 设备句柄
 cdc_acm_dev_hdl_t cdc_dev = NULL;
 

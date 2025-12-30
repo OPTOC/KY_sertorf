@@ -233,7 +233,7 @@ void app_cfg_set_rf_mode_change(void)
     for (;;)
     {
         s_cfg_app.rf_mode++;
-        if (s_cfg_app.rf_mode >= DATA_BRIDGE_RF_MODE_MAX)
+        if (s_cfg_app.rf_mode >= DATA_BRIDGE_RF_MODE_BLE)
         {
             s_cfg_app.rf_mode = 0;
         }

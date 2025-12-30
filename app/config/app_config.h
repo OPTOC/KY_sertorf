@@ -42,10 +42,12 @@
 typedef enum // 当前的无线数据模式，由按键控制更改
 {
     DATA_BRIDGE_RF_MODE_OFF,      // 设置数据桥接模式：关闭所有数据接口
+    DATA_BRIDGE_RF_MODE_BLE_WIFI_AP,  // 设置数据桥接模式：同时使用 UART <==> BLE 和 UART <==> WIFI(AP)
+    DATA_BRIDGE_RF_MODE_BLE_WIFI_STA, // 设置数据桥接模式：同时使用 UART <==> BLE 和 UART <==> WIFI(STA)
+
     DATA_BRIDGE_RF_MODE_BLE,      // 设置数据桥接模式：仅使用 UART <==> BLE
     DATA_BRIDGE_RF_MODE_WIFI_AP,  // 设置数据桥接模式：仅使用 UART <==> WIFI(AP)
     DATA_BRIDGE_RF_MODE_WIFI_STA, // 设置数据桥接模式：仅使用 UART <==> WIFI(STA)
-
     DATA_BRIDGE_RF_MODE_MAX,
 } data_bridge_rf_mode_t;
 

@@ -224,7 +224,10 @@ void app_thread(void* arg)
             default:
                 break;
         }
-        resend_recv_data(&sertrf.resend_device, 0);
+        uint32_t app_size = app_device_get_rx_length(&sertrf.device);
+        if(app_size > 0)
+            resend_recv_data(&sertrf.resend_device, 0);
+
         os_thread_sleep(1);
     }
     

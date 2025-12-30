@@ -9,7 +9,7 @@ static cfg_app_t const s_cfg_app_default = {
     .version = APP_CONFIG_DATA_VER, // 配置版本，修改源码中此版本的值后， nvs 已同步的数据被恢复到默认值
 
 #if (CONFIG_BUILD_BLE)
-    .rf_mode = DATA_BRIDGE_RF_MODE_BLE, // 当前的无线数据模式，由按键控制更改
+    .rf_mode = DATA_BRIDGE_RF_MODE_BLE_WIFI_AP, // 默认蓝牙以及WIFIAP模式
 #elif (CONFIG_BUILD_WIFI)
     .rf_mode = DATA_BRIDGE_RF_MODE_WIFI_AP, // 设置数据桥接模式：仅使用 UART <==> WIFI(AP)
 #else

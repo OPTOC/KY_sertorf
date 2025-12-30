@@ -327,38 +327,34 @@ uint8_t wifi_init(init_device_t *port)
     
     wifi_mode_switch(port);
 
-    wifi_start();
+    // wifi_start();
     return DEVICE_OK;
 }
 void wifi_mode_switch(init_device_t *port)
 {
     static init_device_t* port_lat = NULL;
-    static uint8_t wifi_mode_flag = 0;
-
+    // static uint8_t wifi_mode_flag = 0; 
     if(port_lat == NULL && port != NULL)
     {
         port_lat = port;
-        port_lat->wifi_mode = WIFI_NETIF_MODE_AP;
-        return;
+        // port_lat->wifi_mode = WIFI_NETIF_MODE_AP;
+        // return;
     }
 
-    switch(wifi_mode_flag)
+    switch(g_cfg_app->rf_mode)
     {
-        case 0:
-            wifi_mode_flag = 1;
+        case DATA_BRIDGE_RF_MODE_BLE_WIFI_STA:
             wifi_set_mode(WIFI_NETIF_MODE_STA);
             port_lat->wifi_mode = WIFI_NETIF_MODE_STA;
             SYS_LOG_DBG("wifi mode switch to sta");
             break;
-        case 1:
-            wifi_mode_flag = 2;
+        case DATA_BRIDGE_RF_MODE_OFF:
             SYS_LOG_DBG("wifi mode switch to off");
             port_lat->wifi_mode = RC_OFF_NONE;
             rf_stop(device_inside);
             break;
-        case 2:
+        case DATA_BRIDGE_RF_MODE_BLE_WIFI_AP:
             rf_start(device_inside);
-            wifi_mode_flag = 0;
             wifi_set_mode(WIFI_NETIF_MODE_AP);
             port_lat->wifi_mode = WIFI_NETIF_MODE_AP;
             SYS_LOG_DBG("wifi mode switch to ap");

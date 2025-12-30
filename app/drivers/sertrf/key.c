@@ -64,6 +64,7 @@ static void my_button_handler(button_event_t evt) {
             break;
         case EVT_SINGLE_LONG_PRESS:     //单击后长按
             rf_rgb_Indicator_light_off(0); 
+            app_cfg_set_rf_mode_change();
             wifi_mode_switch(NULL);
             SYS_LOG_INF("[Event] SINGLE_LONG_PRESS"); 
             break;
