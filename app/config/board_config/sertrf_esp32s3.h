@@ -30,7 +30,7 @@ static cfg_board_t const s_cfg_board_default = {
     .led_total = {
         .rgb_one_led[0].pin = 48,
         .rgb_one_led[0].led_count = 1,  // 无线状态灯
-        .rgb_one_led[1].pin = 10,
+        .rgb_one_led[1].pin = 4,
         .rgb_one_led[1].led_count = 4,  // 飞控电源状态灯
 
         .rgb_one_pin_count = 2,
@@ -40,6 +40,8 @@ static cfg_board_t const s_cfg_board_default = {
     .fc_boot = {.pin = 6, .en_lev = 0},  
     .fc_reset = {.pin = ~0, .en_lev = 0}, 
     .usb_switch = {.pin = 18, .en_lev = 1},
+
+    .fc_reset_mode = 0, // 飞控复位模式，0表示软复位 1表示硬复位
 };
 
 #endif

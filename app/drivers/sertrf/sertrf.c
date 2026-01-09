@@ -217,8 +217,8 @@ void app_thread(void* arg)
                 break;
             case RESEND_CMD_FC_ISP_GET_PARAM:
                 SYS_LOG_DBG("RESEND_CMD_FC_ISP_GET_PARAM\r\n");
-                stmisp_parm_t stmisp_parm;
-                resend_send_data(&sertrf.resend_device, RESEND_CMD_FC_ISP_GET_PARAM, &stmisp_parm, sizeof(stmisp_parm), 1000);
+                fc_firmware_upgrade_param_t firmware_upgrade_param;
+                resend_send_data(&sertrf.resend_device, RESEND_CMD_FC_ISP_GET_PARAM, &firmware_upgrade_param, sizeof(fc_firmware_upgrade_param_t), 1000);
                 sertrf.resend_device.handle_flag = 0;//标志位清零
                 break;
             default:
@@ -524,7 +524,7 @@ void resend_user_parse(void *resend_device)
         {
             if(sizeof(ota_parm_t) != resend_parse->rx_frame.len)
             {
-                SYS_LOG_DBG("RESEND_CMD_OTA_GET_PARAM len error\r\n");
+                SYS_LOG_WRN("RESEND_CMD_OTA_GET_PARAM len error\r\n");
             }
             ota_parm_t* ota_parm = (ota_parm_t*)resend_parse->rx_frame.payload;
             SYS_LOG_DBG("RESEND_CMD_OTA_GET_PARAM %d\n", ota_parm->ota_file_size);
@@ -581,12 +581,12 @@ void resend_user_parse(void *resend_device)
         break;
 
         case RESEND_CMD_FC_ISP_GET_PARAM:
-            if(sizeof(stmisp_parm_t) != resend_parse->rx_frame.len)
+            if(sizeof(fc_firmware_upgrade_param_t) != resend_parse->rx_frame.len)
             {
                 SYS_LOG_DBG("RESEND_CMD_FC_ISP_GET_PARAM len error\r\n");
             }
-            stmisp_parm_t* stmisp_parm = (stmisp_parm_t*)resend_parse->rx_frame.payload;
-            SYS_LOG_DBG("RESEND_CMD_FC_ISP_GET_PARAM %d\n", stmisp_parm->stmisp_file_size);
+            memcpy(&sertrf.firmware_upgrade_param, resend_parse->rx_frame.payload, sizeof(fc_firmware_upgrade_param_t));
+            SYS_LOG_INF("RESEND_CMD_FC_ISP_GET_PARAM %d\n", sertrf.firmware_upgrade_param.firmware_size);
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_FC_ISP_START:
@@ -610,7 +610,7 @@ void resend_user_parse(void *resend_device)
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_FC_ISP_DATA:
-            protocol_set_message_status(MESSAGE_FC_ISP);
+            sertrf.firmware_update_data_count_ble++;
             // 使用环形buff
             if(rb_size(&sertrf.data_handle_buffer) + sertrf.resend_device.rx_frame.len <= DATA_HANDLE_BUFFER_SIZE)
             {
@@ -623,6 +623,17 @@ void resend_user_parse(void *resend_device)
             // resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_FC_ISP_END:
+            // 判断是否存在DATA_HANDLE_ISP_DATA是否有写入完成
+#if USB_ENABLE
+            cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
+            while(rb_size(&sertrf.data_handle_buffer) >= usb_dev->data.dfu_msg.fun_des.wTransferSize){
+                os_thread_sleep(10);
+            }
+#else 
+            while(rb_size(&sertrf.data_handle_buffer) >= 256){
+                os_thread_sleep(10);
+            }
+#endif  
             // 告诉数据处理线程，ISP烧录数据传输完成
             sertrf.mode_status.task_state = DATA_HANDLE_ISP_DATA_END;
             // 等待数据处理线程写入完成
@@ -658,13 +669,13 @@ int ispbaudRatePairingErasesMemory(void)
 {
     /*关闭其他线程中相同串口的使用，并复位飞控，使其进入isp烧录模式，串口切换为偶校验模式
     使用sync与isp确定通讯波特率，并建立联系 解除其写保护 并重新sync建立连接后擦除全部区域内存*/
-#if !HARD_RESET_FLAG
-    if(sertrf.fc_protocol_status == PROTOCOL_STATUS_TYPE_IDLE && !sertrf.force_update){
+
+    if(!HARD_RESET_FLAG && sertrf.fc_protocol_status == PROTOCOL_STATUS_TYPE_IDLE && !sertrf.force_update){
         app_send_error_code(SERTRF_ERROR_FC_ISP_UART_TYPE);
-        SYS_LOG_DBG("UART ERROR\n");
+        SYS_LOG_WRN("UART ERROR\n");
         return 1;
     } 
-#endif
+
     // else if(sertrf.fc_protocol_status == PROTOCOL_STATUS_NO_DATA){
     //     app_send_error_code(SERTRF_ERROR_FC_ISP_UART_DATA);
     // }
@@ -672,44 +683,72 @@ int ispbaudRatePairingErasesMemory(void)
     sertrf.firmware_update_flag = 1;
     // 修改灯珠颜色
     protocol_set_message_status(MESSAGE_FC_ISP);
-    // 重启飞控，并使其进入isp烧录模式 需要在能够识别飞控的情况下才需要重启
-#if HARD_RESET_FLAG
-    hard_reset_set(0);
-    boot_set_2(0);
-    os_thread_sleep(100);
-    hard_reset_set(1);
-#else
-    // 当使用强制软件烧录的时候关闭复位功能
-    if(!sertrf.force_update)
-        fc_reboot();
-    boot_set_2(0);
-#endif
-    os_thread_sleep(2000);
-    //串口切换为偶校验模式，并清除缓存
-    uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
-    os_thread_sleep(100);
+    if(HARD_RESET_FLAG){ // 硬复位
+        uint8_t stmisp_count = 0;
+        while (stmisp_count++ < 5)
+        {
+            // 重启飞控，并使其进入isp烧录模式 需要在能够识别飞控的情况下才需要重启
+            hard_reset_set(0);
+            boot_set_2(0);
+            os_thread_sleep(50);
+            hard_reset_set(1);
+            boot_set(1);
 
-    // 与isp确定通讯波特率，并建立联系
-    if(!send_sync(&sertrf.stmisp_device, 5))
-    {
-        SYS_LOG_DBG("stmisp: sync error\n");
-        app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
-        return 1;
+            uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
+
+            os_thread_sleep(100);
+
+            if(!send_sync(&sertrf.stmisp_device, 1))
+            {
+                SYS_LOG_WRN("stmisp: sync error\n");
+            }
+            else
+            {
+                SYS_LOG_DBG("stmisp: sync ok\n");
+                break;
+            }
+        }
+        if(stmisp_count >= 5){
+            app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
+            uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+            protocol_set_message_status(MESSAGE_IDLE);
+            sertrf.firmware_update_flag = 0;
+            return 1;
+        }
+    } else { // 软复位
+        // 当使用强制软件烧录的时候关闭复位功能
+        if(!sertrf.force_update)
+            fc_reboot();
+        boot_set_2(0);
+
+        os_thread_sleep(100);
+        //串口切换为偶校验模式，并清除缓存
+        uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
+        os_thread_sleep(100);
+        boot_set(1);
+
+        // 与isp确定通讯波特率，并建立联系
+        if(!send_sync(&sertrf.stmisp_device, 5))
+        {
+            SYS_LOG_WRN("stmisp: sync error\n");
+            app_send_error_code(SERTRF_ERROR_FC_ISP_SYNC);
+            uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+            protocol_set_message_status(MESSAGE_IDLE);
+            sertrf.firmware_update_flag = 0;
+            return 1;
+        }
+        else
+            SYS_LOG_DBG("stmisp: sync ok\n");
     }
-    else
-        SYS_LOG_DBG("stmisp: sync ok\n");
+    
+    // 清除ISP偏移缓存
+    sertrf.stmisp_device.adder_offset = 0;
 
     os_thread_sleep(100);
 
-#if HARD_RESET_FLAG
-    // 需要将复位键设置为悬空，不然解除写保护重启后，会存在问题
-    hard_reset_high_z();    
-#endif
-    
-    boot_set_high_z_2();
     // 全盘擦除
     if(!cmd_extended_erase_mass(&sertrf.stmisp_device))
-        SYS_LOG_DBG("stmisp: erase mass error\n");
+        SYS_LOG_WRN("stmisp: erase mass error\n");
     else 
         SYS_LOG_DBG("stmisp: erase mass ok\n");
 
@@ -745,9 +784,13 @@ int ispFirmwareDataTransfer(void)
         else
         {
             app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
-            sertrf.stmisp_device.adder_offset = 0;
+            // sertrf.stmisp_device.adder_offset = 0;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_DBG("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
+            SYS_LOG_WRN("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
+
+            uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+            protocol_set_message_status(MESSAGE_IDLE);
+            sertrf.firmware_update_flag = 0;
         }
     } else  {
         // 防止重复进入触发发送数据
@@ -768,26 +811,40 @@ int ispFirmwareDataTransferEnd(void)
 
         uint32_t addr = sertrf.fc_address + sertrf.stmisp_device.adder_offset;
 
-        if(cmd_write_memory(&sertrf.stmisp_device, addr, data, data_size, true))
+        if(cmd_write_memory(&sertrf.stmisp_device, addr, data, data_size, false))
         {
-            sertrf.stmisp_device.adder_offset = 0;
+            sertrf.stmisp_device.adder_offset += data_size;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
             SYS_LOG_DBG("stmisp write end ok %d %d\n",data_size, sertrf.stmisp_device.adder_offset);
         }
         else
         {
-            SYS_LOG_DBG("stmisp write end error");
+            app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
+            // sertrf.stmisp_device.adder_offset = 0;
+            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+            SYS_LOG_WRN("stmisp write end error");
+
+            uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+            protocol_set_message_status(MESSAGE_IDLE);
+            sertrf.firmware_update_flag = 0;
         }
     }
     else
     {
-        sertrf.stmisp_device.adder_offset = 0;
+        // sertrf.stmisp_device.adder_offset = 0;
         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
     }
     return 0;
 }
 int ispFirmwareWriteEnd(void)
 {
+    if(sertrf.stmisp_device.adder_offset != sertrf.firmware_upgrade_param.firmware_size){
+        SYS_LOG_WRN("stmisp: firmware size error %d %d\n", sertrf.firmware_upgrade_param.firmware_size, sertrf.stmisp_device.adder_offset);
+        app_send_error_code(SERTRF_ERROR_FC_ISP_LEN_FAIL);
+        goto isp_error;
+    } else {
+        SYS_LOG_DBG("stmisp: firmware size ok %d %d\n", sertrf.firmware_upgrade_param.firmware_size, sertrf.stmisp_device.adder_offset);
+    }
     // ISP下跳转到应用层运行地址
     if(cmd_go(&sertrf.stmisp_device, sertrf.fc_address))
     {
@@ -796,8 +853,9 @@ int ispFirmwareWriteEnd(void)
     else
     {
         app_send_error_code(SERTRF_ERROR_FC_ISP_GO);
-        SYS_LOG_DBG("stmisp: go error\n");
+        SYS_LOG_WRN("stmisp: go error\n");
     }
+isp_error:
     //开启其他线程中相同串口的使用
     sertrf.firmware_update_flag = 0;
     // 将串口切换为无校验模式
@@ -806,53 +864,6 @@ int ispFirmwareWriteEnd(void)
 }
 void Examples_run(void)
 {
-    // // //关闭其他线程中相同串口的使用
-    sertrf.firmware_update_flag = 1;
-    // // // 重启飞控，并使其进入isp烧录模式
-#if HARD_RESET_FLAG
-    hard_reset_set(0);
-    boot_set_2(0);
-    hard_reset_set(1);
-#else
-    fc_reboot();
-    boot_set_2(0);
-#endif
-    
-    
-    os_thread_sleep(500);
-    uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
-    os_thread_sleep(500);
-    // 与isp确定通讯波特率，并建立联系
-    if(!send_sync(&sertrf.stmisp_device, 5))
-        SYS_LOG_DBG("stmisp: sync error\n");
-    else
-        SYS_LOG_DBG("stmisp: sync ok\n");
-    
-    os_thread_sleep(100);
-
-    // 解除写保护
-    if(!cmd_write_unprotect(&sertrf.stmisp_device))
-        SYS_LOG_DBG("stmisp: write unprotect error\n");
-    else
-        SYS_LOG_DBG("stmisp: write unprotect ok\n");
-
-    os_thread_sleep(100);
-    if(!send_sync(&sertrf.stmisp_device, 5))
-        SYS_LOG_DBG("stmisp: sync error\n");
-    else
-        SYS_LOG_DBG("stmisp: sync ok\n");
-    os_thread_sleep(100);
-
-    boot_set_high_z_2();
-    // 全盘擦除
-    if(!cmd_extended_erase_mass(&sertrf.stmisp_device))
-        SYS_LOG_DBG("stmisp: erase mass error\n");
-    else 
-        SYS_LOG_DBG("stmisp: erase mass ok\n");
-
-    os_thread_sleep(10);
-
-    SYS_LOG_DBG("stmisp: isp start\n");
 
 }
 int stmisp_send(void* data, uint16_t len, int timeout)
@@ -897,18 +908,22 @@ int DFU_firmware_upgrade_start(void)
     }
     sertrf.firmware_update_flag = 1;
     
-#if HARD_RESET_FLAG
-    hard_reset_set(0);
-    boot_set_2(0);
-    os_thread_sleep(100);
-    hard_reset_set(1);
-#else
-    // 当使用强制软件烧录的时候关闭复位功能
-    if(!sertrf.force_update)
-        fc_reboot();
-    boot_set_2(0);
-#endif
-    os_thread_sleep(5000);
+    if(HARD_RESET_FLAG){ // 硬复位
+        hard_reset_set(0);
+        boot_set_2(0);
+        os_thread_sleep(100);
+        hard_reset_set(1);
+        boot_set(1);
+    } else { // 软复位
+        // 当使用强制软件烧录的时候关闭复位功能
+        if(!sertrf.force_update)
+            fc_reboot();
+        boot_set_2(0);
+        os_thread_sleep(100);
+        boot_set(1);
+    }
+
+    os_thread_sleep(3000);
     // 等待重启后的DFU设备连接
     usb_dev = *(sertrf.device.init_device.usb_dev);
     uint32_t while_time_cont = 0;
@@ -963,6 +978,8 @@ int DFU_firmware_upgrade_start(void)
         SYS_LOG_INF("DFU set pointer failed: %s", esp_err_to_name(ret));
     }
 
+    // 清除DFU偏移缓存
+    usb_dev->data.dfu_msg.adder_offset = 0;
 #endif
     return 0;
 }
@@ -990,53 +1007,63 @@ int DFU_firmware_upgrade_write()
             SYS_LOG_DBG("DFU write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
         } else {
             app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+            SYS_LOG_WRN("DFU write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
             usb_dev->data.dfu_msg.adder_offset = 0;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_DBG("DFU write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
-        
+
+        sertrf.firmware_update_data_count_write++;
+
     } else {
         // 防止重复进入，导致APP快速发送数据，模块处理不过来
         if(data_size != data_size_lat){
             data_size_lat = data_size;
+            sertrf.firmware_update_data_count_write++;
             resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
-        }
-            
+        } 
     }
 #endif
     return 0;
 }
+// 存在问题，在end的时候data_size可能会大于2048，这时候会导致系统重启
 int DFU_firmware_upgrade_write_end(void)
 {
 #if USB_ENABLE
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
-    
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
-    if(data_size > 0 )
+    SYS_LOG_WRN("DFU_firmware_upgrade_write_end1 %d %d %d\n",data_size , usb_dev->data.dfu_msg.adder_offset,data_size + usb_dev->data.dfu_msg.adder_offset);
+    if(data_size > 0)
     {
+        sertrf.firmware_update_data_count_write++;
         // 获取DFU大小的缓冲
+        if(usb_dev->data.dfu_msg.fun_des.wTransferSize > 4096)
+        {
+            app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+            SYS_LOG_WRN("DFU write end SIZE MAX 4096 < %d", usb_dev->data.dfu_msg.fun_des.wTransferSize);
+        }
         uint8_t data[usb_dev->data.dfu_msg.fun_des.wTransferSize];
-        memset(data,0,usb_dev->data.dfu_msg.fun_des.wTransferSize);
+        memset(&data[0],0,usb_dev->data.dfu_msg.fun_des.wTransferSize);
         // 将有数据部分读取出来
         rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-        
         if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
             resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
             usb_dev->data.dfu_msg.adder_offset += data_size;
             SYS_LOG_DBG("DFU write end ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
+            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
         }
         else
         {
             app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
-            usb_dev->data.dfu_msg.adder_offset = 0;
+            // usb_dev->data.dfu_msg.adder_offset = 0;
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_DBG("DFU write end error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
+            SYS_LOG_WRN("DFU write end error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
         }
     } else  {
-        usb_dev->data.dfu_msg.adder_offset = 0;
+        // usb_dev->data.dfu_msg.adder_offset = 0;
         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
     }
-
+    SYS_LOG_WRN(" DFU_firmware_upgrade_write_end2 %d %d\n",sertrf.firmware_update_data_count_ble , sertrf.firmware_update_data_count_write);
 #endif
 
     return 0;
@@ -1046,6 +1073,13 @@ int DFU_firmware_upgrade_end(void)
 {
 #if USB_ENABLE
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
+    if(usb_dev->data.dfu_msg.adder_offset != sertrf.firmware_upgrade_param.firmware_size){
+        SYS_LOG_WRN("DFU: firmware size error %d %d\n", sertrf.firmware_upgrade_param.firmware_size, usb_dev->data.dfu_msg.adder_offset);
+        app_send_error_code(SERTRF_ERROR_FC_ISP_LEN_FAIL);
+        goto dfu_error;
+    } else {
+        SYS_LOG_DBG("DFU: firmware size ok %d %d\n", sertrf.firmware_upgrade_param.firmware_size, usb_dev->data.dfu_msg.adder_offset);
+    }
     // DFU下跳转到应用层运行地址
     if(!dfu_goto_app(usb_dev))
     {
@@ -1054,8 +1088,9 @@ int DFU_firmware_upgrade_end(void)
     else
     {
         app_send_error_code(SERTRF_ERROR_FC_DFU_GO);
-        SYS_LOG_DBG("DFU: go error\n");
+        SYS_LOG_WRN("DFU: go error\n");
     }
+dfu_error:
     //开启其他线程中相同串口的使用
     sertrf.firmware_update_flag = 0;
     // 关闭USB

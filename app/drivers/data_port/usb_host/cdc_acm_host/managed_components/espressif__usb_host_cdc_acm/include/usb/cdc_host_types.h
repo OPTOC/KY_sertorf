@@ -39,7 +39,7 @@ typedef struct {
 
 typedef struct {
     usb_device_id_t device_id;
-    
+    uint8_t connected; // 0:未连接 1:已连接
 }compatible_usb_device_t;
 
 /**

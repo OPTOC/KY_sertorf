@@ -280,6 +280,9 @@ int resend_parse_data(resend_device_t *resend_device)
             break;
         case RESEND_CMD_FC_ISP_END:
             break;
+        case RESEND_CMD_FC_USB_ON:
+            resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+            break;
         default:
             break;
     }

@@ -192,11 +192,10 @@ void _work_button(void *arg) {
 
 void button_work_init() {
 
-#if !HARD_RESET_FLAG
     memcpy(&key_switch, &g_cfg_board->key_mode_switch, sizeof(key_switch));
     memcpy(&boot_switch, &g_cfg_board->fc_boot, sizeof(boot_switch));
     memcpy(&fc_reset_switch, &g_cfg_board->fc_reset, sizeof(fc_reset_switch));
-#endif
+
     // USB模拟开关
 #if (USB_ENABLE)
     pin_cfg_output(&g_cfg_board->usb_switch);

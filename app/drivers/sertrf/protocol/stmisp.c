@@ -89,7 +89,7 @@ int send_sync(stmisp_device_t *stmisp_device, uint32_t retries)
     {
         uint8_t sync = SYNC_BYTE;
         stmisp_device->send(&sync, 1, 0);
-        if(wait_ack(stmisp_device, 1000) == 1)
+        if(wait_ack(stmisp_device, 300) == 1)
         {
             return 1;
         }
@@ -207,11 +207,50 @@ int cmd_read_unprotect(stmisp_device_t *stmisp_device)
     return 0;
 }
 
+int cmd_read_memory(stmisp_device_t *stmisp_device, uint32_t addr, uint32_t length, uint8_t *outbuf)
+{
+    uint32_t idx = 0;
+    while (idx < length)
+    {
+        uint32_t chunk = (length - idx) > 256 ? 256 : (length - idx);
+
+        uint8_t ack = send_cmd_wait(stmisp_device, READ_CMD, 1000);
+        if (ack != 1) return 0;
+
+        uint32_t a = addr + idx;
+        uint8_t addrb[4] = { (uint8_t)(a >> 24), (uint8_t)(a >> 16), (uint8_t)(a >> 8), (uint8_t)(a >> 0) };
+        uint8_t cs_addr = xor_checksum(addrb, 4);
+        uint8_t pkt[5]; memcpy(pkt, addrb, 4); pkt[4] = cs_addr;
+
+        stmisp_device->send(pkt, 5, 0);
+        if (wait_ack(stmisp_device, 1000) != 1) return 0;
+
+        uint8_t nfield = (uint8_t)(chunk - 1);
+        uint8_t cs = nfield ^ 0xFF;
+        stmisp_device->send(&nfield, 1, 0);
+        stmisp_device->send(&cs, 1, 0);
+        if (wait_ack(stmisp_device, 1000) != 1) return 0;
+
+        uint32_t got = 0;
+        while (got < chunk)
+        {
+            int r = stmisp_device->recv(outbuf + idx + got, (uint16_t)(chunk - got), 1000);
+            if (r <= 0) return 0;
+            got += (uint32_t)r;
+        }
+
+        idx += chunk;
+    }
+    return 1;
+}
+
 int cmd_write_memory(stmisp_device_t *stmisp_device, uint32_t addr, const uint8_t *data, size_t len, bool verify)
 {
     size_t idx = 0;
     while(idx < len)
     {
+        uint8_t verify_error_conut = 0;
+verify_error:
         size_t chunk = (len - idx) > 256 ? 256 : (len - idx);
 
         uint8_t ack = send_cmd_wait(stmisp_device, WRITE_CMD, 1000);
@@ -239,7 +278,18 @@ int cmd_write_memory(stmisp_device_t *stmisp_device, uint32_t addr, const uint8_
             //是否需要校验写入的数据块
             if (verify)
             {
-
+                uint8_t verify_buf[256];
+                if (!cmd_read_memory(stmisp_device, a, (uint32_t)chunk, verify_buf)) return 0;
+                if (memcmp(verify_buf, &data[idx], chunk) != 0)
+                {   
+                    if(verify_error_conut++ < 3){
+                        printf("check_for_write_failure_and_retry\n");
+                        goto verify_error; // 校验失败，重写
+                    } else {
+                        printf("stmisp: verify write memory error at addr 0x%08x\n", a);
+                        return 0;
+                    }
+                }
             }
             idx += chunk;
         }

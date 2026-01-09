@@ -135,7 +135,7 @@ typedef struct // 数据结构一旦定下不可随意变更
 
     cfg_board_led_total_t led_total;        // led配置
     /* 产品功能描述类 */
-
+    uint8_t fc_reset_mode; // 飞控复位模式，0表示软复位 1表示硬复位
 } cfg_board_t;
 
 extern const uint8_t *g_license_code; // 在烧录器设置的保存滚码的字段，其对应的长度为 CONFIG_LICENSE_CODE_LENGTH

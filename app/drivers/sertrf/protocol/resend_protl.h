@@ -44,7 +44,9 @@ typedef enum
     RESEND_CMD_FC_ISP_GET_PARAM = 0x020,// 获取飞控ISP参数包
     RESEND_CMD_FC_ISP_START = 0x021,    // 飞控ISP开始包
     RESEND_CMD_FC_ISP_DATA = 0x022,     // 飞控ISP数据包
-    RESEND_CMD_FC_ISP_END = 0x023       // 飞控ISP结束包
+    RESEND_CMD_FC_ISP_END = 0x023,       // 飞控ISP结束包
+
+    RESEND_CMD_FC_USB_ON = 0x030,        // 开启FC连接USB
 }resend_cmd_type_e;
 //  帧解析状态
 typedef enum

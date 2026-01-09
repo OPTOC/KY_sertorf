@@ -942,6 +942,7 @@ static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg
                     compatible_usb_device.device_id.type = g_compatiable_usb_device_list[i].type;
                     compatible_usb_device.device_id.vendor_id = g_compatiable_usb_device_list[i].vendor_id;
                     compatible_usb_device.device_id.product_id = g_compatiable_usb_device_list[i].product_id;
+                    compatible_usb_device.connected = true;
                     i_save = i;
                     break;
                 }
@@ -1002,6 +1003,7 @@ static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg
                                 cdc_acm_host.disconn_event.data.cdc_hdl = (cdc_acm_dev_hdl_t) cdc_dev;
                             }
                         }
+                        compatible_usb_device.connected = false;
                     }
                     break;
                 case USB_DEVICE_TYPE_DFU:   // DFU设备断开处理
@@ -1016,6 +1018,7 @@ static void usb_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg
                                 cdc_acm_host.disconn_event.data.cdc_hdl = (cdc_acm_dev_hdl_t) cdc_dev;
                             }
                         }
+                        compatible_usb_device.connected = false;
                     }
                     break;
                 default:

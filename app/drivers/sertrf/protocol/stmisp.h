@@ -19,6 +19,7 @@
 #define READ_UN_CMD 0x92
 
 #define WRITE_CMD 0x31
+#define READ_CMD 0x11
 
 #define GO_CMD 0x21
 typedef struct 
@@ -36,10 +37,10 @@ typedef struct
     uint32_t adder_offset;          //地址偏移
 }stmisp_device_t;
 
-typedef struct 
-{
-    uint32_t stmisp_file_size;
-}stmisp_parm_t;
+// typedef struct 
+// {
+//     uint32_t stmisp_file_size;
+// }stmisp_parm_t;
 /**
  * @brief 计算校验和
  */

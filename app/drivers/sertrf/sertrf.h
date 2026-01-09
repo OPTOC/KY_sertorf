@@ -24,7 +24,8 @@
 #define NO_CONNECT_COLOR_BLE_AP RGB_COLOR_GREEN_WHITE           //未连接模式指示BLE+AP
 #define NO_CONNECT_COLOR_BLE_STA RGB_COLOR_GREEN_PURPLE         //未连接模式指示BLE+STA
 
-#define HARD_RESET_FLAG         0X00                            //飞控硬复位标志位
+#define HARD_RESET_FLAG         g_cfg_board->fc_reset_mode                            //飞控硬复位标志位
+// #define HARD_RESET_FLAG         1                                                       //飞控硬复位标志位
 
 
 
@@ -55,6 +56,7 @@ typedef enum
     SERTRF_ERROR_FC_ISP_UART_DATA,              // 飞控ISP 无法收到其数据
     SERTRF_ERROR_FC_ISP_SYNC,                   // 飞控ISP 无法与ISP建立连接，需判断BOOT键是否有效
     SERTRF_ERROR_FC_ISP_DATA,                   // 飞控ISP 写数据失败
+    SERTRF_ERROR_FC_ISP_LEN_FAIL,               // 飞控ISP 写数据长度错误
     SERTRF_ERROR_FC_ISP_GO,                     // 飞控ISP 跳转应用层失败
 
     SERTRF_ERROR_FC_DFU_UART_TYPE = 40,         // 飞控DFU 无法识别其协议
@@ -70,6 +72,10 @@ typedef struct __attribute__((packed))
 
     uint16_t sertrf_error_code;
 }sertrf_mode_status_t;
+typedef struct 
+{
+    uint32_t firmware_size;
+}fc_firmware_upgrade_param_t;
 typedef struct 
 {
     device_t device;
@@ -99,6 +105,9 @@ typedef struct
     uint8_t efuse_mac[6];
     uint8_t efuse_mac_encrypt[6];
 
+    // 记录飞控固件升级数据
+    fc_firmware_upgrade_param_t firmware_upgrade_param;
+
     // 记录错误信息
     protocol_status_e fc_protocol_status; //飞控连接端的协议状态
 
@@ -106,6 +115,8 @@ typedef struct
     uint8_t force_update;
     // 固件升级标志位
     uint8_t firmware_update_flag;
+    uint32_t firmware_update_data_count_ble; // 收到ble发送过来的数据次数
+    uint32_t firmware_update_data_count_write; // 收到ble发送过来的数据次数
 }sertrf_t;
 
 typedef struct __attribute__((packed))
