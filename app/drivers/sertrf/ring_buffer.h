@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 /** 环形缓冲区结构体 */
 typedef struct {
@@ -12,6 +14,7 @@ typedef struct {
     size_t  max;       /**< 最大元素数量 */
     size_t  sz;        /**< 每个元素字节大小 */
     bool    full;      /**< 是否已满标志 */
+    SemaphoreHandle_t lock; /**< 互斥锁 */
 } RingBuffer;
 
 /**
@@ -88,5 +91,4 @@ size_t rb_put_bulk(RingBuffer *rb, const void *data, size_t len);
  * @return 已成功写入的元素个数（可能小于 len，如果空间不足）
  */
 size_t rb_get_bulk(RingBuffer *rb, void *data, size_t len) ;
-
 
