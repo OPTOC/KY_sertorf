@@ -765,11 +765,6 @@ static void _ble_spp_client_init(void)
         return;
     }
     
-    // 设置默认/广播/扫描功率为最高档
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P9);
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV,     ESP_PWR_LVL_P9);
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_SCAN,    ESP_PWR_LVL_P9);
-    
     ble_client_appRegister();
 }
 

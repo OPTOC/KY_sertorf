@@ -814,6 +814,12 @@ static void _ble_spp_server_init(void)
 
     spp_task_init();
 
+    // 广播功率
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P9);
+
+    // 连接功率
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_CONN_HDL0, ESP_PWR_LVL_P9);
+
     return;
 }
 
