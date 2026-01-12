@@ -64,8 +64,9 @@ static const cdc_acm_host_driver_config_t cdc_acm_driver_config_default = {
 
 // 用于适配其他USB设备
 static const usb_device_id_t g_compatiable_usb_device_list[] = {
-    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x1209, .product_id = 0x5741},
-    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x483, .product_id = 0x5740},
+    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x1209, .product_id = 0x5741},   // F405 APM
+    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x1209, .product_id = 0x5740},   // H743 APM
+    {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x483, .product_id = 0x5740},    // F405 INAV
     {.type = USB_DEVICE_TYPE_CDC, .vendor_id = 0x0303a, .product_id = 0x4001},
     {.type = USB_DEVICE_TYPE_DFU, .vendor_id = 0x483, .product_id = 0xDF11}};
 
@@ -1820,7 +1821,11 @@ esp_err_t is_dfu_device(cdc_acm_dev_hdl_t cdc_hdl)
         ESP_LOGW(TAG, "DFU check failed: null handle");
         return ESP_ERR_INVALID_ARG;
     }
-
+    // 防止重复断开DFU时带来的影响
+    if(compatible_usb_device.connected == false) {
+        ESP_LOGW(TAG, "DFU check failed: no device connected");
+        return ESP_ERR_INVALID_STATE;
+    }
     const usb_device_desc_t *device_desc = NULL;
     esp_err_t err = usb_host_get_device_descriptor(cdc_dev->dev_hdl, &device_desc);
     if (err != ESP_OK || device_desc == NULL) {
