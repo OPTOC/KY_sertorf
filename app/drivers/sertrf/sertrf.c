@@ -165,7 +165,7 @@ void pc_thread(void* arg)
             pc_device_read(&sertrf.device, data, pc_size);
             // SYS_LOG_INF("data : %s", data);
             // 由于APP连接上后，会发送一串我用不到的数据，需要丢弃掉，不然会影响我异常飞控固件升级  
-            if(sertrf.device.ble_one_connect_flag == 1)
+            if(sertrf.device.ble_one_connect_flag)
             {
                 sertrf.device.ble_recv_connect_flag = 1;
                 for (size_t i = 0; i < pc_size; i++)
@@ -693,11 +693,11 @@ int ispbaudRatePairingErasesMemory(void)
             os_thread_sleep(50);
             hard_reset_set(1);
             boot_set(1);
-
+            boot_set_high_z_2();
             uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
 
             os_thread_sleep(100);
-
+            // 连接USB到电脑会导致ISP被DFU抢占，所以要复位后尽快进行ISP连接
             if(!send_sync(&sertrf.stmisp_device, 1))
             {
                 SYS_LOG_WRN("stmisp: sync error\n");
@@ -724,8 +724,6 @@ int ispbaudRatePairingErasesMemory(void)
         os_thread_sleep(100);
         //串口切换为偶校验模式，并清除缓存
         uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
-        os_thread_sleep(100);
-        boot_set(1);
 
         // 与isp确定通讯波特率，并建立联系
         if(!send_sync(&sertrf.stmisp_device, 5))
@@ -735,10 +733,15 @@ int ispbaudRatePairingErasesMemory(void)
             uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
             protocol_set_message_status(MESSAGE_IDLE);
             sertrf.firmware_update_flag = 0;
+            boot_set(1);
+            boot_set_high_z_2();
             return 1;
         }
         else
             SYS_LOG_DBG("stmisp: sync ok\n");
+        
+        boot_set(1);
+        boot_set_high_z_2();
     }
     
     // 清除ISP偏移缓存
@@ -913,14 +916,11 @@ int DFU_firmware_upgrade_start(void)
         boot_set_2(0);
         os_thread_sleep(100);
         hard_reset_set(1);
-        boot_set(1);
     } else { // 软复位
         // 当使用强制软件烧录的时候关闭复位功能
         if(!sertrf.force_update)
             fc_reboot();
         boot_set_2(0);
-        os_thread_sleep(100);
-        boot_set(1);
     }
 
     os_thread_sleep(3000);
@@ -945,6 +945,9 @@ int DFU_firmware_upgrade_start(void)
             return -1;
         }
     }
+    // 重新开启BOOT引脚
+    boot_set(1);
+    boot_set_high_z_2();
     // 重置状态
     dfu_status_reset(usb_dev);
     // GET 命令列表缓冲，STM32 DFU 按 AN3156 4.2 返回 4 字节命令码

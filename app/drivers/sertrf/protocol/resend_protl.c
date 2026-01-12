@@ -121,6 +121,7 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
             if((uint8_t)(frame_crc) == c){
                 resend_device->status.c_state = RESEND_CRC_2;
             }else{
+                printf("crc1 error %02x %02x\r\n", (uint8_t)(frame_crc), c);
                 resend_device->status.c_state = RESEND_IDLE;
             }
             break;
@@ -132,6 +133,7 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
                     resend_device->tx_frame.seq++;
                 return 0;
             }else{
+                printf("crc2 error %02x %02x\r\n", (uint8_t)(frame_crc >> 8 & 0xFF), c);
                 resend_device->status.c_state = RESEND_IDLE;
             }
             break;

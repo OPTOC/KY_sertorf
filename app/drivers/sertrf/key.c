@@ -2,7 +2,6 @@
 #include "sertrf.h"
 button_t btn;
 
-#if HARD_RESET_FLAG
 cfg_board_pin_io_t key_switch = {
     .pin  = 10,
     .en_lev = 1,};
@@ -12,17 +11,7 @@ cfg_board_pin_io_t boot_switch = {
 cfg_board_pin_io_t fc_reset_switch = {
     .pin  = 11,
     .en_lev = 1,};
-#else
-cfg_board_pin_io_t key_switch = {
-    .pin  = 18,
-    .en_lev = 1,};
-cfg_board_pin_io_t boot_switch = {
-    .pin  = 18,
-    .en_lev = 0,};
-cfg_board_pin_io_t fc_reset_switch = {
-    .pin  = ~0,
-    .en_lev = 0,};
-#endif
+
 // 新增事件类型
 // EVT_DOUBLE_CLICK: 双击
 // EVT_SINGLE_LONG_PRESS: 单击后长按

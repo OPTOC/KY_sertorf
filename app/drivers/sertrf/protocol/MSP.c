@@ -44,6 +44,11 @@ void msp_send(msp_port_t *msp, uint8_t messageID, void *payload, uint8_t size)
         msp_data_packet[5 + i] = b;
     }
     msp_data_packet[6 + size - 1] = checksum;
+    // for (size_t i = 0; i < 6 + size; i++)
+    // {
+    //     SYS_LOG_WRN("%02X", msp_data_packet[i]);
+    // }
+    // SYS_LOG_WRN("\n");
     msp->write(&msp_data_packet[0], 6 + size, 10);
 }
 void msp_send2(msp_port_t *msp, uint16_t messageID, void *payload, uint16_t size)
@@ -70,6 +75,12 @@ void msp_send2(msp_port_t *msp, uint16_t messageID, void *payload, uint16_t size
         _crc = crc8_dvb_s2_apm(_crc, msp_data_packet[i + 8]);
     }
     msp_data_packet[size + 8] = _crc;
+    
+    // for (size_t i = 0; i < size + 9; i++)
+    // {
+    //     SYS_LOG_WRN("%02X", msp_data_packet[i]);
+    // }
+    // SYS_LOG_WRN("\n");
 
     msp->write(&msp_data_packet[0], 9 + size, 10);
 }
