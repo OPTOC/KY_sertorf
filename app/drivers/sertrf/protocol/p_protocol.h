@@ -65,7 +65,12 @@ typedef struct
 
     mavlink_message_t message;   
 
-    protocol_parse_data_t parse_data;    
+    protocol_parse_data_t parse_data;
+    
+    // 模块自己发送的MSP命令ID，用于区分模块请求和APP请求的响应
+    uint16_t module_msp_cmd;           // 模块发送的MSP命令ID，0表示没有等待的响应
+    uint8_t module_msp_waiting;       // 是否正在等待模块请求的MSP响应
+    uint8_t module_msp_response_flag; // 当前数据包是否为模块请求的响应，1表示是，需要过滤
 }protocol_t;
 
 extern protocol_t protocol;

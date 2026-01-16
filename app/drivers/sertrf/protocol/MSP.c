@@ -300,6 +300,14 @@ bool msp_parse_received_data(msp_port_t *msp, uint8_t c)
 void msp_process_received_command(msp_port_t *msp)
 {
     uint8_t out_buf[MSP_PORT_OUTBUF_SIZE];
+    
+    // 检查是否是模块请求的响应
+    protocol.module_msp_response_flag = 0; // 先清除标志
+    if(protocol.module_msp_waiting && protocol.module_msp_cmd == msp->cmd_msp)
+    {
+        // 这是模块请求的响应，设置标志
+        protocol.module_msp_response_flag = 1;
+    }
 
     msp_packet_t reply = {
         .buf = {
@@ -383,6 +391,12 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
     {
         const msp_apm_data_t *pkt = (const msp_apm_data_t *)src->ptr;
         msp_handle_fc(*pkt);
+        // 如果是模块请求的响应，清除等待标志
+        if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP_FC_VARIANT)
+        {
+            protocol.module_msp_waiting = 0;
+            protocol.module_msp_cmd = 0;
+        }
     }
     break;
     case MSP_GCS_DATA:
@@ -422,6 +436,12 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
         const msp2_inav_status_t *pkt = (const msp2_inav_status_t *)src->ptr;
         // printf("printf MSP_STATUS_EX1  %d %d %d\n",(pkt->arming_flags & 256) >> 8, pkt->arming_flags >> 8, pkt->arming_flags);
         get_fc_arm_status((pkt->arming_flags & 256) >> 8);
+        // 如果是模块请求的响应，清除等待标志
+        if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP2_INAV_STATUS)
+        {
+            protocol.module_msp_waiting = 0;
+            protocol.module_msp_cmd = 0;
+        }
     }
     break;
     case MSP2_INAV_BATTERY_STATE:
@@ -429,6 +449,12 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
         const msp2_inav_battery_state_t *pkt = (const msp2_inav_battery_state_t *)src->ptr;
         // printf("MSP2_INAV_BATTERY_STATE %d %d\n",pkt->voltage_cellMin,pkt->voltage_cellMax);
         get_fc_powerStatus((float)(pkt->voltage_cellMin) * 0.01, (float)(pkt->voltage_cellMax) * 0.01);
+        // 如果是模块请求的响应，清除等待标志
+        if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP2_INAV_BATTERY_STATE)
+        {
+            protocol.module_msp_waiting = 0;
+            protocol.module_msp_cmd = 0;
+        }
     }
     break;
     }

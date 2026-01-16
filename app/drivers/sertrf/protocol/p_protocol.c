@@ -104,12 +104,6 @@ int Protocol_buf_search(void* data, uint32_t size)
 {
     uint32_t size_lat = size;
     uint8_t* data_char = (uint8_t*)data;
-    static uint32_t msp_send_time = 0;
-    if(os_get_sys_time() - msp_send_time > 1000)
-    {
-        msp_request_type(&protocol.msp);
-        msp_send_time = os_get_sys_time();
-    }
     while (size_lat --)
     {
         uint8_t c = data_char[size - size_lat - 1];
@@ -233,14 +227,25 @@ void get_fc_status(void)
     if(protocol.pro_type == PROTOCOL_IDLE && os_get_sys_time() - time_end > 1000)
     {
         msp_request_type(&protocol.msp);
+        // 记录模块自己发送的MSP命令
+        protocol.module_msp_cmd = MSP_FC_VARIANT;
+        protocol.module_msp_waiting = 1;
         time_end = os_get_sys_time();
     }
     if(protocol.pro_type == PROTOCOL_MSP && os_get_sys_time() - time_end > 1000)
     {
         msp_request_arm(&protocol.msp);
+        // 记录模块自己发送的MSP命令
+        protocol.module_msp_cmd = MSP2_INAV_STATUS;
+        protocol.module_msp_waiting = 1;
 
         if(time_count % 5 == 0) // 5S 请求一次电压
+        {
             msp_request_analog(&protocol.msp);
+            // 记录模块自己发送的MSP命令
+            protocol.module_msp_cmd = MSP2_INAV_BATTERY_STATE;
+            protocol.module_msp_waiting = 1;
+        }
 
         time_end = os_get_sys_time();
         time_count++;

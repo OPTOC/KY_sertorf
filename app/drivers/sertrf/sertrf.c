@@ -117,7 +117,14 @@ void embedded_thread(void* arg)
             embedded_device_read(&sertrf.device, data, embedded_size,0);
             Protocol_buf_decode(data, embedded_size);
             // SYS_LOG_INF("data : %s", data);
-            pc_device_write(&sertrf.device, data, embedded_size);
+            // 如果是模块请求的MSP响应，则不转发给APP
+            extern protocol_t protocol;
+            if(!protocol.module_msp_response_flag)
+            {
+                pc_device_write(&sertrf.device, data, embedded_size);
+            }
+            // 清除标志
+            protocol.module_msp_response_flag = 0;
         }
 #if USB_ENABLE
         // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
