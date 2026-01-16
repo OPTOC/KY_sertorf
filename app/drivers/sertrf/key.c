@@ -169,6 +169,10 @@ static void button_scan(button_t *btn) {
 static bool read_button_pin(void) {
     // HAL_GPIO_ReadPin == GPIO_PIN_SET(1) 时，表示松开
     // return pin_get_valid(&g_cfg_board->key_switch_mode);
+    // 解决某些板子没有按键的问题
+    if(key_switch.pin == ~0)
+        return 1;
+
     return pin_get_valid(&key_switch);
 }
 
