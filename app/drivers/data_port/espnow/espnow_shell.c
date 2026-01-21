@@ -3,10 +3,11 @@
 #include "espnow_onetomany_slave.h"
 
 #include "drivers/data_port/sb_data_port.h"
-// static int32_t s_value = 0;
+static int32_t s_value = 0;
 
 sb_data_port_t* s_slave_port;
 sb_data_port_t* s_master_port;
+
 
 SH_CMD_FN(init_master);
 SH_CMD_FN(start_master);
@@ -21,6 +22,8 @@ SH_CMD_FN(send_master);
 SH_CMD_FN(recv_master);
 SH_CMD_FN(send_slave);
 SH_CMD_FN(recv_slave);
+
+SH_CMD_FN(set_slave);
 SH_CMD_FN(clr);
 
 //设置子命令
@@ -40,6 +43,8 @@ SH_DEF_SUB_CMD(
     SH_SETUP_CMD("send_slave", "向从机发送数据", send_slave, NULL), //
     SH_SETUP_CMD("recv_slave", "从从机接收数据", recv_slave, NULL), //
 
+    SH_SETUP_CMD("set_slave", "设置从机数据 <周期> <数据>", set_slave, NULL), //
+
     SH_SETUP_CMD("clr", "退出", clr, NULL),                     //
 
 );
@@ -49,7 +54,7 @@ SH_DEF_CMD(
     SH_SETUP_CMD("espnow", "ESPNOW协议测试", NULL, sub_espnow), //
 );
 //设置存储解析到的数据
-// static int _set_value(const char *argv[]) { return SET_VAR(&s_value, 0, 0x100); }
+static int _set_value(const char *argv[]) { return SET_VAR(&s_value, 0, 0x100); }
 
 void espnow_strip_shell_register(void)
 {
@@ -94,7 +99,8 @@ SH_CMD_FN(deinit_master)
 }
 SH_CMD_FN(init_slave)
 {
-    espnow_slave_init(0);
+    // espnow_slave_init(0);
+    espnow_slave_init(1);
     s_slave_port = espnow_slave_bind_port(NULL);
     return 0;
 }
@@ -136,6 +142,24 @@ SH_CMD_FN(recv_slave)
     uint8_t data[len];
     sb_data_port_read(s_slave_port, data, len, 0);
     printf("%.*s\n", len, data);
+    return 0;
+}
+SH_CMD_FN(set_slave)
+{
+    uint32_t cycle = 0, data_len = 0; 
+    if (argc < 2)
+    {
+        sh_echo(sh_hdl, "输入少于 2 个参数\r\n");
+        return -1;
+    }
+    
+    if (argc >= 1 && _set_value(&argv[0]))
+        return -1;
+    cycle = *(volatile __typeof(s_value) *)&s_value;
+
+    data_len = strlen(argv[1]);
+
+    espnow_slave_set_broadcast_data((uint8_t *)argv[1], data_len, cycle);
     return 0;
 }
 SH_CMD_FN(clr)

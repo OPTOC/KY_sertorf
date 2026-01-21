@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 
-#define BroadcastCycle 1000  // 广播周期，单位ms
+#define BroadcastCycle 1  // 广播周期，单位s
 
 typedef struct {
     espnow_onetomany_device_t espnow_device;
@@ -21,6 +21,11 @@ typedef struct {
     os_pipe_t pipe_obj;
     // 是否启用 Ordinary_task
     bool enable_ordinary_task;
+    // 广播周期
+    uint8_t Broadcast_Cycle;
+    // 广播数据
+    uint8_t Broadcast_data[256];
+    uint16_t Broadcast_data_len;
 } espnow_onetomany_slave_t;
 
 // 初始化函数（仅初始化硬件和协议栈）
@@ -38,6 +43,8 @@ void espnow_slave_stop(void);
 // 获取运行状态
 bool espnow_slave_is_running(void);
 
+// 设置广播数据
+void espnow_slave_set_broadcast_data(uint8_t *data, uint16_t len, uint8_t cycle_s);
 // 获取 slave 实例指针
 espnow_onetomany_slave_t* espnow_slave_get_instance(void);
 

@@ -303,7 +303,7 @@ static esp_err_t send_data_packet(const uint8_t *dest_mac,
 static void master_task(void *pvParameter)
 {
     espnow_event_t evt;
-    const char *reply_msg = "I am the host.";
+    // const char *reply_msg = "I am the host.";
 
     SYS_LOG_DBG("Master task started, waiting for slaves...");
 

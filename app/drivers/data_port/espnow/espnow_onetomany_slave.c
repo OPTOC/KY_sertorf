@@ -14,10 +14,12 @@ espnow_onetomany_slave_t s_espnow_slave;
 // 数据端口接口
 static sb_data_port_t s_espnow_port;
 static bool s_port_started = false;
+
+// 默认广播数据
+static uint8_t s_default_broadcast_data[] = "Hello from ESP-NOW Slave";
 // ============================================================================
 // 发送和接收回调函数
 // ============================================================================
-
 /**
  * ESP-NOW 发送回调
  */
@@ -254,7 +256,6 @@ static void slave_task(void *pvParameter)
 
 static void Ordinary_task()
 {
-    const char *hello_msg = "I'm from the aircraft.";
     static uint32_t slave_task_timer = 0;
     slave_task_timer = os_get_sys_time();
     static uint8_t slave_task_count = 0;
@@ -263,10 +264,10 @@ static void Ordinary_task()
     {
         if(os_get_sys_time() - slave_task_timer > 1000) {
             // 周期性发送广播数据
-            if( slave_task_count % (BroadcastCycle / 1000) == 0){
+            if( slave_task_count % (s_espnow_slave.Broadcast_Cycle) == 0){
                 if (send_data_packet(s_espnow_broadcast_mac, ESPNOW_MSG_TYPE_DATA,
-                                            (uint8_t *)hello_msg,
-                                            strlen(hello_msg) + 1) != ESP_OK) {
+                                            (uint8_t *)s_espnow_slave.Broadcast_data,
+                                            s_espnow_slave.Broadcast_data_len) != ESP_OK) {
                         SYS_LOG_ERR("Send error");
                     }
             }
@@ -277,6 +278,15 @@ static void Ordinary_task()
     }
 
     vTaskDelete(NULL);
+}
+
+void espnow_slave_set_broadcast_data(uint8_t *data, uint16_t len, uint8_t cycle_s)
+{
+    memset(s_espnow_slave.Broadcast_data, 0, sizeof(s_espnow_slave.Broadcast_data));
+    memcpy(s_espnow_slave.Broadcast_data, data, len);
+    s_espnow_slave.Broadcast_data_len = len;
+    s_espnow_slave.Broadcast_Cycle = cycle_s;
+    printf("Set broadcast data success, len: %d, cycle: %d data %s\n", len, cycle_s, s_espnow_slave.Broadcast_data);
 }
 // ESPNOW 从机函数
 void espnow_slave_init(bool enable_ordinary_task)
@@ -300,6 +310,10 @@ void espnow_slave_init(bool enable_ordinary_task)
     // 设置设备类型
     s_espnow_slave.espnow_device.device_type = ESPNOW_DEVICE_SLAVE;
 
+    // 设置默认广播数据
+    s_espnow_slave.Broadcast_Cycle = BroadcastCycle;
+    memcpy(s_espnow_slave.Broadcast_data, s_default_broadcast_data, sizeof(s_default_broadcast_data));
+    s_espnow_slave.Broadcast_data_len = sizeof(s_default_broadcast_data);
     // 初始化 WiFi
     wifi_espnow_init(&s_espnow_slave.espnow_device);
 
