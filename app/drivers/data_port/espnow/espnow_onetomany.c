@@ -62,25 +62,23 @@ esp_err_t espnow_init(espnow_onetomany_device_t* espnow_device)
     // 初始化 ESP-NOW (不注册回调,防止start前队列溢出)
     ESP_ERROR_CHECK(esp_now_init());
 
-    if(espnow_device->device_type == ESPNOW_DEVICE_SLAVE)
-    {
-        // 添加广播 peer
-        esp_now_peer_info_t *peer = malloc(sizeof(esp_now_peer_info_t));
-        if (peer == NULL) {
-            SYS_LOG_ERR("Malloc peer failed");
-            vQueueDelete(espnow_device->s_espnow_queue);
-            esp_now_deinit();
-            return ESP_FAIL;
-        }
-
-        memset(peer, 0, sizeof(esp_now_peer_info_t));
-        peer->channel = ESPNOW_CHANNEL;
-        peer->ifidx = ESPNOW_WIFI_IF;
-        peer->encrypt = false;
-        memcpy(peer->peer_addr, s_espnow_broadcast_mac, 6);
-        ESP_ERROR_CHECK(esp_now_add_peer(peer));
-        free(peer);
+    // 添加广播 peer (Master 和 Slave 都需要)
+    esp_now_peer_info_t *peer = malloc(sizeof(esp_now_peer_info_t));
+    if (peer == NULL) {
+        SYS_LOG_ERR("Malloc peer failed");
+        vQueueDelete(espnow_device->s_espnow_queue);
+        esp_now_deinit();
+        return ESP_FAIL;
     }
+
+    memset(peer, 0, sizeof(esp_now_peer_info_t));
+    peer->channel = ESPNOW_CHANNEL;
+    peer->ifidx = ESPNOW_WIFI_IF;
+    peer->encrypt = false;
+    memcpy(peer->peer_addr, s_espnow_broadcast_mac, 6);
+    ESP_ERROR_CHECK(esp_now_add_peer(peer));
+    free(peer);
+    SYS_LOG_INF("Broadcast peer added: "MACSTR, MAC2STR(s_espnow_broadcast_mac));
 
     espnow_device->is_initialized = true;   // 标记已初始化
     espnow_device->is_running = false;      // 标记未运行

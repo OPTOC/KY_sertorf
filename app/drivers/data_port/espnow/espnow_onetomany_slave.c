@@ -3,9 +3,17 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 
+#ifdef CONFIG_SYS_LOG_LEVEL
+#undef CONFIG_SYS_LOG_LEVEL
+#endif
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_WRN
 
 // static const char *TAG = "ESPNOW_SLAVE";
 espnow_onetomany_slave_t s_espnow_slave;
+
+// 数据端口接口
+static sb_data_port_t s_espnow_port;
+static bool s_port_started = false;
 // ============================================================================
 // 发送和接收回调函数
 // ============================================================================
@@ -67,6 +75,31 @@ static void espnow_recv_cb(const esp_now_recv_info_t *recv_info, const uint8_t *
         SYS_LOG_WRN("Receive queue full");
         free(recv_cb->data);
     }
+
+    // 只有在运行状态下才处理回调
+    if (!s_espnow_slave.espnow_device.is_running) {
+        return;
+    }
+
+    // 将接收到的数据写入管道 (只写数据部分,不包含协议头)
+    if (len >= ESPNOW_HEADER_LEN && os_pipe_is_valid(&s_espnow_slave.pipe_obj)) {
+        espnow_data_header_t *header = (espnow_data_header_t *)data;
+
+        // 验证协议头
+        if (header->protocol_version == ESPNOW_PROTOCOL_VERSION &&
+            header->device_type == ESPNOW_DEVICE_MASTER) {
+
+            // 提取实际数据内容 (跳过协议头)
+            uint8_t *payload = (uint8_t *)data + ESPNOW_HEADER_LEN;
+            uint16_t payload_len = header->data_len;
+
+            // 写入管道
+            int write_result = os_pipe_fifo_fill(&s_espnow_slave.pipe_obj, payload, payload_len);
+            if (write_result != (int)payload_len) {
+                SYS_LOG_WRN("Write to pipe failed, written: %d/%d", write_result, payload_len);
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -111,7 +144,7 @@ static esp_err_t send_data_packet(const uint8_t *dest_mac,
     }
 
     // 打印调试信息
-    SYS_LOG_INF("Sending packet: dest="MACSTR", len=%d, proto_ver=0x%02X, dev_type=0x%02X, msg_type=0x%02X, seq=%d",
+    SYS_LOG_DBG("Sending packet: dest="MACSTR", len=%d, proto_ver=0x%02X, dev_type=0x%02X, msg_type=0x%02X, seq=%d",
                 MAC2STR(dest_mac), packet_len, header->protocol_version, header->device_type, header->msg_type, header->seq_num);
 
     // 发送数据包
@@ -133,7 +166,7 @@ static void slave_task(void *pvParameter)
 {
     espnow_event_t evt;
 
-    SYS_LOG_INF("Slave task started, beginning to send data...");
+    SYS_LOG_DBG("Slave task started, beginning to send data...");
 
     while (s_espnow_slave.espnow_device.is_running) {
         // 等待事件（发送完成或收到数据）
@@ -144,7 +177,7 @@ static void slave_task(void *pvParameter)
                         espnow_event_send_cb_t *send_cb = &evt.info.send_cb;
 
                         if (send_cb->status == ESP_NOW_SEND_SUCCESS) {
-                            SYS_LOG_INF("Send success to "MACSTR, MAC2STR(send_cb->mac_addr));
+                            SYS_LOG_DBG("Send success to "MACSTR, MAC2STR(send_cb->mac_addr));
                         } else {
                             SYS_LOG_ERR("Send failed to "MACSTR, MAC2STR(send_cb->mac_addr));
                         }
@@ -183,17 +216,17 @@ static void slave_task(void *pvParameter)
                                 uint16_t payload_len = header->data_len;
 
                                 // 打印主机信息
-                                SYS_LOG_INF("");
-                                SYS_LOG_INF("========== Receive from Host ==========");
-                                SYS_LOG_INF("Host MAC: "MACSTR, MAC2STR(recv_cb->mac_addr));
-                                SYS_LOG_INF("Protocol Version: 0x%02X", header->protocol_version);
-                                SYS_LOG_INF("Message Type: 0x%02X", header->msg_type);
-                                SYS_LOG_INF("Sequence Number: %d", header->seq_num);
+                                SYS_LOG_DBG("");
+                                SYS_LOG_DBG("========== Receive from Host ==========");
+                                SYS_LOG_DBG("Host MAC: "MACSTR, MAC2STR(recv_cb->mac_addr));
+                                SYS_LOG_DBG("Protocol Version: 0x%02X", header->protocol_version);
+                                SYS_LOG_DBG("Message Type: 0x%02X", header->msg_type);
+                                SYS_LOG_DBG("Sequence Number: %d", header->seq_num);
                                 if (payload_len > 0) {
-                                    SYS_LOG_INF("Payload: %.*s", payload_len, payload);
+                                    SYS_LOG_DBG("Payload: %.*s", payload_len, payload);
                                 }
-                                SYS_LOG_INF("======================================");
-                                SYS_LOG_INF("");
+                                SYS_LOG_DBG("======================================");
+                                SYS_LOG_DBG("");
                             } else {
                                 // SYS_LOG_DBG("Received from another slave: "MACSTR,
                                 //          MAC2STR(recv_cb->mac_addr));
@@ -240,12 +273,13 @@ static void Ordinary_task()
             slave_task_timer = os_get_sys_time();
             slave_task_count ++;
         }
-        os_thread_sleep(1);  
+        os_thread_sleep(1);
     }
-    
+
+    vTaskDelete(NULL);
 }
 // ESPNOW 从机函数
-void espnow_slave_init(void)
+void espnow_slave_init(bool enable_ordinary_task)
 {
     // 如果已经初始化过，不做任何事
     if (s_espnow_slave.espnow_device.is_initialized) {
@@ -253,12 +287,15 @@ void espnow_slave_init(void)
         return;
     }
 
-    SYS_LOG_INF("Initializing ESP-NOW Slave...");
+    SYS_LOG_DBG("Initializing ESP-NOW Slave...");
 
     // 清空结构体
     memset(&s_espnow_slave, 0, sizeof(s_espnow_slave));
     s_espnow_slave.espnow_device.is_running = false;  // 确保停止状态
     s_espnow_slave.espnow_device.is_initialized = false;  // 标记为未初始化
+
+    // 保存配置
+    s_espnow_slave.enable_ordinary_task = enable_ordinary_task;
 
     // 设置设备类型
     s_espnow_slave.espnow_device.device_type = ESPNOW_DEVICE_SLAVE;
@@ -273,9 +310,17 @@ void espnow_slave_init(void)
     // 初始化 ESP-NOW (不注册回调,防止队列溢出)
     ESP_ERROR_CHECK(espnow_init(&s_espnow_slave.espnow_device));
 
+    // 创建管道缓冲区 (2KB)
+    if (os_pipe_create(&s_espnow_slave.pipe_obj, 2048) != OS_OK) {
+        SYS_LOG_ERR("Create pipe failed");
+        espnow_deinit(&s_espnow_slave.espnow_device);
+        return;
+    }
+
     s_espnow_slave.espnow_device.is_initialized = true;  // 标记为已初始化
 
-    SYS_LOG_INF("ESP-NOW Slave initialized (ready to start)");
+    SYS_LOG_DBG("ESP-NOW Slave initialized (ready to start), ordinary_task: %s",
+                enable_ordinary_task ? "enabled" : "disabled");
 }
 
 /**
@@ -285,12 +330,17 @@ void espnow_slave_deinit(void)
 {
     // 先停止
     if (s_espnow_slave.espnow_device.is_running) {
-        SYS_LOG_INF("Stopping slave before deinit...");
+        SYS_LOG_DBG("Stopping slave before deinit...");
         s_espnow_slave.espnow_device.is_running = false;
         os_thread_sleep(200);
     }
 
-    SYS_LOG_INF("Deinitializing ESP-NOW Slave...");
+    SYS_LOG_DBG("Deinitializing ESP-NOW Slave...");
+
+    // 删除管道
+    if (os_pipe_is_valid(&s_espnow_slave.pipe_obj)) {
+        os_pipe_delete(&s_espnow_slave.pipe_obj);
+    }
 
     // 反初始化 ESP-NOW (包括删除队列、注销回调、esp_now_deinit)
     espnow_deinit(&s_espnow_slave.espnow_device);
@@ -301,7 +351,7 @@ void espnow_slave_deinit(void)
     // 清空设备信息
     memset(&s_espnow_slave.espnow_device, 0, sizeof(s_espnow_slave.espnow_device));
 
-    SYS_LOG_INF("ESP-NOW Slave deinitialized (need init before start)");
+    SYS_LOG_DBG("ESP-NOW Slave deinitialized (need init before start)");
 }
 
 /**
@@ -333,14 +383,18 @@ void espnow_slave_start(void)
                      NULL,
                      4096,
                      3);
-    os_thread_create(&s_espnow_slave.Ordinary_task,
-                     "Ordinary_task",
-                     Ordinary_task,
-                     NULL,
-                     2048,
-                     3);
 
-    SYS_LOG_INF("ESP-NOW Slave started");
+    // 根据配置决定是否创建 Ordinary_task
+    if (s_espnow_slave.enable_ordinary_task) {
+        os_thread_create(&s_espnow_slave.Ordinary_task,
+                         "Ordinary_task",
+                         Ordinary_task,
+                         NULL,
+                         2048,
+                         3);
+    }
+
+    SYS_LOG_DBG("ESP-NOW Slave started");
 }
 
 /**
@@ -360,7 +414,7 @@ void espnow_slave_stop(void)
         return;
     }
 
-    SYS_LOG_INF("Stopping ESP-NOW Slave...");
+    SYS_LOG_DBG("Stopping ESP-NOW Slave...");
 
     // 设置停止标志
     s_espnow_slave.espnow_device.is_running = false;
@@ -382,7 +436,7 @@ void espnow_slave_stop(void)
         }
     }
 
-    SYS_LOG_INF("ESP-NOW Slave stopped (can restart with start)");
+    SYS_LOG_DBG("ESP-NOW Slave stopped (can restart with start)");
 }
 
 /**
@@ -393,4 +447,164 @@ void espnow_slave_stop(void)
 bool espnow_slave_is_running(void)
 {
     return s_espnow_slave.espnow_device.is_running;
+}
+
+/**
+ * @brief 获取 slave 实例指针
+ */
+espnow_onetomany_slave_t* espnow_slave_get_instance(void)
+{
+    return &s_espnow_slave;
+}
+
+// ============================================================================
+// 数据端口接口实现
+// ============================================================================
+
+/**
+ * @brief 启动数据端口
+ */
+static int _espnow_port_start(sb_data_port_t *port)
+{
+    if (!s_espnow_slave.espnow_device.is_initialized) {
+        SYS_LOG_ERR("Slave not initialized");
+        return -1;
+    }
+
+    if (!s_espnow_slave.espnow_device.is_running) {
+        espnow_slave_start();
+    }
+
+    s_port_started = true;
+    return 0;
+}
+
+/**
+ * @brief 停止数据端口
+ */
+static int _espnow_port_stop(sb_data_port_t *port)
+{
+    if (s_espnow_slave.espnow_device.is_running) {
+        espnow_slave_stop();
+    }
+
+    s_port_started = false;
+    return 0;
+}
+
+/**
+ * @brief 写数据到端口（广播数据）
+ */
+static int _espnow_port_write(sb_data_port_t *port, const void *data, uint32_t size)
+{
+    if (!s_espnow_slave.espnow_device.is_running) {
+        SYS_LOG_WRN("Slave not running");
+        return -1;
+    }
+
+    if (data == NULL || size == 0) {
+        SYS_LOG_ERR("Invalid write parameters");
+        return -1;
+    }
+
+    if (size > ESPNOW_MAX_DATA_LEN) {
+        SYS_LOG_ERR("Data too long: %d (max: %d)", size, ESPNOW_MAX_DATA_LEN);
+        return -1;
+    }
+
+    // 广播数据
+    esp_err_t ret = send_data_packet(s_espnow_broadcast_mac,
+                                      ESPNOW_MSG_TYPE_DATA,
+                                      (const uint8_t *)data,
+                                      size);
+
+    if (ret == ESP_OK) {
+        return (int)size;
+    }
+
+    SYS_LOG_ERR("Send data failed: %d", ret);
+    return -1;
+}
+
+/**
+ * @brief 从端口读数据（从管道读取主机发送的数据）
+ */
+static int _espnow_port_read(sb_data_port_t *port, void *data, uint32_t size)
+{
+    if (!s_espnow_slave.espnow_device.is_running) {
+        SYS_LOG_WRN("Slave not running");
+        return -1;
+    }
+
+    if (data == NULL || size == 0) {
+        SYS_LOG_ERR("Invalid read parameters");
+        return -1;
+    }
+
+    if (!os_pipe_is_valid(&s_espnow_slave.pipe_obj)) {
+        SYS_LOG_ERR("Pipe not valid");
+        return -1;
+    }
+
+    // 从管道读取数据
+    int ret = os_pipe_fifo_read(&s_espnow_slave.pipe_obj, data, size);
+
+    return ret;
+}
+
+/**
+ * @brief 获取端口是否已启动
+ */
+static bool _espnow_port_is_started(sb_data_port_t *port)
+{
+    return s_port_started && s_espnow_slave.espnow_device.is_running;
+}
+
+/**
+ * @brief 获取可读数据长度
+ */
+static uint32_t _espnow_port_get_rx_length(sb_data_port_t *port)
+{
+    if (!s_espnow_slave.espnow_device.is_running) {
+        return 0;
+    }
+
+    if (!os_pipe_is_valid(&s_espnow_slave.pipe_obj)) {
+        return 0;
+    }
+
+    return os_pipe_get_valid_size(&s_espnow_slave.pipe_obj);
+}
+
+// 虚函数表
+static const sb_data_port_vtable_t s_espnow_vtable = {
+    .start = _espnow_port_start,
+    .stop = _espnow_port_stop,
+    .write = _espnow_port_write,
+    .read = _espnow_port_read,
+    .is_started = _espnow_port_is_started,
+    .get_rx_length = _espnow_port_get_rx_length,
+};
+
+/**
+ * @brief 绑定数据端口
+ */
+sb_data_port_t* espnow_slave_bind_port(os_work_t *rx_resume_work)
+{
+    if (!s_espnow_slave.espnow_device.is_initialized) {
+        SYS_LOG_ERR("Slave not initialized");
+        return NULL;
+    }
+
+    // 初始化端口
+    s_espnow_port.vtable = &s_espnow_vtable;
+    s_espnow_port.data = &s_espnow_slave;
+
+    // 注册工作队列到管道（用于异步通知）
+    if (rx_resume_work != NULL) {
+        os_pipe_regist(&s_espnow_slave.pipe_obj, rx_resume_work, 0);
+    }
+
+    SYS_LOG_DBG("ESPNOW port bound successfully");
+    return &s_espnow_port;
 }
