@@ -8,6 +8,8 @@ list(APPEND incs "../components/system/source/shell")
 list(APPEND incs "drivers/data_port/ble_spp")
 list(APPEND incs "drivers/data_port/socket_inet")
 list(APPEND incs "drivers/data_port/espnow")
+list(APPEND incs "drivers/key_sys")
+
 list(APPEND incs "drivers/sertrf")
 list(APPEND incs "drivers/sertrf/protocol")
 list(APPEND incs "drivers/sertrf/protocol/mavlinkv2")
@@ -59,6 +61,11 @@ list(APPEND srcs "drivers/led_strip/led_strip.c")
 list(APPEND srcs "drivers/led_strip/led_strip_encoder.c")
 
 list(APPEND srcs "drivers/pin_io/pin_io.c")
+
+list(APPEND srcs "drivers/key_sys/key_sys.c")
+list(APPEND srcs "drivers/key_sys/key_sys_shell.c")
+
+
 
 if(CONFIG_BUILD_BLE)
 list(APPEND srcs "drivers/data_port/ble_spp/ble_spp_server.c")
