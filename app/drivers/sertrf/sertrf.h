@@ -10,6 +10,8 @@
 #include "tool.h"
 #include "ring_buffer.h"
 #include "../../config/app_config.h"
+#include "../../utils/ky_aes.h"
+#include "../../utils/ky_mac.h"
 
 #define FC_ADDRESS FC_F405_ADDRESS
 #define FC_F405_ADDRESS "0x08000000"

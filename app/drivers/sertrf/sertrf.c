@@ -19,7 +19,7 @@ void sertrf_init(void)
     //获取加密后的efuse MAC 地址
     if(!esp_efuse_mac_get_default_id(sertrf.efuse_mac))
     {
-        sertrf_aes_ctr_encrypt(sertrf.efuse_mac, 6, sertrf.efuse_mac_encrypt);
+        ky_aes_ctr_encrypt(sertrf.efuse_mac, 6, sertrf.efuse_mac_encrypt, NULL);
     }
     // 将mac绑定到产商数据中
     device_set_vendor_data(&sertrf.device, sertrf.efuse_mac);

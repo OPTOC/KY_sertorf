@@ -1,5 +1,5 @@
 #include "tool.h"
-
+#include "../../utils/ky_mac.h"
 uint8_t efuse_mac[6];
 int time_out(uint32_t* time_start, uint32_t timeout_ms)
 {
@@ -85,15 +85,15 @@ void aes_test(void)
         SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
     
     uint8_t efuse_mac_encrypt[6] = {0};
-    sertrf_aes_ctr_encrypt(efuse_mac, 6, efuse_mac_encrypt);
+    sertrf_aes_ctr_encrypt(efuse_mac, 6, efuse_mac_encrypt, NULL);
     SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac_encrypt[0], efuse_mac_encrypt[1], efuse_mac_encrypt[2], efuse_mac_encrypt[3], efuse_mac_encrypt[4], efuse_mac_encrypt[5]);
 
     uint8_t efuse_mac_decrypt[6] = {0};
-    sertrf_aes_ctr_decrypt(efuse_mac_encrypt, 6, efuse_mac_decrypt);
+    sertrf_aes_ctr_decrypt(efuse_mac_encrypt, 6, efuse_mac_decrypt, NULL);
     SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n", efuse_mac_decrypt[0], efuse_mac_decrypt[1], efuse_mac_decrypt[2], efuse_mac_decrypt[3], efuse_mac_decrypt[4], efuse_mac_decrypt[5]);
 }
 
-void sertrf_aes_ctr_encrypt(uint8_t *data, uint32_t len,uint8_t* output)
+void sertrf_aes_ctr_encrypt(uint8_t *data, uint32_t len,uint8_t* output, uint8_t *key_custom)
 {
     size_t nc_off = 0;
     unsigned char nonce_counter[16] = {0}; // 初始计数器块 (可用随机数 + 计数)
@@ -101,6 +101,10 @@ void sertrf_aes_ctr_encrypt(uint8_t *data, uint32_t len,uint8_t* output)
 
     const unsigned char key[16] = PRIVATE_KEY; // 128-bit key
 
+    if(key_custom != NULL)
+    {
+        memcpy((void*)key, key_custom, 16);
+    }
     mbedtls_aes_context aes;
     mbedtls_aes_init(&aes);
     mbedtls_aes_setkey_enc(&aes, key, 128);
@@ -110,14 +114,17 @@ void sertrf_aes_ctr_encrypt(uint8_t *data, uint32_t len,uint8_t* output)
                           nonce_counter, stream_block, data, output);
     mbedtls_aes_free(&aes);
 }
-void sertrf_aes_ctr_decrypt(uint8_t *data, uint32_t len,uint8_t* output)
+void sertrf_aes_ctr_decrypt(uint8_t *data, uint32_t len,uint8_t* output, uint8_t *key_custom)
 {
     size_t nc_off = 0;
     unsigned char nonce_counter[16] = {0}; // 初始计数器块 (可用随机数 + 计数)
     unsigned char stream_block[16] = {0};  // 内部缓冲
 
     const unsigned char key[16] = PRIVATE_KEY; // 128-bit key
-
+    if(key_custom != NULL)
+    {
+        memcpy((void*)key, key_custom, 16);
+    }
     mbedtls_aes_context aes;
     mbedtls_aes_init(&aes);
     mbedtls_aes_setkey_enc(&aes, key, 128);
@@ -126,15 +133,15 @@ void sertrf_aes_ctr_decrypt(uint8_t *data, uint32_t len,uint8_t* output)
                           nonce_counter, stream_block, data, output);
     mbedtls_aes_free(&aes);
 }
-esp_err_t esp_efuse_mac_get_default_id(uint8_t *mac)
-{
-    esp_err_t err = esp_efuse_mac_get_default(mac);
-    if (err != ESP_OK) {
-        return err;
-    }
-#if CONFIG_SOC_IEEE802154_SUPPORTED
-    return insert_mac_ext_into_mac(mac);
-#else
-    return ESP_OK;
-#endif
-}
+// esp_err_t esp_efuse_mac_get_default_id(uint8_t *mac)
+// {
+//     esp_err_t err = esp_efuse_mac_get_default(mac);
+//     if (err != ESP_OK) {
+//         return err;
+//     }
+// #if CONFIG_SOC_IEEE802154_SUPPORTED
+//     return insert_mac_ext_into_mac(mac);
+// #else
+//     return ESP_OK;
+// #endif
+// }
