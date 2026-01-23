@@ -1,0 +1,65 @@
+#pragma once
+
+#include "os/os.h"
+#include "sys_log.h"
+#include "os/os_common.h"
+#include "esp_log.h"
+
+#include "activate_key.h"
+#include "../../config/app_config.h"
+#include "../led_strip/led_strip.h"
+#include "../data_port/espnow/espnow_onetomany_slave.h"
+#include "../data_port/espnow/espnow_onetomany_master.h"
+#include "../data_port/uart/uart_port.h"
+#include "../data_port/sb_data_port.h"
+#include "../../utils/ky_aes.h"
+#include "../../utils/ky_mac.h"
+#include "../../utils/crc.h"
+#define ACTIVATE_internal_KEY "coyifsx23fdxzad" // 内部加密KEY
+#define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
+#define ESPNOW_BROADCAST_CYCLE_S 1  // 广播周期，单位s
+typedef struct 
+{
+    os_thread_t factory_slave_thread;         
+    // efuse MAC 地址
+    uint8_t efuse_mac[6];
+    uint8_t efuse_mac_encrypt[6];
+    uint8_t efuse_mac_decrypt[6];
+
+    sb_data_port_t* espnow_slave_port;
+}activate_slave_t;
+
+
+typedef struct __attribute__((packed))
+{
+    uint8_t header;
+    uint8_t mac[6];
+    uint16_t crc;
+}activate_master_sendapp_t;
+
+typedef struct
+{
+    os_thread_t factory_master_thread;
+    // efuse MAC 地址
+    uint8_t efuse_mac[6];
+    uint8_t efuse_mac_encrypt[6];
+    uint8_t efuse_mac_decrypt[6];
+
+    activate_master_sendapp_t send_app_data;
+
+    sb_data_port_t* espnow_master_port; // 用于主从机通讯
+    sb_data_port_t* uart_port;          // 用于与APP通讯
+    bool is_paused;                     // 暂停标志
+}activate_master_t;
+
+int activate_slave_init(void);
+
+void activate_slave_start(void);
+
+int activate_master_init(void);
+
+void activate_master_start(void);
+
+int activate_master_sotp(void);
+
+int activate_master_deinit(void);

@@ -8,6 +8,7 @@ list(APPEND incs "../components/system/source/shell")
 list(APPEND incs "drivers/data_port/ble_spp")
 list(APPEND incs "drivers/data_port/socket_inet")
 list(APPEND incs "drivers/data_port/espnow")
+list(APPEND incs "drivers/activate")
 list(APPEND incs "drivers/key_sys")
 
 list(APPEND incs "drivers/sertrf")
@@ -67,7 +68,9 @@ list(APPEND srcs "drivers/pin_io/pin_io.c")
 list(APPEND srcs "drivers/key_sys/key_sys.c")
 list(APPEND srcs "drivers/key_sys/key_sys_shell.c")
 
-
+list(APPEND srcs "drivers/activate/activate.c")
+list(APPEND srcs "drivers/activate/activate_shell.c")
+list(APPEND srcs "drivers/activate/activate_key.c")
 
 if(CONFIG_BUILD_BLE)
 list(APPEND srcs "drivers/data_port/ble_spp/ble_spp_server.c")

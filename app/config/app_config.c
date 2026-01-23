@@ -571,6 +571,28 @@ int app_cfg_set_gyro_heat_value(uint8_t value)
     app_cfg_do_save(100);
     return 0;
 }
+int app_cfg_set_factory_activation_value(uint8_t value)
+{
+    if (value > 60)
+    {
+        return -1;
+    }
+    s_cfg_app.factory_activation = value;
+    app_cfg_do_save(100);
+    // 保存后应该重启
+    return 0;
+}
+int app_cfg_set_user_activation_value(uint8_t value)
+{
+    if (value > 60)
+    {
+        return -1;
+    }
+    s_cfg_app.user_activation = value;
+    app_cfg_do_save(100);
+    // 保存后应该重启
+    return 0;
+}
 
 int app_cfg_set_bat_led_color(uint32_t color)
 {

@@ -127,6 +127,9 @@ typedef struct // 设备配置统一数据结构
 
     uint8_t gyro_heat_value; // 陀螺仪加热值,单位温度,0为关闭,最大值为80℃
 
+    uint8_t factory_activation; // 工厂激活标志位
+    uint8_t user_activation;    // 用户激活标志位
+    uint8_t reserve_8[2];       // 预留字节对齐
     struct
     {
         bool temp_log_on : 1;       // 温度日志开关
@@ -139,7 +142,7 @@ typedef struct // 设备配置统一数据结构
     uint8_t ble_mac_index;     // 记录当前通过 BLE 连接过的 APP 的 MAC 地址的序号
     uint8_t ble_mac_tab[6][6]; // 记录当前通过 BLE 连接过的 APP 的 MAC 地址, 6 个 MAC 地址，每个 MAC 地址 6 字节,判断是否 APP 设备连接,用于决定是否停止对飞控状态监测
 
-    uint32_t reserve[25]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
+    uint32_t reserve[24]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
 
     uint32_t crc32; // 校验数据（可放于任何位置）
 } cfg_app_t;
@@ -194,5 +197,8 @@ int app_cfg_set_temp_log_on(bool sw);
 int app_cfg_set_temp_log_index(uint8_t index);
 
 int app_cfg_set_gyro_heat_value(uint8_t value);
+
+int app_cfg_set_factory_activation_value(uint8_t value);
+int app_cfg_set_user_activation_value(uint8_t value);
 
 int app_cfg_set_bat_led_color(uint32_t color);

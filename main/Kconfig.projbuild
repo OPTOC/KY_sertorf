@@ -32,6 +32,8 @@ menu "APP 配置"
 		config BOARD_NAME_SERTRFSB_ESP32S3
 		bool "快蜂ESP32S3 开发串口转射频"
 		
+		config BOARD_NAME_ACTIVATION_ESP32S3
+		bool "激活工具"
 	endchoice
 
 	# 选择产品描述符
