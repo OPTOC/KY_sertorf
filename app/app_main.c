@@ -21,6 +21,10 @@
 #include "drivers/ws2812_spi/ws2812_spi.h"
 #include "drivers/ws2812_spi/ws2812_spi_shell.h"
 #include "drivers/sertrf/sertrf.h"
+#include "drivers/activate/activate_shell.h"
+#include "drivers/activate/activate.h"
+#include "drivers/data_port/espnow/espnow_shell.h"
+#include "drivers/key_sys/key_sys_shell.h"
 /* 通用模块 */
 #include "button/button.h"
 
@@ -66,8 +70,21 @@ void work_app_main(void *arg)
     /* 初始化按键检测和控制 */
     // btn_attach(&g_cfg_board->key_reset, _change_mode_event_button, EVENT_PRESS_UP | EVENT_PRESS_DOWN | EVENT_LONG_PRESS_HOLD);
 
-    sertrf_init();
-
+    // sertrf_init();
+    // espnow_strip_shell_register();
+    // activate_shell_register();
+    // key_sys_shell_register();
+#if( defined(CONFIG_BOARD_NAME_ACTIVATION_ESP32S3) && (CONFIG_BOARD_NAME_ACTIVATION_ESP32S3 == 1) )
+    // activate_master_init();
+    activate_shell_register();
+#else
+if(g_cfg_app->factory_activation){
+        sertrf_init();
+    } else {
+        activate_slave_init();
+    }
+#endif
+    
     /* 启动 shell */
     os_thread_sleep(100);
     shell_start(_vset_cb);
