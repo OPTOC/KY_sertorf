@@ -19,7 +19,10 @@ menu "APP 配置"
 		
 		config BOARD_NAME_SEELRS_ESP32C3
 		bool "ESP32C3_ELRS 开发串口转射频"
-
+		
+		config BOARD_NAME_SEMIND_ESP32C3
+		bool "ESP32C3_MIND 开发串口转射频"
+		
 		config BOARD_NAME_SERTRF_ESP32C3
 		bool "ESP32C3 开发串口转射频"
 
