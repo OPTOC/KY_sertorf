@@ -37,7 +37,7 @@ static cfg_board_t const s_cfg_board_default = {
     .fc_boot = {.pin = 6, .en_lev = 0},  
     .fc_reset = {.pin = 5, .en_lev = 1}, 
 
-    .fc_reset_mode = 1,
+    .fc_reset_mode = 0,
 };
 
 #endif

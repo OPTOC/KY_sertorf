@@ -23,6 +23,10 @@ menu "APP 配置"
 		config BOARD_NAME_SESRST_ESP32C3
 		bool "ESP32C3_SESRST 软复位C3模块"
 	
+		
+		config BOARD_NAME_SEMIND_ESP32C3
+		bool "ESP32C3_MIND 开发串口转射频"
+		
 		config BOARD_NAME_SERTRF_ESP32C3
 		bool "ESP32C3 开发串口转射频"
 
