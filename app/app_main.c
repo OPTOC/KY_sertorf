@@ -78,7 +78,7 @@ void work_app_main(void *arg)
     // activate_master_init();
     activate_shell_register();
 #else
-if(g_cfg_app->factory_activation){
+if(!Verify_mac_data()){
         sertrf_init();
     } else {
         activate_slave_init();

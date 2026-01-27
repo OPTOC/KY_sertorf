@@ -571,13 +571,17 @@ int app_cfg_set_gyro_heat_value(uint8_t value)
     app_cfg_do_save(100);
     return 0;
 }
-int app_cfg_set_factory_activation_value(uint8_t value)
+int app_cfg_set_factory_activation_value(uint8_t value, const uint8_t mac[6])
 {
     if (value > 60)
     {
         return -1;
     }
     s_cfg_app.factory_activation = value;
+    if(mac != NULL)
+        memcpy(s_cfg_app.factory_activation_mac, mac, 6);
+    else 
+        memset(s_cfg_app.factory_activation_mac, 0, 6);
     app_cfg_do_save(100);
     // 保存后应该重启
     return 0;

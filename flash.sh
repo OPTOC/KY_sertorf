@@ -1,7 +1,7 @@
 #!/bin/sh
 python -m esptool \
   --chip esp32c3 \
-  -p /dev/ttyACM0 \
+  -p $1 \
   -b 460800 \
   --before default_reset \
   --after no_reset \

@@ -63,3 +63,7 @@ void activate_master_start(void);
 int activate_master_sotp(void);
 
 int activate_master_deinit(void);
+
+
+
+int8_t Verify_mac_data();

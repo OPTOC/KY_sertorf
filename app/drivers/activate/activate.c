@@ -66,7 +66,7 @@ void factory_slave_thread(void *arg)
             {
                 SYS_LOG_INF("Factory activated successfully!");
                 // 将工厂标志位置 为 1
-                app_cfg_set_factory_activation_value(true);
+                app_cfg_set_factory_activation_value(true,activate_slave.efuse_mac_decrypt);
                 // RGB灯显示激活成功
                 rf_rgb_color_change(0,RGB_COLOR_YELLOW);
                 rf_rgb_update_cyle(0,1000);
@@ -245,4 +245,21 @@ void activate_master_start(void)
                      NULL,
                      4096,
                      3);
+}
+
+
+
+
+int8_t Verify_mac_data()
+{
+    uint8_t efuse_mac[6], factory_activation_mac[6];
+    //获取加密后的efuse MAC 地址
+    if(!esp_efuse_mac_get_default_id(efuse_mac))
+    {
+        ky_aes_ctr_encrypt(efuse_mac, 6, factory_activation_mac, (uint8_t *)ACTIVATE_internal_KEY);
+    }
+    if(g_cfg_app->factory_activation == true && memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, 6) == 0)
+        return 0;
+    
+    return -1;
 }
