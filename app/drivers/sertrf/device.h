@@ -153,6 +153,13 @@ typedef struct
  */
 uint8_t device_init(device_t *port);
 /**
+ * @brief 启动设备端口
+ * 
+ * @param port 由对应的驱动提供的绑定接口获得的句柄
+ * @retval 0 成功
+ */
+int device_port_start(device_t *port);
+/**
  * @brief 设置device的参数ID数据
  */
 void device_set_vendor_data(device_t *port,uint8_t* mac_address);

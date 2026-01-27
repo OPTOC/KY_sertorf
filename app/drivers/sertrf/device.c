@@ -73,6 +73,67 @@ uint8_t device_init(device_t *port)
     // 赋值全局变量 RF开关
     rf_flag_off_overall = &port->rf_flag_off;
 
+    if(device_port_start(port))
+    {
+        SYS_LOG_WRN("device port start error");
+        return 1;
+    }
+
+    return DEVICE_OK;
+}
+int device_port_start(device_t *port)
+{
+#if UART_ENABLE
+    if(port->init_device.uart_port == NULL)
+    {
+        SYS_LOG_WRN("uart init error");
+        return 1;
+    }
+    if(sb_data_port_start(port->init_device.uart_port))
+    {
+        SYS_LOG_WRN("uart start error");
+        return 1;
+    }
+    os_thread_sleep(500);
+#endif
+#if BLE_ENABLE
+    if(port->init_device.ble_spp_server_cmd == NULL || port->init_device.ble_spp_server_val == NULL)
+    {
+        SYS_LOG_WRN("ble init error");
+        return 1;
+    }
+    if(sb_data_port_start(port->init_device.ble_spp_server_cmd))
+    {
+        SYS_LOG_WRN("ble cmd start error");
+        return 1;
+    }
+    if(sb_data_port_start(port->init_device.ble_spp_server_val))
+    {
+        SYS_LOG_WRN("ble val start error");
+        return 1;
+    }
+    os_thread_sleep(500);
+#endif
+#if WIFI_ENABLE
+    if (port->init_device.wifi_tcp)
+    {
+        sb_data_port_start(port->init_device.wifi_tcp);
+    }
+    if (port->init_device.wifi_udp)
+    {
+        sb_data_port_start(port->init_device.wifi_udp);
+    }
+    
+    wifi_mode_switch(&port->init_device);
+    os_thread_sleep(500);
+#endif
+#if USB_ENABLE
+    if (port->init_device.usb_port)
+    {
+        sb_data_port_start(port->init_device.usb_port);
+    }
+    os_thread_sleep(500);
+#endif
     return DEVICE_OK;
 }
 void device_set_vendor_data(device_t *port,uint8_t* mac_address)
@@ -101,16 +162,16 @@ uint8_t uart_init(init_device_t *port)
     // port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 1024, 0, NULL);
     port->uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 2048, 0, NULL);
 
-    if(port->uart_port == NULL)
-    {
-        SYS_LOG_WRN("uart init error");
-        return 1;
-    }
-    if(sb_data_port_start(port->uart_port))
-    {
-        SYS_LOG_WRN("uart start error");
-        return 1;
-    }
+    // if(port->uart_port == NULL)
+    // {
+    //     SYS_LOG_WRN("uart init error");
+    //     return 1;
+    // }
+    // if(sb_data_port_start(port->uart_port))
+    // {
+    //     SYS_LOG_WRN("uart start error");
+    //     return 1;
+    // }
     return DEVICE_OK;
 }
 /******************************BLE相关开始***************************************/
@@ -162,21 +223,21 @@ uint8_t ble_init(init_device_t *port)
     port->ble_spp_server_cmd = ble_server_port_bind_cmd(0x2000, NULL);
     port->ble_spp_server_val = ble_server_port_bind_val(0x400, NULL);
 
-    if(port->ble_spp_server_cmd == NULL || port->ble_spp_server_val == NULL)
-    {
-        SYS_LOG_WRN("ble init error");
-        return 1;
-    }
-    if(sb_data_port_start(port->ble_spp_server_cmd))
-    {
-        SYS_LOG_WRN("ble cmd start error");
-        return 1;
-    }
-    if(sb_data_port_start(port->ble_spp_server_val))
-    {
-        SYS_LOG_WRN("ble val start error");
-        return 1;
-    }
+    // if(port->ble_spp_server_cmd == NULL || port->ble_spp_server_val == NULL)
+    // {
+    //     SYS_LOG_WRN("ble init error");
+    //     return 1;
+    // }
+    // if(sb_data_port_start(port->ble_spp_server_cmd))
+    // {
+    //     SYS_LOG_WRN("ble cmd start error");
+    //     return 1;
+    // }
+    // if(sb_data_port_start(port->ble_spp_server_val))
+    // {
+    //     SYS_LOG_WRN("ble val start error");
+    //     return 1;
+    // }
 
     return DEVICE_OK;
 }
@@ -316,16 +377,6 @@ uint8_t wifi_init(init_device_t *port)
 
     port->wifi_udp = socket_inet_server_bind_udp(14550, &bind_param);
 
-    if (port->wifi_tcp)
-    {
-        sb_data_port_start(port->wifi_tcp);
-    }
-    if (port->wifi_udp)
-    {
-        sb_data_port_start(port->wifi_udp);
-    }
-    
-    wifi_mode_switch(port);
 
     // wifi_start();
     return DEVICE_OK;
@@ -389,10 +440,10 @@ uint8_t usb_init(init_device_t *port)
     usb_host_init(&port->usb_dev);
     port->usb_port = usbport_bind(NULL);
 
-    if (port->usb_port)
-    {
-        sb_data_port_start(port->usb_port);
-    }
+    // if (port->usb_port)
+    // {
+    //     sb_data_port_start(port->usb_port);
+    // }
 #endif
     return DEVICE_OK;
 }
