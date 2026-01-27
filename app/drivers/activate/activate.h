@@ -15,8 +15,8 @@
 #include "../../utils/ky_aes.h"
 #include "../../utils/ky_mac.h"
 #include "../../utils/crc.h"
-#define ACTIVATE_internal_KEY "coyifsx23fdxzad" // 内部加密KEY
-#define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
+// #define ACTIVATE_internal_KEY "coyifsx23fdxzad" // 内部加密KEY
+// #define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
 #define ESPNOW_BROADCAST_CYCLE_S 1  // 广播周期，单位s
 typedef struct 
 {
