@@ -170,7 +170,7 @@ protocol_status_e get_protocol_status(void)
         protocol.protocol_status = PROTOCOL_STATUS_TYPE_IDLE;
     } else if(protocol.analysis_sussess_count == 0)
     {   
-        protocol.pro_type = PROTOCOL_IDLE; // 没有数据了，需要将协议重新置为空
+        // protocol.pro_type = PROTOCOL_IDLE; // 没有数据了，需要将协议重新置为空
         protocol.protocol_status = PROTOCOL_STATUS_NO_DATA;
     }
 
