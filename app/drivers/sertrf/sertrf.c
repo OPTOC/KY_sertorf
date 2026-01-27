@@ -119,9 +119,15 @@ void embedded_thread(void* arg)
             // SYS_LOG_INF("data : %s", data);
             // 如果是模块请求的MSP响应，则不转发给APP
             extern protocol_t protocol;
-            if(!protocol.module_msp_response_flag)
-            {
+            if(1 || !protocol.module_msp_response_flag ){
+
                 pc_device_write(&sertrf.device, data, embedded_size);
+            } else {
+                // for(size_t i = 0; i < embedded_size; i++)
+                // {
+                //    printf("%02X", data[i]);
+                // }
+                // printf("\n");
             }
             // 清除标志
             protocol.module_msp_response_flag = 0;
@@ -187,7 +193,7 @@ void pc_thread(void* arg)
                 embedded_device_write(&sertrf.device, data, pc_size);
         }
 
-        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag)
+        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag && sertrf.device.connect_pc != CONNECT_BLE)
             get_fc_status();
             
         // printf_chill_time(10,1000);
