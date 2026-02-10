@@ -42,6 +42,7 @@ static cfg_board_t const s_cfg_board_default = {
     .usb_switch = {.pin = 18, .en_lev = 1},
 
     .fc_reset_mode = 0, // 飞控复位模式，0表示软复位 1表示硬复位
+    .enableModuleTerminal = 1,  // 0表示不开启，1表示开启
 };
 
 #endif

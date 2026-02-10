@@ -127,4 +127,6 @@ idf_component_register(
         usb
         fatfs
         vfs
+        sal
+        lib
     )

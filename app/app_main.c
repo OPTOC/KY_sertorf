@@ -86,8 +86,11 @@ if(!Verify_mac_data()){
 #endif
     
     /* 启动 shell */
-    os_thread_sleep(100);
-    shell_start(_vset_cb);
+    if(g_cfg_board->enableModuleTerminal)
+    {
+        os_thread_sleep(100);
+        shell_start(_vset_cb);
+    }
     SYS_LOG_DBG("app start");
 }
 

@@ -236,7 +236,7 @@ void factory_master_thread(void *arg)
         activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
 
         sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
-        os_thread_sleep(1000);
+        os_thread_sleep(5000);
     }
 }
 void activate_master_start(void)
