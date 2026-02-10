@@ -222,6 +222,10 @@ void app_thread(void* arg)
 
                 sertrf.resend_device.handle_flag = 0;//标志位清零
                 break;
+            case RESEND_CMD_GET_MAC:    // 发送MAC地址 用于判断模块是否为合法模块
+                resend_send_data(&sertrf.resend_device, RESEND_CMD_GET_MAC, sertrf.efuse_mac, 6, 1000);
+                sertrf.resend_device.handle_flag = 0;//标志位清零
+            break;
             case RESEND_CMD_OTA_GET_PARAM:
                 SYS_LOG_DBG("RESEND_CMD_OTA_GET_PARAM\r\n");
                 ota_parm_t ota_parm;
@@ -459,7 +463,7 @@ void pc_link_rgb_color(device_t* device)
                     new_color = WIFI_AP_COLOR;
                 else
                     new_color = WIFI_STA_COLOR;
-
+                
                 break;
             }
             case CONNECT_BLE:
@@ -532,6 +536,9 @@ void resend_user_parse(void *resend_device)
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             os_thread_sleep(1000);
             esp_restart();
+            break;
+        case RESEND_CMD_GET_MAC:
+
             break;
         case RESEND_CMD_OTA_GET_PARAM:
         {

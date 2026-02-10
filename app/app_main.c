@@ -74,16 +74,16 @@ void work_app_main(void *arg)
     // espnow_strip_shell_register();
     // activate_shell_register();
     // key_sys_shell_register();
-#if( defined(CONFIG_BOARD_NAME_ACTIVATION_ESP32S3) && (CONFIG_BOARD_NAME_ACTIVATION_ESP32S3 == 1) )
-    // activate_master_init();
-    activate_shell_register();
-#else
-if(!Verify_mac_data()){
+// #if( defined(CONFIG_BOARD_NAME_ACTIVATION_ESP32S3) && (CONFIG_BOARD_NAME_ACTIVATION_ESP32S3 == 1) )
+//     // activate_master_init();
+//     activate_shell_register();
+// #else
+// if(!Verify_mac_data()){
         sertrf_init();
-    } else {
-        activate_slave_init();
-    }
-#endif
+//     } else {
+//         activate_slave_init();
+//     }
+// #endif
     
     /* 启动 shell */
     if(g_cfg_board->enableModuleTerminal)

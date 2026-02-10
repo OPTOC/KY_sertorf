@@ -36,6 +36,9 @@ menu "APP 配置"
 		config BOARD_NAME_SERTRFSB_ESP32S3
 		bool "快蜂ESP32S3 开发串口转射频"
 		
+		config BOARD_NAME_EXTESE_ESP32C3
+		bool "发布版 CoreWing Wireless USB Extender SE"
+
 		config BOARD_NAME_ACTIVATION_ESP32S3
 		bool "激活工具"
 	endchoice
@@ -62,6 +65,10 @@ menu "APP 配置"
 			bool "识别号: SERTRF 开发串口转射频中"
 			help
 				仅用于开发示例的产品描述符
+		
+		config PRODUCT_ID_EXTESE
+			bool "识别号: EXTESE 蓝牙无线调参板发布"
+			
 	endchoice
 
 	menuconfig CAP_LED_STRIP

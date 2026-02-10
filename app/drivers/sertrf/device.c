@@ -338,7 +338,7 @@ uint8_t wifi_init(init_device_t *port)
             .ip_v4 = {0},
             .gw_v4 = {0},
             .mask_v4 = {255, 255, 255, 0},
-            .max_connection = 1,
+            .max_connection = 1, // 最大允许连接个数为 
             .connect_cb = wifi_ap_connect_handler,
         },
         .sta = {
@@ -365,7 +365,7 @@ uint8_t wifi_init(init_device_t *port)
     // 初始化socket
     socket_inet_init();
 
-    port->tcp_listen = socket_inet_server_listen_tcp(4278, 2, wifi_event_handler);
+    port->tcp_listen = socket_inet_server_listen_tcp(g_cfg_app->tcp_port_command, 2, wifi_event_handler);
 
     socket_server_bind_t bind_param = {
         .rx_buf_size = 0x1000,
@@ -375,7 +375,7 @@ uint8_t wifi_init(init_device_t *port)
 
     port->wifi_tcp = socket_inet_server_bind_tcp(port->tcp_listen, &bind_param);
 
-    port->wifi_udp = socket_inet_server_bind_udp(14550, &bind_param);
+    port->wifi_udp = socket_inet_server_bind_udp(g_cfg_app->udp_port_passthrough_broadcast, &bind_param);
 
 
     // wifi_start();

@@ -41,6 +41,9 @@ typedef enum
     RESEND_CMD_OTA_DATA = 0x012,        // OTA数据包
     RESEND_CMD_OTA_END = 0x013,         // OTA结束包
 
+    RESEND_CMD_GET_MAC = 0x015,         // 获取设备MAC地址包
+    
+
     RESEND_CMD_FC_ISP_GET_PARAM = 0x020,// 获取飞控ISP参数包
     RESEND_CMD_FC_ISP_START = 0x021,    // 飞控ISP开始包
     RESEND_CMD_FC_ISP_DATA = 0x022,     // 飞控ISP数据包

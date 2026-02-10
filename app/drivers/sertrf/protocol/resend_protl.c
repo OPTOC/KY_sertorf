@@ -260,6 +260,9 @@ int resend_parse_data(resend_device_t *resend_device)
         case RESEND_CMD_DATA_ACK:
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
+        case RESEND_CMD_GET_MAC:
+            resend_device->handle_flag = RESEND_CMD_GET_MAC;
+            break;
         case RESEND_CMD_OTA_GET_PARAM:
             //针对OTA的应答
             resend_device->status.ack_flag = 0;
