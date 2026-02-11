@@ -256,12 +256,15 @@ void task_thread(void* arg)
         size_t start_time = os_get_sys_time();
         pc_link_rgb_color(&sertrf.device);
         // 问题显示RGB灯
-        if(sertrf.device.connect_pc > DISCONNECT)
+        if(1 || sertrf.device.connect_pc > DISCONNECT)
         {
             static size_t end_time = 0;
             if(start_time - end_time > 2000)
             {
                 sertrf.fc_protocol_status = get_protocol_status();
+
+                if(sertrf.force_update) // 强烧模式，不管APP连接状态如何，都显示为正在升级
+                    sertrf.fc_protocol_status = PROTOCOL_STATUS_IN_OTA;
 #if (CONFIG_IDF_TARGET_ESP32S3)
                 switch(sertrf.fc_protocol_status)
                 {
@@ -320,7 +323,7 @@ void task_thread(void* arg)
 #endif
         }
         // 飞控解锁并且模块未被连接的情况下，会断开射频
-        if(protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
+        if(0 && protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
             rf_stop(&sertrf.device);
         } else if(protocol.parse_data.arm == 0){
             rf_start(&sertrf.device);

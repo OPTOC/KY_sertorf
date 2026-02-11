@@ -145,6 +145,9 @@ void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t colo
             case RGB_COLOR_NONE:
                 memcpy(&led_strip->expression[ledChip_index], &rgb_color_none, sizeof(rgb_color_none));
                 break;
+            case RGB_COLOR_OFF:
+                memcpy(&led_strip->expression[ledChip_index], &rgb_color_none, sizeof(rgb_color_none));
+                break;
             case RGB_COLOR_RAD:
                 memcpy(&led_strip->expression[ledChip_index], &rgb_color_rad, sizeof(rgb_color_rad));
                 break;
@@ -212,7 +215,6 @@ void rgb_change(led_strip_t* led_strip,uint8_t ledChip_index)
     // 保证灯一直亮，以及翻转灯
     if(led_strip->toggle_enable[ledChip_index] == true || led_strip->expression[ledChip_index].toggle_flag == true)     
         led_strip->expression[ledChip_index].toggle_flag = !led_strip->expression[ledChip_index].toggle_flag;
-    
 }
 
 // 实现变色数值获取
@@ -359,6 +361,9 @@ void runningwater_init(led_strip_t* led_strip, uint8_t statr_index, uint8_t end_
             case RGB_COLOR_NONE:
                 memcpy(&led_strip->running_water_corlor, &rgb_color_none, sizeof(rgb_color_none));
                 break;
+            case RGB_COLOR_OFF:
+                memcpy(&led_strip->running_water_corlor, &rgb_color_none, sizeof(rgb_color_none));
+                break;
             case RGB_COLOR_RAD:
                 memcpy(&led_strip->running_water_corlor, &rgb_color_rad, sizeof(rgb_color_rad));
                 break;
@@ -459,7 +464,33 @@ void runningwater_processing(led_strip_t* led_strip, uint8_t ledChip_index)
     
 }
 
-/******************************按鍵闪烁提醒（目前只支持单个灯）********************************/
+    /******************************按鍵闪烁提醒（目前只支持单个灯）********************************/
+//单纯替换颜色和周期，保存颜色仍是旧的
+void rgb_Indicator_light_on_new(led_strip_t* led_strip, uint8_t ledChip_index, uint8_t color, uint16_t cyle)
+{
+    if(led_strip->flicker_flag[ledChip_index] == true) // 如果有先例，只更换颜色
+    {
+        led_strip->flicker_flag[ledChip_index] = false; // 先开启选择
+
+        if(led_strip->expression[ledChip_index].color_type != color)
+            rgb_color_change(led_strip,ledChip_index, color);
+        if(led_strip->rgb_change_cnt[ledChip_index] != cyle / WORD_TIME_MS - 1)
+            rgb_update_cyle(led_strip,ledChip_index, cyle);
+
+        led_strip->flicker_flag[ledChip_index] = true; // 最后关闭选择
+        return ;
+    }
+    // 进行数据备份
+    memcpy(&led_strip->expression_lat[ledChip_index], &led_strip->expression[ledChip_index], sizeof(rgb_color_t));
+    led_strip->rgb_change_cnt_lat[ledChip_index] = led_strip->rgb_change_cnt[ledChip_index];
+    led_strip->toggle_enable_lat[ledChip_index] = led_strip->toggle_enable[ledChip_index];
+    // 进行参数替换
+    rgb_color_change(led_strip,ledChip_index, color);
+    rgb_update_cyle(led_strip,ledChip_index, cyle);
+
+    // 闪烁要关闭其他操作
+    led_strip->flicker_flag[ledChip_index] = true;
+}
 void rgb_Indicator_light_on(led_strip_t* led_strip, uint8_t ledChip_index, uint8_t color, uint16_t cyle)
 {
     // 防止重复进入
@@ -510,9 +541,14 @@ void rf_rgb_color_change(uint8_t ledChip_index, uint8_t color)
 {
     rgb_color_change(&led_strip[0], ledChip_index, color);
 }
+void rf_rgb_Indicator_always_on( uint8_t ledChip_index, uint8_t color)
+{
+    rgb_Indicator_light_on_new(&led_strip[0], ledChip_index, color, 888);
+}
 void rf_rgb_Indicator_light_on( uint8_t ledChip_index, uint8_t color, uint16_t cyle)
 {
-    rgb_Indicator_light_on(&led_strip[0], ledChip_index, color, cyle);
+    // rgb_Indicator_light_on(&led_strip[0], ledChip_index, color, cyle);
+    rgb_Indicator_light_on_new(&led_strip[0], ledChip_index, color, cyle);
 }
 void rf_rgb_Indicator_light_off(uint8_t ledChip_index)
 {

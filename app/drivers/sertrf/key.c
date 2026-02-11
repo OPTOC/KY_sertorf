@@ -21,6 +21,7 @@ bool key_single_click = 0,key_press_down = 0,key_press_up = 0;
 static os_work_t work_handler_button;
 
 uint8_t key_flag = 1;
+uint8_t short_press = 0;
 // 用户在此处理按键事件
 static void my_button_handler(button_event_t evt) {
     switch (evt) {
@@ -39,23 +40,29 @@ static void my_button_handler(button_event_t evt) {
             // SYS_LOG_INF("[Event] SINGLE_CLICK"); 
             break;
         case EVT_DOUBLE_CLICK:        //双击
-            // SYS_LOG_INF("[Event] DOUBLE_CLICK"); 
+            SYS_LOG_INF("[Event] DOUBLE_CLICK"); 
             // sertrf_rf_switch(1);
             // aes_test();
             // key_test();
+            rf_rgb_Indicator_light_off(0);
+            short_press = 0;
             break;
         case EVT_LONG_PRESS:         //长按
             SYS_LOG_INF("[Event] LONG_PRESS");  
             // Examples_run();
             // DFU_firmware_upgrade_start();
             rf_rgb_Indicator_light_off(0);  //如果处理有变色，需要该函数先调用
+            app_cfg_set_rf_mode_change();
+            wifi_mode_switch(NULL);
             // sertrf_rf_switch(0);
+            short_press = 0;
             break;
         case EVT_SINGLE_LONG_PRESS:     //单击后长按
             rf_rgb_Indicator_light_off(0); 
-            app_cfg_set_rf_mode_change();
-            wifi_mode_switch(NULL);
+            // app_cfg_set_rf_mode_change();
+            // wifi_mode_switch(NULL);
             SYS_LOG_INF("[Event] SINGLE_LONG_PRESS"); 
+            short_press = 0;
             break;
         default: break;
     }
@@ -89,6 +96,11 @@ static void button_scan(button_t *btn) {
     switch (btn->state) {
     case 0: // 空闲->按下
         if (btn->stable_state) {
+            if(!short_press){ // 用于提示短按成功
+                rf_rgb_Indicator_always_on(0, RGB_COLOR_CYAN);
+                short_press = 1;
+                SYS_LOG_INF("short press");
+            }
             btn->callback(EVT_PRESS_DOWN);
             btn->tick_cnt = 0;
             btn->state = 1;
@@ -104,16 +116,16 @@ static void button_scan(button_t *btn) {
                 // 短按，统计点击次数
                 btn->click_count++;
                 btn->tick_cnt = 0;
-                btn->state = 2; // 等待双击
+                    btn->state = 2; // 等待双击
             } else {
                 // 长按释放
                 btn->callback(EVT_LONG_PRESS);
                 btn->click_count = 0;
                 btn->state = 0;
             }
-        } else if (btn->tick_cnt >= LONG_PRESS_TICKS) {
+        } else if (btn->tick_cnt >= LONG_PRESS_TICKS) { // 单次长按
             //长按开始 长按后提示
-            rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
+            rf_rgb_Indicator_light_on(0, RGB_COLOR_YELLOW, 50);
             // 可加 EVT_LONG_PRESS_START 如需区分开始和持续
         }
         break;
@@ -142,7 +154,7 @@ static void button_scan(button_t *btn) {
         // 单击长按后提示
         if(btn->tick_cnt > LONG_PRESS_TICKS)
         {
-            rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
+            rf_rgb_Indicator_light_on(0, RGB_COLOR_YELLOW, 50);
         }
         if (!btn->stable_state) {
             // 第二次松开 -> 双击
@@ -180,7 +192,7 @@ static bool read_button_pin(void) {
 void _work_button(void *arg) {
     if(key_flag)
         button_scan(&btn);
-    os_work_later(20);
+    os_work_later(SCAN_INTERVAL_US / 1000);
 }
 
 void button_work_init() {

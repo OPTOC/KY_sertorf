@@ -30,7 +30,7 @@ typedef void (*button_cb_t)(button_event_t evt);
 
 // 配置参数
 #define DEBOUNCE_TICKS      3       // 连续3次读到新值才确认变化
-#define LONG_PRESS_TICKS    100     // 100*SCAN_INTERVAL_US >=1s 触发长按阈值
+#define LONG_PRESS_TICKS    300     // 100*SCAN_INTERVAL_US >=1s 触发长按阈值
 #define DOUBLE_CLICK_WINDOW 30      // 30*SCAN_INTERVAL_US <=300ms 双击间隔窗口
 #define SCAN_INTERVAL_US    10000   // 10ms 扫描一次
 

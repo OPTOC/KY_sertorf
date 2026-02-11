@@ -19,7 +19,7 @@
 
 #define DATA_HANDLE_BUFFER_SIZE 4096
 
-#define RF_OFF_COLOR RGB_COLOR_NONE                             //关闭射频灯的颜色指示
+#define RF_OFF_COLOR RGB_COLOR_OFF                             //关闭射频灯的颜色指示
 #define WIFI_AP_COLOR RGB_COLOR_WHITE                           //连接WIFI AP模式指示
 #define WIFI_STA_COLOR RGB_COLOR_PURPLE                         //连接WIFI STA模式指示
 #define BLE_COLOR RGB_COLOR_GREEN                               //连接BLE模式指示

@@ -32,6 +32,7 @@ typedef struct rgb_color_s
 typedef enum
 {
     RGB_COLOR_NONE = 0,
+    RGB_COLOR_OFF,
     RGB_COLOR_RAD,
     RGB_COLOR_ORANGE,
     RGB_COLOR_YELLOW,
@@ -152,6 +153,7 @@ void runningwater_processing(led_strip_t* led_strip, uint8_t ledChip_index);
 void rf_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue);
 void rf_rgb_update_cyle(uint8_t ledChip_index, uint16_t cyle);
 void rf_rgb_color_change(uint8_t ledChip_index, uint8_t color);
+void rf_rgb_Indicator_always_on( uint8_t ledChip_index, uint8_t color);
 void rf_rgb_Indicator_light_on( uint8_t ledChip_index, uint8_t color, uint16_t cyle);
 void rf_rgb_Indicator_light_off(uint8_t ledChip_index);
 void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue);
