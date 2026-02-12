@@ -51,7 +51,7 @@ static uint32_t s_val_fifo_cnt;   // 用于限制 fifo 申请的次数
 static os_fifo_t s_val_fifo_hdl;  // 数据通道的缓存队列句柄
 static struct
 {
-    char device_name[20];                                  // 设备名
+    char device_name[30];                                  // 设备名
     ble_server_gen_manufacturer_data_cb manufacturer_data; // 回调函数，生成 manufacturer[20]
     ble_server_connect_cb connect_cb;                      // 回调函数， NULL 值可用
 } s_init_param;                                            // 初始化参数

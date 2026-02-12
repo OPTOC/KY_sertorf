@@ -37,7 +37,9 @@ static void my_button_handler(button_event_t evt) {
             break;
         case EVT_SINGLE_CLICK:       //单击
             key_single_click = true;
-            // SYS_LOG_INF("[Event] SINGLE_CLICK"); 
+            SYS_LOG_INF("[Event] SINGLE_CLICK"); 
+            rf_rgb_Indicator_light_off(0);
+            short_press = 0;
             break;
         case EVT_DOUBLE_CLICK:        //双击
             SYS_LOG_INF("[Event] DOUBLE_CLICK"); 
