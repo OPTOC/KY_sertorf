@@ -308,6 +308,14 @@ void task_thread(void* arg)
                     default:
                         break;
                 }
+            // 当连接蓝牙，并且飞控通讯正常 ，改为橙灯常亮
+            if(sertrf.fc_protocol_status == PROTOCOL_STATUS_OK){
+                rf_rgb_update_cyle(1,888);
+            } else if(sertrf.fc_protocol_status == PROTOCOL_STATUS_IN_OTA){
+                rf_rgb_update_cyle(1,100);
+            } else {
+                rf_rgb_update_cyle(1,500);
+            }
 #endif
                 end_time = os_get_sys_time();
                 // show_tasks();
@@ -436,7 +444,8 @@ void pc_link_rgb_color(device_t* device)
 {
     static uint8_t last_connect = 255, last_wifi_mode = 0;
     uint8_t new_color = 0;
-    if(device->connect_pc != last_connect || last_wifi_mode != device->init_device.wifi_mode)
+    // 原先需要连接状态或者wifi模式改变才更新RGB灯颜色，现在改为每次都更新，解决有时候状态改变了但是RGB灯颜色没有更新的问题
+    if(1 || device->connect_pc != last_connect || last_wifi_mode != device->init_device.wifi_mode)
     {
         switch (device->connect_pc)
         {
@@ -481,8 +490,8 @@ void pc_link_rgb_color(device_t* device)
                 break;
         }
 
-        if(device->last_color != new_color)
-            rf_rgb_color_change(0,new_color);
+        // if(device->last_color != new_color)
+        rf_rgb_color_change(0,new_color);
 
         device->last_color = new_color;
 
