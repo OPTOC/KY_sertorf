@@ -98,7 +98,7 @@ void _rgb_led_work(void *arg)
         for(int j = 0; j < RGB_MAX_COUNT; j++)
         {
             // 计时触发灯珠变化
-            if(led_strip[i].expression[j].color_type != RGB_COLOR_NONE && !led_strip[i].rgb_change_cnt_update[j]--) 
+            if((led_strip[i].expression[j].color_type != RGB_COLOR_NONE && !led_strip[i].rgb_change_cnt_update[j]--) || led_strip[i].expression[j].rgb_change_flag == 1) 
             {
                 if(led_strip[i].running_water_enable[j] == false){
                     rgb_change(&led_strip[i],j);
@@ -107,7 +107,7 @@ void _rgb_led_work(void *arg)
                     runningwater_processing(&led_strip[i],j);
                 }
                 led_strip[i].rgb_change_cnt_update[j] = led_strip[i].rgb_change_cnt[j];
-                
+                led_strip[i].expression[j].rgb_change_flag = 0;
             }
         }
         
@@ -190,7 +190,7 @@ void rgb_color_change(led_strip_t* led_strip,uint8_t ledChip_index, uint8_t colo
         led_strip->expression[ledChip_index].ledChip_index = ledChip_index;
         led_strip->expression[ledChip_index].color_type = color;
         led_strip->rgb_change_cnt_update[ledChip_index] = led_strip->rgb_change_cnt[ledChip_index];
-        printf("led_strip->expression[%d].color_type = %d\n",ledChip_index,led_strip->expression[ledChip_index].color_type);
+        SYS_LOG_DBG("led_strip->expression[%d].color_type = %d\n",ledChip_index,led_strip->expression[ledChip_index].color_type);
     }
 }
 
@@ -443,7 +443,7 @@ void patrol(led_strip_t* led_strip)
     }
 
     led_strip->running_water_update_index += led_strip->running_water_stepCount;
-    printf("led_strip->running_water_update_index = %d\n",led_strip->running_water_update_index);
+    SYS_LOG_DBG("led_strip->running_water_update_index = %d\n",led_strip->running_water_update_index);
 }
 void runningwater_processing(led_strip_t* led_strip, uint8_t ledChip_index)
 {
@@ -476,6 +476,8 @@ void rgb_Indicator_light_on_new(led_strip_t* led_strip, uint8_t ledChip_index, u
             rgb_color_change(led_strip,ledChip_index, color);
         if(led_strip->rgb_change_cnt[ledChip_index] != cyle / WORD_TIME_MS - 1)
             rgb_update_cyle(led_strip,ledChip_index, cyle);
+        
+        led_strip->expression[ledChip_index].rgb_change_flag = 1; // 直接变色
 
         led_strip->flicker_flag[ledChip_index] = true; // 最后关闭选择
         return ;
@@ -488,6 +490,7 @@ void rgb_Indicator_light_on_new(led_strip_t* led_strip, uint8_t ledChip_index, u
     rgb_color_change(led_strip,ledChip_index, color);
     rgb_update_cyle(led_strip,ledChip_index, cyle);
 
+    led_strip->expression[ledChip_index].rgb_change_flag = 1; // 直接变色
     // 闪烁要关闭其他操作
     led_strip->flicker_flag[ledChip_index] = true;
 }

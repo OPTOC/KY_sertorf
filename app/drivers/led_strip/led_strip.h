@@ -27,6 +27,7 @@ typedef struct rgb_color_s
     uint8_t color_cnt;          // 颜色变化次数
     uint8_t colortoggle_speed;  // 颜色变化速度
     uint8_t color_type;         // 颜色类型
+    uint8_t rgb_change_flag;    // rgb灯变化标志位
 }rgb_color_t;
 
 typedef enum
