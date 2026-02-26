@@ -17,6 +17,7 @@
 #define RMT_LED_STRIP_RESOLUTION_HZ 10000000 // 10MHz resolution, 1 tick = 0.1us (led strip needs a high resolution)
 #define WORD_TIME_MS                50  //工作队列循环时间
 
+#define COLOR_BRIG 5 // 颜色亮度
 typedef struct rgb_color_s
 {
     uint8_t ledChip_index;              // 灯号

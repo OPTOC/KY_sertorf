@@ -6,19 +6,19 @@ led_strip_t led_strip[RGB_CHAN_MAX_COUNT] = {0};
 
 
 // 初始化颜色种
-rgb_color_t rgb_color_none = {0,0,0,0,1,1,0,RGB_COLOR_NONE};                            // 无
-rgb_color_t rgb_color_rad = {0,255,0,0,1,1,0,RGB_COLOR_RAD};                            // 红
-rgb_color_t rgb_color_orange = {0,255,80,0,1,1,0,RGB_COLOR_ORANGE};                     // 橙
-rgb_color_t rgb_color_yellow = {0,255,255,0,0,1,0,RGB_COLOR_YELLOW};                    // 黄
-rgb_color_t rgb_color_green = {0,0,255,0,1,1,0,RGB_COLOR_GREEN};                        // 绿
-rgb_color_t rgb_color_blue = {0,0,0,255,1,1,0,RGB_COLOR_BLUE};                          // 蓝
-rgb_color_t rgb_color_cyan = {0,0,255,255,1,1,0,RGB_COLOR_CYAN};                        // 青
-rgb_color_t rgb_color_purple = {0,255,0,255,1,1,0,RGB_COLOR_PURPLE};                    // 紫
-rgb_color_t rgb_color_white = {0,255,255,255,1,1,0,RGB_COLOR_WHITE};                    // 白
-rgb_color_t rgb_color_white_white = {0,255,255,255,1,2,20,RGB_COLOR_WHITE_WHITE};       // 白白 呼吸
-rgb_color_t rgb_color_green_white = {0,0,255,0,1,2,20,RGB_COLOR_GREEN_WHITE};           // 绿白 呼吸
-rgb_color_t rgb_color_green_purple = {0,0,255,0,1,2,20,RGB_COLOR_GREEN_PURPLE};         // 绿紫 呼吸
-rgb_color_t rgb_color_green_white_purple = {0,0,255,0,1,3,20,RGB_COLOR_GREEN_WHITE_PURPLE}; // 绿白紫 呼吸
+rgb_color_t rgb_color_none = {0,0,0,0,1,1,0,RGB_COLOR_NONE,1};                            // 无
+rgb_color_t rgb_color_rad = {0,255/COLOR_BRIG,0,0,1,1,0,RGB_COLOR_RAD,1};                            // 红
+rgb_color_t rgb_color_orange = {0,255/COLOR_BRIG,80/COLOR_BRIG,0,1,1,0,RGB_COLOR_ORANGE,1};                     // 橙
+rgb_color_t rgb_color_yellow = {0,255/COLOR_BRIG,255/COLOR_BRIG,0,0,1,0,RGB_COLOR_YELLOW,1};                    // 黄
+rgb_color_t rgb_color_green = {0,0,255/COLOR_BRIG,0,1,1,0,RGB_COLOR_GREEN,1};                        // 绿
+rgb_color_t rgb_color_blue = {0,0,0,255/COLOR_BRIG,1,1,0,RGB_COLOR_BLUE,1};                          // 蓝
+rgb_color_t rgb_color_cyan = {0,0,255/COLOR_BRIG,255/COLOR_BRIG,1,1,0,RGB_COLOR_CYAN,1};                        // 青
+rgb_color_t rgb_color_purple = {0,255/COLOR_BRIG,0,255/COLOR_BRIG,1,1,0,RGB_COLOR_PURPLE,1};                    // 紫
+rgb_color_t rgb_color_white = {0,255/COLOR_BRIG,255/COLOR_BRIG,255/COLOR_BRIG,1,1,0,RGB_COLOR_WHITE,1};                    // 白
+rgb_color_t rgb_color_white_white = {0,255/COLOR_BRIG,255/COLOR_BRIG,255/COLOR_BRIG,1,2,20/COLOR_BRIG,RGB_COLOR_WHITE_WHITE,1};       // 白白 呼吸
+rgb_color_t rgb_color_green_white = {0,0,255/COLOR_BRIG,0,1,2,20/COLOR_BRIG,RGB_COLOR_GREEN_WHITE,1};           // 绿白 呼吸
+rgb_color_t rgb_color_green_purple = {0,0,255/COLOR_BRIG,0,1,2,20/COLOR_BRIG,RGB_COLOR_GREEN_PURPLE,1};         // 绿紫 呼吸
+rgb_color_t rgb_color_green_white_purple = {0,0,255/COLOR_BRIG,0,1,3,20/COLOR_BRIG,RGB_COLOR_GREEN_WHITE_PURPLE,1}; // 绿白紫 呼吸
 static void led_strip_parameter_init()
 {
     for(int i = 0; i < RGB_CHAN_MAX_COUNT; i++)
@@ -233,7 +233,7 @@ static uint8_t breathing_dispose(led_strip_t* led_strip, uint8_t ledChip_index, 
 }
 void breathing_color_change(led_strip_t* led_strip, uint8_t ledChip_index)
 {
-    uint8_t color_cnt = breathing_dispose(led_strip, ledChip_index, &led_strip->COLOR_SUM[ledChip_index], 0, 255);
+    uint8_t color_cnt = breathing_dispose(led_strip, ledChip_index, &led_strip->COLOR_SUM[ledChip_index], 0, 255/COLOR_BRIG);
 
     switch (led_strip->expression[ledChip_index].color_type)
     {
