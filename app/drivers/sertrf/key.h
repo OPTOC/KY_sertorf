@@ -70,6 +70,9 @@ void boot_set_2(uint8_t value);
 
 void boot_set_high_z_2(void);
 
+void key_start(void);
+
+void sertrf_key_init(void);
 // 硬件复位
 void hard_reset_set(uint8_t value);
 

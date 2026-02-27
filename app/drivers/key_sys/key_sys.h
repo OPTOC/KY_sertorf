@@ -58,7 +58,7 @@ typedef struct {
 // 默认配置参数
 #define KEY_DEBOUNCE_TICKS_DEFAULT      3       // 30ms去抖
 #define KEY_SHORT_PRESS_TICKS_DEFAULT   5       // 50ms短按
-#define KEY_LONG_PRESS_TICKS_DEFAULT    100     // 1000ms长按
+#define KEY_LONG_PRESS_TICKS_DEFAULT    600     // 6000ms长按
 #define KEY_DOUBLE_CLICK_WINDOW_DEFAULT 40      // 400ms双击窗口(必须大于长按阈值，才能支持"单击长按"等组合事件)
 #define KEY_SCAN_INTERVAL_MS_DEFAULT    10      // 10ms扫描周期
 
@@ -77,6 +77,7 @@ typedef struct {
  */
 typedef void (*key_event_callback_t)(uint8_t key_id, key_event_t event, void *user_data);
 
+typedef void (*key_press_trigger_callback_t)(uint8_t key_id, void *user_data);
 /**
  * @brief 长按触发回调函数(长按时间达到阈值时触发)
  * @param key_id 按键ID
@@ -132,6 +133,7 @@ typedef struct {
 
     // 回调函数
     key_event_callback_t event_callback;  // 事件回调函数
+    key_press_trigger_callback_t      press_trigger_cb;  // 按压触发回调
     key_long_press_trigger_callback_t long_press_trigger_cb;  // 长按触发回调
     key_long_press_release_callback_t long_press_release_cb;  // 长按释放回调
     void *callback_user_data;             // 回调函数用户数据
@@ -148,6 +150,7 @@ typedef struct {
     uint8_t state;                        // 状态机状态
     bool is_long_pressed;                 // 是否已触发长按
     bool is_enabled;                      // 按键是否启用
+    bool is_press_triggered_flag;                 // 是否已触发按压事件(用于连续按压事件)
 } key_instance_t;
 
 /*============================================================================
@@ -251,6 +254,7 @@ int key_system_get_config(key_config_t *config);
  */
 int key_set_event_callback(uint8_t key_id, key_event_callback_t callback, void *user_data);
 
+int key_set_press_trigger_callback(uint8_t key_id, key_long_press_trigger_callback_t callback, void *user_data);
 /**
  * @brief 设置按键长按触发回调函数
  * @param key_id 按键ID

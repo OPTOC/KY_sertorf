@@ -35,7 +35,8 @@ void sertrf_init(void)
     //RGB灯
     rgb_led_word_start();
     //按键初始化
-    button_work_init();
+    // button_work_init();
+    sertrf_key_init();
     // 协议初始化
     sertrf.resend_read_mutex = xSemaphoreCreateMutex();
     resend_init(&sertrf.resend_device, resend_send, resend_recv, resend_get_length,resend_user_parse);
@@ -721,11 +722,11 @@ int ispbaudRatePairingErasesMemory(void)
         {
             // 重启飞控，并使其进入isp烧录模式 需要在能够识别飞控的情况下才需要重启
             hard_reset_set(0);
-            boot_set_2(0);
+            boot_set(0);
             os_thread_sleep(50);
             hard_reset_set(1);
             boot_set(1);
-            boot_set_high_z_2();
+            key_start();    // 重启按键
             uart_set_parity_switch(sertrf.device.embedded_device, 0x02);
 
             os_thread_sleep(100);
@@ -751,7 +752,7 @@ int ispbaudRatePairingErasesMemory(void)
         // 当使用强制软件烧录的时候关闭复位功能
         if(!sertrf.force_update)
             fc_reboot();
-        boot_set_2(0);
+        boot_set(0);
 
         os_thread_sleep(100);
         //串口切换为偶校验模式，并清除缓存
@@ -766,14 +767,14 @@ int ispbaudRatePairingErasesMemory(void)
             protocol_set_message_status(MESSAGE_IDLE);
             sertrf.firmware_update_flag = 0;
             boot_set(1);
-            boot_set_high_z_2();
+            key_start();
             return 1;
         }
         else
             SYS_LOG_DBG("stmisp: sync ok\n");
         
         boot_set(1);
-        boot_set_high_z_2();
+        key_start();
     }
     
     // 清除ISP偏移缓存
@@ -945,14 +946,14 @@ int DFU_firmware_upgrade_start(void)
     
     if(HARD_RESET_FLAG){ // 硬复位
         hard_reset_set(0);
-        boot_set_2(0);
+        boot_set(0);
         os_thread_sleep(100);
         hard_reset_set(1);
     } else { // 软复位
         // 当使用强制软件烧录的时候关闭复位功能
         if(!sertrf.force_update)
             fc_reboot();
-        boot_set_2(0);
+        boot_set(0);
     }
 
     os_thread_sleep(3000);
@@ -979,7 +980,7 @@ int DFU_firmware_upgrade_start(void)
     }
     // 重新开启BOOT引脚
     boot_set(1);
-    boot_set_high_z_2();
+    key_start();
     // 重置状态
     dfu_status_reset(usb_dev);
     // GET 命令列表缓冲，STM32 DFU 按 AN3156 4.2 返回 4 字节命令码

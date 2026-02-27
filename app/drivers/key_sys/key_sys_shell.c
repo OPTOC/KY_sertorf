@@ -7,7 +7,7 @@
 // static int32_t s_value = 0;
 
 // 创建按键类
-key_instance_t key1;
+static key_instance_t key1;
 // 需要设置的回调函数
 int gpio_key_init(void *user_data)
 {
@@ -62,13 +62,13 @@ void key_long_press_release_callback(uint8_t key_id, uint32_t press_duration, vo
 }
 
 // 按键工作队列
-void _key_sys_work(void *arg)
+static void _key_sys_work(void *arg)
 {
     key_system_scan();
     // SYS_LOG_INF("Key system scan...\n");
     os_work_later(KEY_SCAN_INTERVAL_MS_DEFAULT);  // 修复：应该是10ms，不是100ms
 }
-void key_sys_word_start(void)
+static void key_sys_word_start(void)
 {
     /* 创建 shell 的接收任务 _work_sh() */
     static os_work_t work_handler_key_sys;

@@ -19,8 +19,8 @@ typedef struct {
     bool active_level;       // 激活电平(true=高电平触发, false=低电平触发)
 } gpio_user_data_t;
 
-key_instance_t key1;
-key_instance_t key2;
+static key_instance_t key1;
+static key_instance_t key2;
 /**
  * @brief GPIO初始化函数示例
  * @param user_data 用户数据指针

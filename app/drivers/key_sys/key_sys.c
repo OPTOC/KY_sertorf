@@ -92,10 +92,19 @@ static key_instance_t* key_find_instance(uint8_t key_id)
 static void key_trigger_event(key_instance_t *key, key_event_t event)
 {
     if (key != NULL && key->event_callback != NULL) {
+        if(event >= KEY_EVENT_SINGLE_CLICK) {
+            key->is_press_triggered_flag = false; // 标记按压触发已执行
+        }
         key->event_callback(key->key_id, event, key->callback_user_data);
     }
 }
-
+static void key_trigger_press_trigger(key_instance_t *key)
+{
+    if (key != NULL && key->press_trigger_cb != NULL && key->is_press_triggered_flag != true) {
+        key->is_press_triggered_flag = true; // 标记按压触发已执行
+        key->press_trigger_cb(key->key_id, key->callback_user_data);
+    }
+}
 static void key_trigger_long_press_trigger(key_instance_t *key)
 {
     if (key != NULL && key->long_press_trigger_cb != NULL) {
@@ -129,6 +138,7 @@ static void key_state_machine_process(key_instance_t *key)
                 key->state = KEY_STATE_DEBOUNCE_PRESS;
                 key->debounce_cnt = 0;
                 key->press_cnt = 0;
+                key_trigger_press_trigger(key); // 触发按压触发回调(可选)
             }
             break;
 
@@ -151,14 +161,18 @@ static void key_state_machine_process(key_instance_t *key)
 
         case KEY_STATE_CONFIRM_PRESS:
             key->press_cnt++;
-
+            
+            if(key->press_cnt >= g_key_system.config.long_press_ticks)
+            {
+                key_trigger_long_press_trigger(key);
+            }
             // 检测是否达到长按阈值
-            if (key->press_cnt >= g_key_system.config.long_press_ticks) {
+            if (key->press_cnt >= g_key_system.config.long_press_ticks && !gpio_state) {
                 // 触发长按事件
                 key->is_long_pressed = true;
                 key->state = KEY_STATE_LONG_PRESSING;
                 key_trigger_event(key, KEY_EVENT_LONG_PRESS_TRIGGER);
-                key_trigger_long_press_trigger(key);
+                
 
                 // 根据之前的点击次数判断组合事件
                 if (key->click_count == 0) {
@@ -203,9 +217,9 @@ static void key_state_machine_process(key_instance_t *key)
                     press_time_ms = key->press_cnt * g_key_system.config.scan_interval_ms;
 
                     if (key->is_long_pressed) {
+                        key_trigger_long_press_release(key, press_time_ms);
                         // 长按释放
                         key_trigger_event(key, KEY_EVENT_PRESS_UP);
-                        key_trigger_long_press_release(key, press_time_ms);
 
                         // 长按事件已处理,重置所有状态
                         key->state = KEY_STATE_IDLE;
@@ -465,6 +479,20 @@ int key_set_event_callback(uint8_t key_id, key_event_callback_t callback, void *
     }
 
     key->event_callback = callback;
+    if (user_data != NULL) {
+        key->callback_user_data = user_data;
+    }
+
+    return 0;
+}
+int key_set_press_trigger_callback(uint8_t key_id, key_long_press_trigger_callback_t callback, void *user_data)
+{
+    key_instance_t *key = key_find_instance(key_id);
+    if (key == NULL) {
+        return -1; // 未找到按键
+    }
+
+    key->press_trigger_cb = callback;
     if (user_data != NULL) {
         key->callback_user_data = user_data;
     }
