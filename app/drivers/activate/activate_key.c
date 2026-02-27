@@ -5,10 +5,11 @@
 #include "os/os.h"
 #include "../../config/board_config.h"
 #include "../led_strip/led_strip.h"
+bool key_single = 0;
 // 创建按键类
-key_instance_t key1;
+static key_instance_t key1;
 // 需要设置的回调函数
-int gpio_key_init(void *user_data)
+static int gpio_key_init(void *user_data)
 {
     pin_cfg_input((cfg_board_pin_io_t *)user_data);
     SYS_LOG_INF("GPIO Key initialized %d %d.\n",
@@ -16,19 +17,19 @@ int gpio_key_init(void *user_data)
            ((cfg_board_pin_io_t *)user_data)->en_lev);
     return 0;
 }
-void gpio_key_deinit(void *user_data)
+static void gpio_key_deinit(void *user_data)
 {
     // 设置为高阻态
     gpio_to_high_z((cfg_board_pin_io_t *)user_data);
 
 }
-bool gpio_key_read(void *user_data)
+static bool gpio_key_read(void *user_data)
 {
     uint8_t state = pin_get_valid((cfg_board_pin_io_t *)user_data);
     return state;
 }
 
-void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
+static void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
 {
     SYS_LOG_INF("[Key %d] Event: %s\n", key_id, key_event_to_string(event));
 
@@ -36,6 +37,7 @@ void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
     switch (event) {
         case KEY_EVENT_SINGLE_CLICK:
             SYS_LOG_INF("  -> Single click action!\n");
+            key_single = 1;
             break;
 
         case KEY_EVENT_DOUBLE_CLICK:
@@ -50,23 +52,23 @@ void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
             break;
     }
 }
-void key_long_press_trigger_callback(uint8_t key_id, void *user_data)
+static void key_long_press_trigger_callback(uint8_t key_id, void *user_data)
 {
     rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 100);
 }
-void key_long_press_release_callback(uint8_t key_id, uint32_t press_duration, void *user_data)
+static void key_long_press_release_callback(uint8_t key_id, uint32_t press_duration, void *user_data)
 {
     rf_rgb_Indicator_light_off(0);
 }
 
 // 按键工作队列
-void _key_sys_work(void *arg)
+static void _key_sys_work(void *arg)
 {
     key_system_scan();
     // SYS_LOG_INF("Key system scan...\n");
     os_work_later(KEY_SCAN_INTERVAL_MS_DEFAULT);  // 修复：应该是10ms，不是100ms
 }
-void key_sys_word_start(void)
+static void key_sys_word_start(void)
 {
     /* 创建 shell 的接收任务 _work_sh() */
     static os_work_t work_handler_key_sys;

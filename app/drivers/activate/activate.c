@@ -4,7 +4,7 @@
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_WRN
 
 #ifdef SYS_LOG_DOMAIN
 #undef SYS_LOG_DOMAIN
@@ -15,6 +15,51 @@ activate_slave_t activate_slave;
 
 static uint8_t ACTIVATE_internal_KEY[16] = {0xF4, 0x24, 0x2A, 0xBD, 0x58, 0xB7, 0x17, 0x84, 0x18, 0x74, 0x89, 0x43, 0x51, 0x34, 0x56, 0x98};
 static uint8_t ACTIVATE_external_KEY[16] = {0x3B, 0x0B, 0x2A, 0xFE, 0x7A, 0xF5, 0xA1, 0x3C, 0x21, 0x64, 0x89, 0x20, 0x04, 0x56, 0x49, 0x81};
+
+// 产品ID字典表结构
+typedef struct {
+    const char *id;      // 产品ID字符串
+    uint8_t value;       // 对应的返回值
+} product_id_map_t;
+
+// 产品ID字典表 - 根据实际需求添加或修改
+static const product_id_map_t g_product_id_dict[] = {
+    {"SERTRF", 0x02},    // Sertorf 产品
+    {"SBDEMO", 0x00},    // SB Demo 产品
+    {"EXTESE", 0x02},    // CW Extender 产品
+    /* 添加更多产品ID映射 */
+};
+
+#define PRODUCT_ID_DICT_SIZE (sizeof(g_product_id_dict) / sizeof(product_id_map_t))
+
+/**
+ * @brief 产品ID匹配函数
+ * @param product_id 6字节的产品ID数组
+ * @return 匹配成功返回对应的值，失败返回0
+ */
+uint8_t product_id_match(const uint8_t product_id[6])
+{
+    if (product_id == NULL) {
+        SYS_LOG_WRN("product_id is NULL");
+        return 0;
+    }
+
+    // 将6字节数组转换为字符串进行比较
+    char id_str[7] = {0};
+    memcpy(id_str, product_id, 6);
+
+    // 遍历字典表进行匹配
+    for (size_t i = 0; i < PRODUCT_ID_DICT_SIZE; i++) {
+        if (strncmp(id_str, g_product_id_dict[i].id, 6) == 0) {
+            SYS_LOG_DBG("Product ID matched: %s -> 0x%02X", id_str, g_product_id_dict[i].value);
+            return g_product_id_dict[i].value;
+        }
+    }
+
+    SYS_LOG_WRN("Product ID not matched: %c%c%c%c%c%c",
+                id_str[0], id_str[1], id_str[2], id_str[3], id_str[4], id_str[5]);
+    return 0;
+}
 int activate_slave_init(void)
 {
     //获取加密后的efuse MAC 地址
@@ -25,10 +70,12 @@ int activate_slave_init(void)
     SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n enmac: %02X:%02X:%02X:%02X:%02X:%02X\n", 
                  activate_slave.efuse_mac[0], activate_slave.efuse_mac[1], activate_slave.efuse_mac[2], activate_slave.efuse_mac[3], activate_slave.efuse_mac[4], activate_slave.efuse_mac[5],
                  activate_slave.efuse_mac_encrypt[0], activate_slave.efuse_mac_encrypt[1], activate_slave.efuse_mac_encrypt[2], activate_slave.efuse_mac_encrypt[3], activate_slave.efuse_mac_encrypt[4], activate_slave.efuse_mac_encrypt[5]);
-
+    // 将数据存入到广播数据结构中
+    memcpy(activate_slave.broadcast_data.mac, activate_slave.efuse_mac_encrypt, 6);
+    activate_slave.broadcast_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
     // 初始化ESP-NOW从机  开启循环广播加密后的MAC地址 周期是1s
     espnow_slave_init(true);
-    espnow_slave_set_broadcast_data(activate_slave.efuse_mac_encrypt, 6, ESPNOW_BROADCAST_CYCLE_S);
+    espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data), sizeof(activate_broadcast_data_t), ESPNOW_BROADCAST_CYCLE_S);
     espnow_slave_start();
     // 设置数据接口
     activate_slave.espnow_slave_port = espnow_slave_bind_port(NULL);
@@ -53,15 +100,15 @@ void factory_slave_thread(void *arg)
     while(true)
     {
         uint32_t data_len = sb_data_port_get_rx_length(activate_slave.espnow_slave_port);
-        if(data_len == 6){
-            // 获取数据
-            uint8_t data[6] = {0};
-            if(sb_data_port_read(activate_slave.espnow_slave_port, data, 6, 0) < 0){
+        if(data_len == sizeof(activate_broadcast_data_t)){
+            // 获取广播数据
+            activate_broadcast_data_t broadcast_data;
+            if(sb_data_port_read(activate_slave.espnow_slave_port, (uint8_t *)(&broadcast_data), sizeof(activate_broadcast_data_t), 0) < 0){
                 continue;
             }
-            SYS_LOG_DBG("Received activation data: %02X:%02X:%02X:%02X:%02X:%02X\n", data[0], data[1], data[2], data[3], data[4], data[5]);
+            SYS_LOG_DBG("Received activation data: %02X:%02X:%02X:%02X:%02X:%02X\n", broadcast_data.mac[0], broadcast_data.mac[1], broadcast_data.mac[2], broadcast_data.mac[3], broadcast_data.mac[4], broadcast_data.mac[5]);
             // 将数据进行解密
-            ky_aes_ctr_decrypt(data, 6, activate_slave.efuse_mac_decrypt, (uint8_t *)ACTIVATE_external_KEY);
+            ky_aes_ctr_decrypt((uint8_t *)(&broadcast_data), 6, activate_slave.efuse_mac_decrypt, (uint8_t *)ACTIVATE_external_KEY);
 
             // 比较解密后的数据和mac加密数据是否一致
             if(memcmp(activate_slave.efuse_mac_encrypt, activate_slave.efuse_mac_decrypt, 6) == 0)
@@ -120,17 +167,21 @@ int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t 
            mac_addr[3], mac_addr[4], mac_addr[5],
            len, MAC2STR(data));
     // 对收到的数据进行加密
-    if(len == 6){
-        ky_aes_ctr_encrypt(data, len, data_out, (uint8_t *)ACTIVATE_external_KEY);
+    if(len == sizeof(activate_broadcast_data_t)){
+        memcpy((uint8_t *)(&activate_master.broadcast_data), data, sizeof(activate_broadcast_data_t));
+        ky_aes_ctr_encrypt(activate_master.broadcast_data.mac, 6, data_out, (uint8_t *)ACTIVATE_external_KEY);
     } else {
         memcpy(data_out, data, len);
     }
     // 对收到的数据进行解密，获取真正的MAC
-    ky_aes_ctr_decrypt(data, len, activate_master.efuse_mac_decrypt, (uint8_t *)ACTIVATE_internal_KEY);
+    ky_aes_ctr_decrypt(activate_master.broadcast_data.mac, 6, activate_master.efuse_mac_decrypt, (uint8_t *)ACTIVATE_internal_KEY);
     // 封装数据
     activate_master.send_app_data.header = 0XFA;
     memcpy(activate_master.send_app_data.mac, activate_master.efuse_mac_decrypt, 6);
+    activate_master.send_app_data.product_id = activate_master.broadcast_data.product_id; // 发送产品标识
     activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
+    // 赋值产品ID
+    
     // 通过UART发送给APP
     sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
 
@@ -218,6 +269,7 @@ int activate_master_deinit(void)
 }
 void factory_master_thread(void *arg)
 {
+    uint32_t factory_time = os_get_sys_time();
     while(true)
     {
         // 检查暂停标志
@@ -225,18 +277,27 @@ void factory_master_thread(void *arg)
             os_thread_sleep(100); // 暂停时短暂休眠，避免CPU占用过高
             continue;
         }
-
+        static uint8_t data_sum = 0;
+        
         activate_master.send_app_data.header = 0XFA;
         activate_master.send_app_data.mac[0] = 0X00;
-        activate_master.send_app_data.mac[1] = 0X11;
+        activate_master.send_app_data.mac[1] = 0X11 + data_sum;
         activate_master.send_app_data.mac[2] = 0X22;
-        activate_master.send_app_data.mac[3] = 0X33;
+        activate_master.send_app_data.mac[3] = 0X33 + data_sum;
         activate_master.send_app_data.mac[4] = 0X44;
-        activate_master.send_app_data.mac[5] = 0X55;
+        activate_master.send_app_data.mac[5] = 0X55 + data_sum;
+        activate_master.send_app_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
         activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
 
-        sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
-        os_thread_sleep(5000);
+        if(os_get_sys_time() - factory_time > 5000){ // 每5秒增加一次数据
+            data_sum++;
+            factory_time = os_get_sys_time();
+        }
+        if(key_single){
+            sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
+            key_single = 0;
+        }
+        os_thread_sleep(1);  
     }
 }
 void activate_master_start(void)
@@ -260,6 +321,8 @@ int8_t Verify_mac_data()
     {
         ky_aes_ctr_encrypt(efuse_mac, 6, factory_activation_mac, (uint8_t *)ACTIVATE_internal_KEY);
     }
+    printf("flag %d efuse mac: %02X:%02X:%02X:%02X:%02X:%02X\n", g_cfg_app->factory_activation, efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
+    printf("factory activation mac: %02X:%02X:%02X:%02X:%02X:%02X\n", g_cfg_app->factory_activation_mac[0], g_cfg_app->factory_activation_mac[1], g_cfg_app->factory_activation_mac[2], g_cfg_app->factory_activation_mac[3], g_cfg_app->factory_activation_mac[4], g_cfg_app->factory_activation_mac[5]);
     if(g_cfg_app->factory_activation == true && memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, 6) == 0)
         return 0;
     

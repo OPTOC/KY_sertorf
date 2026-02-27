@@ -18,6 +18,13 @@
 // #define ACTIVATE_internal_KEY "coyifsx23fdxzad" // 内部加密KEY
 // #define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
 #define ESPNOW_BROADCAST_CYCLE_S 1  // 广播周期，单位s
+
+typedef struct __attribute__((packed))
+{
+    uint8_t mac[6];
+    uint8_t product_id;
+
+}activate_broadcast_data_t;
 typedef struct 
 {
     os_thread_t factory_slave_thread;         
@@ -25,7 +32,9 @@ typedef struct
     uint8_t efuse_mac[6];
     uint8_t efuse_mac_encrypt[6];
     uint8_t efuse_mac_decrypt[6];
-
+    
+    activate_broadcast_data_t broadcast_data; // 广播数据结构
+    
     sb_data_port_t* espnow_slave_port;
 }activate_slave_t;
 
@@ -34,6 +43,7 @@ typedef struct __attribute__((packed))
 {
     uint8_t header;
     uint8_t mac[6];
+    uint8_t product_id;
     uint16_t crc;
 }activate_master_sendapp_t;
 
@@ -45,6 +55,8 @@ typedef struct
     uint8_t efuse_mac_encrypt[6];
     uint8_t efuse_mac_decrypt[6];
 
+    activate_broadcast_data_t broadcast_data;
+    
     activate_master_sendapp_t send_app_data;
 
     sb_data_port_t* espnow_master_port; // 用于主从机通讯
@@ -64,6 +76,11 @@ int activate_master_sotp(void);
 
 int activate_master_deinit(void);
 
-
+/**
+ * @brief 产品ID匹配函数
+ * @param product_id 6字节的产品ID数组
+ * @return 匹配成功返回对应的值，失败返回0
+ */
+uint8_t product_id_match(const uint8_t product_id[6]);
 
 int8_t Verify_mac_data();

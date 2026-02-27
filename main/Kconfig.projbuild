@@ -40,7 +40,7 @@ menu "APP 配置"
 		bool "发布版 CoreWing Wireless USB Extender SE"
 
 		config BOARD_NAME_ACTIVATION_ESP32S3
-		bool "激活工具"
+		bool "激活工具 S3"
 	endchoice
 
 	# 选择产品描述符
@@ -58,6 +58,11 @@ menu "APP 配置"
 
 		config PRODUCT_ID_SBDEMO
 			bool "识别号: SBDEMO 开发中"
+			help
+				仅用于开发示例的产品描述符
+		
+		config PRODUCT_ID_ATCATN
+			bool "识别号: 激活工具 ATCATN"
 			help
 				仅用于开发示例的产品描述符
 
