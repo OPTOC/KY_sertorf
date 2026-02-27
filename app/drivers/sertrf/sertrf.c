@@ -194,7 +194,7 @@ void pc_thread(void* arg)
                 embedded_device_write(&sertrf.device, data, pc_size);
         }
 
-        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag && sertrf.device.connect_pc != CONNECT_BLE)
+        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag && sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.connect_pc != CONNECT_WIFI_TCP && sertrf.device.connect_pc != CONNECT_WIFI_UDP)
             get_fc_status();
             
         // printf_chill_time(10,1000);

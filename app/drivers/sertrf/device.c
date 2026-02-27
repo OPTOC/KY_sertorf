@@ -309,7 +309,7 @@ static void wifi_sta_connect_handler(wifi_sta_connect_status_t status, uint8_t i
 {
     if(rf_flag_off_overall != NULL && *rf_flag_off_overall == 0)
     {
-        SYS_LOG_WRN("wifi ap connect status %d", (int)status);
+        SYS_LOG_WRN("wifi sta connect status %d", (int)status);
         //实现自动切换发送对象
         if(status == WIFI_STA_CONNECT_GOT_IP){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, CONNECT_WIFI_UDP);
@@ -317,6 +317,7 @@ static void wifi_sta_connect_handler(wifi_sta_connect_status_t status, uint8_t i
             {
                 SYS_LOG_ERR("wifi pc device choice error");
             }
+            device_ble_stop();
             SYS_LOG_DBG("wifi connect");
         }else if(device_inside->ble_flag_off || !BLE_ENABLE){
             uint8_t res = pc_device_choice_inside(NULL, DATA_PORT_TYPE_WIFI_UDP, DISCONNECT);
@@ -324,6 +325,7 @@ static void wifi_sta_connect_handler(wifi_sta_connect_status_t status, uint8_t i
             {
                 SYS_LOG_ERR("wifi pc device choice error");
             }
+            device_ble_start();
             SYS_LOG_DBG("wifi disconnect");
         }
     }
