@@ -287,7 +287,7 @@ int app_cfg_set_psPassword(const void *psPassword, int size)
 
 int app_cfg_set_device_name_ble(const void *device_name_ble, int size)
 {
-    if (size > 19 || size < 1)
+    if (size > 30 || size < 1)
     {
         SYS_LOG_WRN("size: %d", size);
         return -1;
