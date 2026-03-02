@@ -19,6 +19,20 @@
 // #define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
 #define ESPNOW_BROADCAST_CYCLE_S 1  // 广播周期，单位s
 
+// 产品ID与密钥映射表结构
+typedef struct {
+    const char *name;        // 产品名称(用于日志)
+    uint8_t product_id;      // 产品ID值
+    uint8_t *internal_key;    // 加密密钥指针
+    uint8_t *external_key;    // 解密密钥指针
+} product_key_map_t;
+
+// 产品ID字典表结构 
+typedef struct {
+    const char *id;      // 产品ID字符串
+    uint8_t value;       // 对应的返回值
+} product_id_map_t;
+
 typedef struct __attribute__((packed))
 {
     uint8_t mac[6];
@@ -28,6 +42,8 @@ typedef struct __attribute__((packed))
 typedef struct 
 {
     os_thread_t factory_slave_thread;         
+    // 获取ID 密钥结构体
+    product_key_map_t* key_map;
     // efuse MAC 地址
     uint8_t efuse_mac[6];
     uint8_t efuse_mac_encrypt[6];

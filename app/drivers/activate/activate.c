@@ -13,14 +13,43 @@
 
 activate_slave_t activate_slave;
 
-static uint8_t ACTIVATE_internal_KEY[16] = {0xF4, 0x24, 0x2A, 0xBD, 0x58, 0xB7, 0x17, 0x84, 0x18, 0x74, 0x89, 0x43, 0x51, 0x34, 0x56, 0x98};
-static uint8_t ACTIVATE_external_KEY[16] = {0x3B, 0x0B, 0x2A, 0xFE, 0x7A, 0xF5, 0xA1, 0x3C, 0x21, 0x64, 0x89, 0x20, 0x04, 0x56, 0x49, 0x81};
+// 密钥定义 - 方便统一管理和扩展
+// 默认密钥
+static uint8_t ACTIVATE_internal_KEY_def[16] = {0xF4, 0x24, 0x2A, 0xBD, 0x58, 0xB7, 0x17, 0x84, 0x18, 0x74, 0x89, 0x43, 0x51, 0x34, 0x56, 0x98};
+static uint8_t ACTIVATE_external_KEY_def[16] = {0x3B, 0x0B, 0x2A, 0xFE, 0x7A, 0xF5, 0xA1, 0x3C, 0x21, 0x64, 0x89, 0x20, 0x04, 0x56, 0x49, 0x81};
+// SERTRT密钥
+static uint8_t ACTIVATE_internal_KEY_sertrf[16] = {0x7C, 0x9E, 0x34, 0xF2, 0x8A, 0x5D, 0xC1, 0xB6, 0x4F, 0xE7, 0x92, 0x38, 0x5A, 0x1C, 0x9F, 0x6D};
+static uint8_t ACTIVATE_external_KEY_sertrf[16] = {0x2B, 0x8F, 0x7D, 0x4E, 0xC9, 0xA3, 0x56, 0x1F, 0x8E, 0x42, 0x7A, 0xC5, 0x9D, 0x3E, 0xF1, 0x6B};
+// ELRS密钥
 
-// 产品ID字典表结构
-typedef struct {
-    const char *id;      // 产品ID字符串
-    uint8_t value;       // 对应的返回值
-} product_id_map_t;
+// 产品ID与密钥映射字典表 - 添加新产品时只需在此表新增一项即可
+static product_key_map_t g_product_key_dict[] = {
+    {"SBDEMO",  0x00, ACTIVATE_internal_KEY_def, ACTIVATE_external_KEY_def},  // 外部产品
+    {"SERTRF",  0x02, ACTIVATE_internal_KEY_sertrf, ACTIVATE_external_KEY_sertrf}, // 内部产品
+    {"EXTESE",  0x02, ACTIVATE_internal_KEY_def,  ACTIVATE_internal_KEY_def},  // 内部产品
+    /* 在此处添加更多产品密钥映射，例如:
+    {"NEWPROD", 0x03, new_product_key, new_product_key},
+    */
+};
+
+#define PRODUCT_KEY_DICT_SIZE (sizeof(g_product_key_dict) / sizeof(product_key_map_t))
+
+/**
+ * @brief 根据product_id查找密钥映射
+ * @param product_id 产品ID值
+ * @return 返回找到的密钥映射表项，未找到返回NULL
+ */
+static product_key_map_t* get_key_map_by_product_id(uint8_t product_id)
+{
+    for (size_t i = 0; i < PRODUCT_KEY_DICT_SIZE; i++) {
+        if (g_product_key_dict[i].product_id == product_id) {
+            SYS_LOG_DBG("Product key matched: %s (0x%02X)", g_product_key_dict[i].name, product_id);
+            return &g_product_key_dict[i];
+        }
+    }
+    SYS_LOG_WRN("Product key not found for product_id=0x%02X, using default", product_id);
+    return NULL;  // 未找到，调用方可决定使用默认密钥
+}
 
 // 产品ID字典表 - 根据实际需求添加或修改
 static const product_id_map_t g_product_id_dict[] = {
@@ -62,10 +91,17 @@ uint8_t product_id_match(const uint8_t product_id[6])
 }
 int activate_slave_init(void)
 {
+    
+    // 获取密钥
+    activate_slave.key_map = get_key_map_by_product_id(product_id_match(&g_cfg_app->product_id[0]));
+
     //获取加密后的efuse MAC 地址
     if(!esp_efuse_mac_get_default_id(activate_slave.efuse_mac))
     {
-        ky_aes_ctr_encrypt(activate_slave.efuse_mac, 6, activate_slave.efuse_mac_encrypt, (uint8_t *)ACTIVATE_internal_KEY);
+        if(activate_slave.key_map)
+            ky_aes_ctr_encrypt(activate_slave.efuse_mac, 6, activate_slave.efuse_mac_encrypt, (uint8_t *)activate_slave.key_map->internal_key); 
+        else
+            ky_aes_ctr_encrypt(activate_slave.efuse_mac, 6, activate_slave.efuse_mac_encrypt, (uint8_t *)ACTIVATE_internal_KEY_def);
     }
     SYS_LOG_DBG("mac: %02X:%02X:%02X:%02X:%02X:%02X\n enmac: %02X:%02X:%02X:%02X:%02X:%02X\n", 
                  activate_slave.efuse_mac[0], activate_slave.efuse_mac[1], activate_slave.efuse_mac[2], activate_slave.efuse_mac[3], activate_slave.efuse_mac[4], activate_slave.efuse_mac[5],
@@ -108,7 +144,10 @@ void factory_slave_thread(void *arg)
             }
             SYS_LOG_DBG("Received activation data: %02X:%02X:%02X:%02X:%02X:%02X\n", broadcast_data.mac[0], broadcast_data.mac[1], broadcast_data.mac[2], broadcast_data.mac[3], broadcast_data.mac[4], broadcast_data.mac[5]);
             // 将数据进行解密
-            ky_aes_ctr_decrypt((uint8_t *)(&broadcast_data), 6, activate_slave.efuse_mac_decrypt, (uint8_t *)ACTIVATE_external_KEY);
+            if(activate_slave.key_map)
+                ky_aes_ctr_decrypt((uint8_t *)(&broadcast_data), 6, activate_slave.efuse_mac_decrypt, (uint8_t *)activate_slave.key_map->external_key);
+            else
+                ky_aes_ctr_decrypt((uint8_t *)(&broadcast_data), 6, activate_slave.efuse_mac_decrypt, (uint8_t *)ACTIVATE_external_KEY_def);
 
             // 比较解密后的数据和mac加密数据是否一致
             if(memcmp(activate_slave.efuse_mac_encrypt, activate_slave.efuse_mac_decrypt, 6) == 0)
@@ -162,19 +201,39 @@ activate_master_t activate_master;
 int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t len, void *user_data, espnow_send_func_t send_func)
 {
     uint8_t data_out[len];
+    const product_key_map_t *key_map;
+
     printf("Received data from slave %02X:%02X:%02X:%02X:%02X:%02X: %d "MACSTR"\n",
            mac_addr[0], mac_addr[1], mac_addr[2],
            mac_addr[3], mac_addr[4], mac_addr[5],
            len, MAC2STR(data));
-    // 对收到的数据进行加密
+
+    // 对收到的数据进行处理
     if(len == sizeof(activate_broadcast_data_t)){
         memcpy((uint8_t *)(&activate_master.broadcast_data), data, sizeof(activate_broadcast_data_t));
-        ky_aes_ctr_encrypt(activate_master.broadcast_data.mac, 6, data_out, (uint8_t *)ACTIVATE_external_KEY);
+
+        // 根据product_id查找密钥映射
+        key_map = get_key_map_by_product_id(activate_master.broadcast_data.product_id);
+
+        // 未找到映射时使用默认密钥(ACTIVATE_internal_KEY_def)
+        uint8_t *external_encrypt = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
+        uint8_t *internal_decrypt = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
+        if (key_map) {
+
+            printf("Use %s key for product_id=0x%02X\n", key_map->name, activate_master.broadcast_data.product_id);
+        } else {
+            printf("Use default ACTIVATE_internal_KEY_def for unknown product_id=0x%02X\n", activate_master.broadcast_data.product_id);
+        }
+
+        // 加密后发送回从机
+        ky_aes_ctr_encrypt(activate_master.broadcast_data.mac, 6, data_out, external_encrypt);
+        // 解密获取真正的MAC
+        ky_aes_ctr_decrypt(activate_master.broadcast_data.mac, 6, activate_master.efuse_mac_decrypt, internal_decrypt);
     } else {
         memcpy(data_out, data, len);
+        // 非标准数据长度，使用默认密钥解密
+        ky_aes_ctr_decrypt(activate_master.broadcast_data.mac, 6, activate_master.efuse_mac_decrypt, ACTIVATE_internal_KEY_def);
     }
-    // 对收到的数据进行解密，获取真正的MAC
-    ky_aes_ctr_decrypt(activate_master.broadcast_data.mac, 6, activate_master.efuse_mac_decrypt, (uint8_t *)ACTIVATE_internal_KEY);
     // 封装数据
     activate_master.send_app_data.header = 0XFA;
     memcpy(activate_master.send_app_data.mac, activate_master.efuse_mac_decrypt, 6);
@@ -315,11 +374,17 @@ void activate_master_start(void)
 
 int8_t Verify_mac_data()
 {
+    const product_key_map_t *key_map;
     uint8_t efuse_mac[6], factory_activation_mac[6];
+    // 获取密钥
+    key_map = get_key_map_by_product_id(product_id_match(&g_cfg_app->product_id[0]));
     //获取加密后的efuse MAC 地址
     if(!esp_efuse_mac_get_default_id(efuse_mac))
     {
-        ky_aes_ctr_encrypt(efuse_mac, 6, factory_activation_mac, (uint8_t *)ACTIVATE_internal_KEY);
+        if(key_map)
+            ky_aes_ctr_encrypt(efuse_mac, 6, factory_activation_mac, (uint8_t *)key_map->internal_key);
+        else
+            ky_aes_ctr_encrypt(efuse_mac, 6, factory_activation_mac, (uint8_t *)ACTIVATE_internal_KEY_def);
     }
     printf("flag %d efuse mac: %02X:%02X:%02X:%02X:%02X:%02X\n", g_cfg_app->factory_activation, efuse_mac[0], efuse_mac[1], efuse_mac[2], efuse_mac[3], efuse_mac[4], efuse_mac[5]);
     printf("factory activation mac: %02X:%02X:%02X:%02X:%02X:%02X\n", g_cfg_app->factory_activation_mac[0], g_cfg_app->factory_activation_mac[1], g_cfg_app->factory_activation_mac[2], g_cfg_app->factory_activation_mac[3], g_cfg_app->factory_activation_mac[4], g_cfg_app->factory_activation_mac[5]);
