@@ -23,8 +23,8 @@
 typedef struct {
     const char *name;        // 产品名称(用于日志)
     uint8_t product_id;      // 产品ID值
-    uint8_t *internal_key;    // 加密密钥指针
-    uint8_t *external_key;    // 解密密钥指针
+    const uint8_t *internal_key;    // 加密密钥指针
+    const uint8_t *external_key;    // 解密密钥指针
 } product_key_map_t;
 
 // 产品ID字典表结构 
