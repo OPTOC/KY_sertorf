@@ -400,22 +400,22 @@ void factory_master_thread(void *arg)
             continue;
         }
         static uint8_t data_sum = 0;
-        
-        activate_master.send_app_data.header = 0XFA;
-        activate_master.send_app_data.mac[0] = 0X00;
-        activate_master.send_app_data.mac[1] = 0X11 + data_sum;
-        activate_master.send_app_data.mac[2] = 0X22;
-        activate_master.send_app_data.mac[3] = 0X33 + data_sum;
-        activate_master.send_app_data.mac[4] = 0X44;
-        activate_master.send_app_data.mac[5] = 0X55 + data_sum;
-        activate_master.send_app_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
-        activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
 
         if(os_get_sys_time() - factory_time > 5000){ // 每5秒增加一次数据
             data_sum++;
             factory_time = os_get_sys_time();
         }
         if(key_single){
+            activate_master.send_app_data.header = 0XFA;
+            activate_master.send_app_data.mac[0] = 0X00;
+            activate_master.send_app_data.mac[1] = 0X11 + data_sum;
+            activate_master.send_app_data.mac[2] = 0X22;
+            activate_master.send_app_data.mac[3] = 0X33 + data_sum;
+            activate_master.send_app_data.mac[4] = 0X44;
+            activate_master.send_app_data.mac[5] = 0X55 + data_sum;
+            activate_master.send_app_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
+            activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
+
             sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
             key_single = 0;
         }

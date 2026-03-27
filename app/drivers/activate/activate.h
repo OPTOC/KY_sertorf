@@ -73,7 +73,7 @@ typedef struct
 
     activate_broadcast_data_t broadcast_data;
     
-    activate_master_sendapp_t send_app_data;
+    volatile activate_master_sendapp_t send_app_data;
 
     sb_data_port_t* espnow_master_port; // 用于主从机通讯
     sb_data_port_t* uart_port;          // 用于与APP通讯
