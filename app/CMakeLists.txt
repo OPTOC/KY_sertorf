@@ -27,6 +27,10 @@ list(APPEND incs "drivers/data_port/usb_host/cdc_acm_host/managed_components/esp
 list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/include")
 list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/include/esp_private")
 list(APPEND incs "drivers/data_port/usb_host/usb_host_msc/private_include")
+
+# 外部设备
+list(APPEND incs "drivers/extern_device")
+
 endif()
 
 list(APPEND srcs "app_main.c")
@@ -110,6 +114,10 @@ list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/diskio_usb.c")
 list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_host_vfs.c")
 list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_host.c")
 list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_scsi_bot.c")
+
+# 外部设备
+list(APPEND srcs "drivers/extern_device/fz235/fz235.c")
+list(APPEND srcs "drivers/extern_device/fz235/fz235_shell.c")
 
 endif()
 

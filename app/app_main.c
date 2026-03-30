@@ -25,6 +25,8 @@
 #include "drivers/activate/activate.h"
 #include "drivers/data_port/espnow/espnow_shell.h"
 #include "drivers/key_sys/key_sys_shell.h"
+#include "drivers/extern_device/fz235/fz235_shell.h"
+
 /* 通用模块 */
 #include "button/button.h"
 
@@ -77,6 +79,8 @@ void work_app_main(void *arg)
 #if( defined(CONFIG_BOARD_NAME_ACTIVATION_ESP32S3) && (CONFIG_BOARD_NAME_ACTIVATION_ESP32S3 == 1) )
     activate_master_init();
     // activate_shell_register();
+#elif (defined(CONFIG_PRODUCT_ID_WOTEST))
+    fz235_shell_register();
 #else
 if(!Verify_mac_data()){
         sertrf_init();
@@ -84,7 +88,6 @@ if(!Verify_mac_data()){
         activate_slave_init();
     }
 #endif
-    
     /* 启动 shell */
     if(g_cfg_board->enableModuleTerminal)
     {
