@@ -124,7 +124,7 @@ endif()
 idf_component_register(
     INCLUDE_DIRS ${incs}
     SRCS ${srcs}
-    REQUIRES 
+    REQUIRES
         driver
         spi_flash
         nvs_flash
@@ -135,6 +135,7 @@ idf_component_register(
         usb
         fatfs
         vfs
+        console
         sal
         lib
     )

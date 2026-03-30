@@ -1,4 +1,9 @@
 #include "driver/uart.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_vfs_dev.h"
+#include "esp_vfs_usb_serial_jtag.h"
+#include "esp_console.h"
+#include "fcntl.h"
 #include "console.h"
 #include "shell/sh.h"
 #include "shell/sh_vset.h"
@@ -9,13 +14,50 @@
 
 static shell_input_cb s_input_cb;
 
-static void initialize_console(void)
+/* 控制台类型 */
+typedef enum {
+    CONSOLE_TYPE_UART,
+    CONSOLE_TYPE_USB_SERIAL_JTAG
+} console_type_t;
+
+static console_type_t s_console_type = CONSOLE_TYPE_UART;
+
+/* 控制台初始化函数 - 必须在 main 函数最开始调用 */
+void console_init(void)
 {
     /* Drain stdout before reconfiguring it */
     fflush(stdout);
 
     /* Disable buffering on stdin */
     setvbuf(stdin, NULL, _IONBF, 0);
+
+#if defined(CONFIG_ESP_CONSOLE_UART_NONE) || defined(CONFIG_ESP_CONSOLE_NONE) || defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+    /* 使用 USB Serial/JTAG 控制台 */
+    s_console_type = CONSOLE_TYPE_USB_SERIAL_JTAG;
+
+    /* 设置行结束符 */
+    esp_vfs_dev_usb_serial_jtag_set_rx_line_endings(ESP_LINE_ENDINGS_CR);
+    esp_vfs_dev_usb_serial_jtag_set_tx_line_endings(ESP_LINE_ENDINGS_CRLF);
+
+    /* Enable non-blocking mode on stdin and stdout */
+    fcntl(fileno(stdout), F_SETFL, O_NONBLOCK);
+    fcntl(fileno(stdin), F_SETFL, O_NONBLOCK);
+
+    /* 安装 USB Serial/JTAG 驱动 */
+    usb_serial_jtag_driver_config_t usb_config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb_config));
+
+    /* 注册 USB Serial/JTAG VFS 驱动 */
+    ESP_ERROR_CHECK(esp_vfs_dev_usb_serial_jtag_register());
+
+    /* 使用 USB Serial/JTAG 作为 stdin/stdout/stderr */
+    esp_vfs_usb_serial_jtag_use_driver();
+
+    /* 注册 UART VFS 驱动（即使不使用也要注册） */
+    esp_vfs_dev_uart_register();
+#else
+    /* 使用 UART 控制台 */
+    s_console_type = CONSOLE_TYPE_UART;
 
     /* Configure UART. Note that REF_TICK is used so that the baud rate remains
      * correct while APB frequency is changing in light sleep mode.
@@ -35,6 +77,7 @@ static void initialize_console(void)
     ESP_ERROR_CHECK(uart_driver_install(CONFIG_ESP_CONSOLE_UART_NUM,
                                         256, 0, 0, NULL, 0));
     ESP_ERROR_CHECK(uart_param_config(CONFIG_ESP_CONSOLE_UART_NUM, &uart_config));
+#endif
 }
 
 static void _work_sh(void *arg)
@@ -43,25 +86,54 @@ static void _work_sh(void *arg)
     int flag = 0;
     shell_input_cb input_cb = s_input_cb;
 
-    if (input_cb)
+    if (s_console_type == CONSOLE_TYPE_UART)
     {
-        static char last_key;
-        while (drv_uart_poll_read(g_cfg_board->uart_console.id, &c) > 0)
+        /* UART 控制台 */
+        if (input_cb)
         {
-            if (c != '\n' || last_key != '\r')
+            static char last_key;
+            while (drv_uart_poll_read(g_cfg_board->uart_console.id, &c) > 0)
             {
-                input_cb(&g_uart_handle_vt100, c);
+                if (c != '\n' || last_key != '\r')
+                {
+                    input_cb(&g_uart_handle_vt100, c);
+                    flag = 1;
+                }
+                last_key = c;
+            }
+        }
+        else
+        {
+            while (drv_uart_poll_read(g_cfg_board->uart_console.id, &c) > 0)
+            {
+                sh_putc(&g_uart_handle_vt100, c);
                 flag = 1;
             }
-            last_key = c;
         }
     }
     else
     {
-        while (drv_uart_poll_read(g_cfg_board->uart_console.id, &c) > 0)
+        /* USB Serial/JTAG 控制台 */
+        if (input_cb)
         {
-            sh_putc(&g_uart_handle_vt100, c);
-            flag = 1;
+            static char last_key;
+            while (usb_serial_jtag_read_bytes(&c, 1, 0) > 0)
+            {
+                if (c != '\n' || last_key != '\r')
+                {
+                    input_cb(&g_uart_handle_vt100, c);
+                    flag = 1;
+                }
+                last_key = c;
+            }
+        }
+        else
+        {
+            while (usb_serial_jtag_read_bytes(&c, 1, 0) > 0)
+            {
+                sh_putc(&g_uart_handle_vt100, c);
+                flag = 1;
+            }
         }
     }
 
@@ -90,9 +162,8 @@ void shell_start(void *arg)
 
     if (start_flag == 0)
     {
-        /* 初始化控制台串口 */
-        initialize_console();
-
+        // /* 注意：控制台已在 work_app_main() 开头通过 console_init() 初始化 */
+        console_init();
         /* 执行 shell 内部的初始化 */
         sh_register_external(_port_sh_vprint_fn);
         vset_init(&g_uart_handle_vt100, arg);
@@ -152,12 +223,26 @@ void shell_input_restore(void)
 bool shell_is_aobrt(void)
 {
     char c;
-    if (drv_uart_poll_read(g_cfg_board->uart_console.id, &c) > 0)
+    if (s_console_type == CONSOLE_TYPE_UART)
     {
-        if (c == '\x1b')
+        if (drv_uart_poll_read(g_cfg_board->uart_console.id, &c) > 0)
         {
-            fflush(stdout);
-            return true;
+            if (c == '\x1b')
+            {
+                fflush(stdout);
+                return true;
+            }
+        }
+    }
+    else
+    {
+        if (usb_serial_jtag_read_bytes(&c, 1, 0) > 0)
+        {
+            if (c == '\x1b')
+            {
+                fflush(stdout);
+                return true;
+            }
         }
     }
     return false;
