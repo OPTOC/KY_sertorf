@@ -5,4 +5,6 @@
 #include "./SERTRF.h"
 #include "./ACTIVAT.h"
 
+#include "./WOTEST.h"
+
 #include "release_CW_Extender_SE.h"

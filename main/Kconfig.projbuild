@@ -41,6 +41,9 @@ menu "APP 配置"
 
 		config BOARD_NAME_ACTIVATION_ESP32S3
 		bool "激活工具 S3"
+
+		config BOARD_NAME_WOTEST_ESP32S3
+		bool "工装测试工具 S3"
 	endchoice
 
 	# 选择产品描述符
@@ -73,6 +76,11 @@ menu "APP 配置"
 		
 		config PRODUCT_ID_EXTESE
 			bool "识别号: EXTESE 蓝牙无线调参板发布"
+		
+		config PRODUCT_ID_WOTEST
+			bool "识别号: WOTEST 工装测试"
+
+			
 			
 	endchoice
 

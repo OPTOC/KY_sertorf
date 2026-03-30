@@ -12,5 +12,6 @@
 #include "./sertrf_esp32c3_mind.h"
 
 
+#include "./worktest_esp32s3.h"
 
 #include "release_CW_Extender_SE_esp32c3.h"
