@@ -362,7 +362,9 @@ int fz235_init(fz235_device_t *device, const fz235_config_t *config)
 
     /* 创建接收线程 - 独立线程不会被Shell阻塞 */
     internal->rx_thread_running = true;
-    if (os_thread_create(&internal->rx_thread, "fz235_rx", _fz235_rx_work_handler,
+    char thread_name[32];
+    snprintf(thread_name, sizeof(thread_name), "fz235_rx_%d", device->device_id);
+    if (os_thread_create(&internal->rx_thread, thread_name, _fz235_rx_work_handler,
                          device, 4096, OS_PRIORITY_NORMAL) != OS_OK) {
         SYS_LOG_WRN("Failed to create RX thread");
         sb_data_port_stop(internal->data_port);
@@ -772,6 +774,9 @@ int fz235_manager_register_device(const fz235_config_t *config)
         return FZ235_ERR_NO_MEMORY;
     }
 
+    /* 先设置设备ID，这样 fz235_init 可以创建唯一命名的线程 */
+    device->device_id = device_id;
+
     /* 初始化设备 */
     int ret = fz235_init(device, config);
     if (ret != FZ235_OK) {
@@ -780,8 +785,6 @@ int fz235_manager_register_device(const fz235_config_t *config)
         return ret;
     }
 
-    /* 设置设备ID */
-    device->device_id = device_id;
     s_manager.devices[device_id] = device;
     s_manager.device_count++;
 
