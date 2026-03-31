@@ -119,6 +119,9 @@ list(APPEND srcs "drivers/data_port/usb_host/usb_host_msc/src/msc_scsi_bot.c")
 list(APPEND srcs "drivers/extern_device/fz235/fz235.c")
 list(APPEND srcs "drivers/extern_device/fz235/fz235_shell.c")
 
+list(APPEND srcs "drivers/extern_device/ads/ads1115.c")
+list(APPEND srcs "drivers/extern_device/ads/ads1115_shell.c")
+
 endif()
 
 idf_component_register(

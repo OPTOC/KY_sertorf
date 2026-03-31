@@ -26,7 +26,7 @@
 #include "drivers/data_port/espnow/espnow_shell.h"
 #include "drivers/key_sys/key_sys_shell.h"
 #include "drivers/extern_device/fz235/fz235_shell.h"
-
+#include "drivers/extern_device/ads/ads1115_shell.h"
 /* 通用模块 */
 #include "button/button.h"
 
@@ -80,7 +80,8 @@ void work_app_main(void *arg)
     activate_master_init();
     // activate_shell_register();
 #elif (defined(CONFIG_PRODUCT_ID_WOTEST))
-    fz235_shell_register();
+    // fz235_shell_register();
+    ads1115_shell_register();
 #else
 if(!Verify_mac_data()){
         sertrf_init();
