@@ -50,7 +50,11 @@ list(APPEND srcs "utils/crc.c")
 list(APPEND srcs "utils/sb_aes.c")
 list(APPEND srcs "utils/ky_aes.c")
 list(APPEND srcs "utils/ky_mac.c")
-
+# 滤波器模块
+list(APPEND incs "utils/filter")
+list(APPEND srcs "utils/filter/lpf_1st.c")
+list(APPEND srcs "utils/filter/lpf_2nd.c")
+list(APPEND srcs "utils/filter/filter_shell.c")
 
 list(APPEND srcs "drivers/sertrf/sertrf.c")
 list(APPEND srcs "drivers/sertrf/device.c")

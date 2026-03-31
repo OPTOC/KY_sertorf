@@ -29,6 +29,7 @@
 #include "drivers/extern_device/ads/ads1115_shell.h"
 /* 通用模块 */
 #include "button/button.h"
+#include "utils/filter/filter_shell.h"
 
 /* 应用模块 */
 
@@ -82,6 +83,7 @@ void work_app_main(void *arg)
 #elif (defined(CONFIG_PRODUCT_ID_WOTEST))
     // fz235_shell_register();
     ads1115_shell_register();
+    filter_shell_register();
 #else
 if(!Verify_mac_data()){
         sertrf_init();
