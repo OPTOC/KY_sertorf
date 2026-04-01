@@ -126,6 +126,13 @@ list(APPEND srcs "drivers/extern_device/fz235/fz235_shell.c")
 list(APPEND srcs "drivers/extern_device/ads/ads1115.c")
 list(APPEND srcs "drivers/extern_device/ads/ads1115_shell.c")
 
+# WOTEST 工厂测试模块
+list(APPEND incs "drivers/wotest")
+list(APPEND incs "drivers/wotest/uart_screen")
+list(APPEND srcs "drivers/wotest/wotest.c")
+list(APPEND srcs "drivers/wotest/wotest_shell.c")
+list(APPEND srcs "drivers/wotest/uart_screen/uart_screen.c")
+
 endif()
 
 idf_component_register(

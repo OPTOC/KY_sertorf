@@ -1,0 +1,579 @@
+/**
+ * @file wotest.c
+ * @brief WOTEST 工厂测试模块实现
+ * @version 1.0
+ * @date 2026-04-01
+ */
+
+#include "wotest.h"
+#include "drivers/extern_device/fz235/fz235.h"
+#include "drivers/extern_device/ads/ads1115.h"
+#include "utils/filter/filter.h"
+#include "uart_screen/uart_screen.h"
+#include "os/os.h"
+#include "os/os_thread.h"
+#include "sys_log.h"
+#include <math.h>
+#include <string.h>
+
+#define SYS_LOG_DOMAIN "wotest"
+
+/* ============================================================================
+ * 私有变量
+ * ============================================================================ */
+
+/* 设备指针 */
+static fz235_device_t *s_fz235_servo = NULL;
+static fz235_device_t *s_fz235_fc = NULL;
+static ads1115_device_t *s_ads1115 = NULL;
+
+/* 全局状态 */
+static wotest_state_t s_wotest_state = {
+    .all_passed = false,
+    .load_enabled = false,
+    .is_initialized = false,
+};
+
+/* 校准系数 */
+static wotest_calib_t s_calib = {
+    .voltage_divider_ratio = WOTEST_VOLTAGE_DIVIDER_RATIO,
+    .current_sense_gain = WOTEST_CURRENT_SENSE_GAIN,
+};
+
+/* 滤波器实例 */
+static lpf_2nd_t s_voltage_filter;
+static lpf_2nd_t s_current_filter;
+
+/* ADS1115 轮询线程 */
+static os_thread_t s_ads_thread;
+static bool g_ads_poll_running = false;
+
+/* 自动更新 */
+static os_work_t s_auto_update_work;
+static bool s_auto_update_enabled = false;
+static uint32_t s_auto_update_interval_ms = 1000;
+
+/* ============================================================================
+ * 私有函数
+ * ============================================================================ */
+
+/**
+ * @brief 初始化默认参考值和容差
+ */
+static void _init_default_references(void)
+{
+    /* 设置默认参考值 */
+    s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].reference = WOTEST_DEFAULT_SERVO_VOLTAGE_REF;
+    s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference = WOTEST_DEFAULT_SERVO_CURRENT_REF;
+    s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].reference = WOTEST_DEFAULT_FC_VOLTAGE_REF;
+    s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference = WOTEST_DEFAULT_FC_CURRENT_REF;
+    s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].reference = WOTEST_DEFAULT_TOTAL_VOLTAGE_REF;
+    s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].reference = WOTEST_DEFAULT_TOTAL_CURRENT_REF;
+
+    /* 初始化实测值为0 */
+    for (int i = 0; i < WOTEST_ITEM_COUNT; i++) {
+        s_wotest_state.items[i].measured = 0.0f;
+        s_wotest_state.items[i].passed = false;
+    }
+}
+
+/**
+ * @brief ADS1115 原始值转换为实际电压（考虑分压）
+ * @param raw ADC原始值
+ * @return 实际电压值 (V)
+ */
+static float _ads1115_convert_to_voltage(int16_t raw)
+{
+    float adc_voltage = ads1115_raw_to_voltage(raw, ADS1115_PGA_4_096V);
+    return adc_voltage * s_calib.voltage_divider_ratio;
+}
+
+/**
+ * @brief ADS1115 原始值转换为实际电流（考虑分流器/电流传感器）
+ * @param raw ADC原始值
+ * @return 实际电流值 (A)
+ */
+static float _ads1115_convert_to_current(int16_t raw)
+{
+    float adc_voltage = ads1115_raw_to_voltage(raw, ADS1115_PGA_4_096V);
+    return adc_voltage * s_calib.current_sense_gain;
+}
+
+/**
+ * @brief 更新测试状态
+ */
+static void _update_test_status(void)
+{
+    bool all_passed = true;
+
+    for (int i = 0; i < WOTEST_ITEM_COUNT; i++) {
+        wotest_item_state_t *item = &s_wotest_state.items[i];
+
+        /* 计算容差（电流使用百分比，电压使用绝对值） */
+        float tolerance;
+        if (i == WOTEST_ITEM_SERVO_CURRENT ||
+            i == WOTEST_ITEM_FC_CURRENT ||
+            i == WOTEST_ITEM_TOTAL_CURRENT) {
+            tolerance = item->reference * WOTEST_CURRENT_TOLERANCE_PCT;
+        } else {
+            tolerance = WOTEST_VOLTAGE_TOLERANCE_ABS;
+        }
+        item->tolerance = tolerance;
+
+        /* 判定是否通过 */
+        float diff = fabsf(item->measured - item->reference);
+        item->passed = (diff <= tolerance);
+
+        if (!item->passed) {
+            all_passed = false;
+        }
+    }
+
+    s_wotest_state.all_passed = all_passed;
+}
+
+/**
+ * @brief 发送数据到屏幕
+ */
+static void _send_to_screen(void)
+{
+    uart_screen_data_t data = {
+        .servo_voltage = s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].measured,
+        .servo_current = s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].measured,
+        .fc_voltage = s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].measured,
+        .fc_current = s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].measured,
+        .total_voltage = s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].measured,
+        .total_current = s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured,
+    };
+    uart_screen_send_data(&data);
+
+    uint8_t status[6] = {
+        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].passed ? 1 : 0,
+    };
+    uart_screen_send_status(status);
+
+    uart_screen_send_total_status(s_wotest_state.all_passed);
+}
+
+/**
+ * @brief 自动更新工作函数
+ * @param arg 用户数据
+ */
+static void _auto_update_work_fn(void *arg)
+{
+    _update_test_status();
+    _send_to_screen();
+
+    if (s_auto_update_enabled) {
+        os_work_submit(default_os_work_q_hdl, &s_auto_update_work, s_auto_update_interval_ms);
+    }
+}
+
+/**
+ * @brief 舵机 FZ235 数据回调
+ * @param device 设备实例指针
+ * @param user_data 用户数据
+ */
+static void _fz235_servo_callback(fz235_device_t *device, void *user_data)
+{
+    const fz235_realtime_data_t *data = fz235_get_realtime_data(device);
+    if (data && data->is_valid) {
+        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].measured = data->voltage;
+        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].measured = data->current;
+
+        _update_test_status();
+        _send_to_screen();
+    }
+}
+
+/**
+ * @brief 飞控 FZ235 数据回调
+ * @param device 设备实例指针
+ * @param user_data 用户数据
+ */
+static void _fz235_fc_callback(fz235_device_t *device, void *user_data)
+{
+    const fz235_realtime_data_t *data = fz235_get_realtime_data(device);
+    if (data && data->is_valid) {
+        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].measured = data->voltage;
+        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].measured = data->current;
+
+        _update_test_status();
+        _send_to_screen();
+    }
+}
+
+/**
+ * @brief 串口屏幕命令回调
+ * @param cmd 命令字节
+ * @param data 数据缓冲区
+ * @param len 数据长度
+ */
+static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
+{
+    switch (cmd) {
+        case UART_SCREEN_CMD_SET_REF: {
+            /* 设置参考值: uint16_t[6] (大端) */
+            if (len == 12) {
+                for (int i = 0; i < 6; i++) {
+                    uint16_t value = (data[i*2] << 8) | data[i*2+1];
+                    s_wotest_state.items[i].reference = (float)value / 100.0f;
+                }
+                SYS_LOG_INF("References updated from screen");
+                _update_test_status();
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_SET_LOAD: {
+            /* 设置负载电流: uint16_t[2] (大端) */
+            if (len == 4) {
+                uint16_t servo_cur = (data[0] << 8) | data[1];
+                uint16_t fc_cur = (data[2] << 8) | data[3];
+                wotest_set_servo_load_current((float)servo_cur / 100.0f);
+                wotest_set_fc_load_current((float)fc_cur / 100.0f);
+                SYS_LOG_INF("Load current updated: servo=%.2fA, fc=%.2fA",
+                            (float)servo_cur / 100.0f, (float)fc_cur / 100.0f);
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_LOAD_CTRL: {
+            /* 负载开关控制: uint8_t */
+            if (len == 1) {
+                if (data[0]) {
+                    wotest_load_on();
+                } else {
+                    wotest_load_off();
+                }
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_REQ_DATA: {
+            /* 请求测量数据 */
+            _send_to_screen();
+            break;
+        }
+
+        default:
+            SYS_LOG_WRN("Unknown screen command: 0x%02X", cmd);
+            break;
+    }
+}
+
+/**
+ * @brief ADS1115 数据轮询线程（50Hz）
+ * @param arg 用户数据
+ */
+static void _ads1115_poll_thread(void *arg)
+{
+    int16_t raw_value;
+    float voltage = 0.0f, current = 0.0f;
+
+    SYS_LOG_INF("ADS1115 poll thread started (50Hz)");
+    static uint32_t time_test = 0;
+
+    while (g_ads_poll_running) {
+        /* 读取 A0 通道（总电压） */
+        ads1115_set_mux(s_ads1115, ADS1115_MUX_0_GND);
+        if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
+            voltage = _ads1115_convert_to_voltage(raw_value);
+            s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].measured =
+                lpf_2nd_update(&s_voltage_filter, voltage);
+        }
+
+        /* 读取 A1 通道（总电流） */
+        ads1115_set_mux(s_ads1115, ADS1115_MUX_1_GND);
+        if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
+            current = _ads1115_convert_to_current(raw_value);
+            s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured =
+                lpf_2nd_update(&s_current_filter, current);
+        }
+
+        /* 20ms 周期（50Hz） */
+        os_thread_sleep(20);
+
+        if(os_get_sys_time() - time_test > 1000){
+            SYS_LOG_INF("VAT %.3f V, CUR %.3f A", voltage, current);
+            time_test = os_get_sys_time();
+        }
+    }
+
+    SYS_LOG_INF("ADS1115 poll thread stopped");
+}
+
+/* ============================================================================
+ * 公共接口实现
+ * ============================================================================ */
+
+int wotest_init(void)
+{
+    if (s_wotest_state.is_initialized) {
+        SYS_LOG_WRN("WOTEST already initialized");
+        return WOTEST_OK;
+    }
+
+    SYS_LOG_INF("Initializing WOTEST module...");
+
+    int ret;
+
+    /* 1. 初始化 FZ235 管理器 */
+    fz235_manager_init();
+
+    /* 2. 注册舵机供电 FZ235 (UART0, TX=9, RX=10) */
+    fz235_config_t servo_config = {
+        .uart_num = 0,
+        .baudrate = 9600,
+        .tx_pin = 9,
+        .rx_pin = 10,
+        .buffer_size = 512,
+        .frame_timeout_ms = 0,
+    };
+    ret = fz235_manager_register_device(&servo_config);
+    if (ret < 0) {
+        SYS_LOG_ERR("Failed to register servo FZ235: %d", ret);
+        return WOTEST_ERR_NO_DEVICE;
+    }
+    s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+
+    /* 3. 注册飞控供电 FZ235 (UART1, TX=11, RX=12) */
+    fz235_config_t fc_config = {
+        .uart_num = 1,
+        .baudrate = 9600,
+        .tx_pin = 11,
+        .rx_pin = 12,
+        .buffer_size = 512,
+        .frame_timeout_ms = 0,
+    };
+    ret = fz235_manager_register_device(&fc_config);
+    if (ret < 0) {
+        SYS_LOG_ERR("Failed to register FC FZ235: %d", ret);
+        return WOTEST_ERR_NO_DEVICE;
+    }
+    s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+
+    /* 4. 设置 FZ235 回调 */
+    fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
+    fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
+
+    /* 5. 初始化 ADS1115 管理器 */
+    ads1115_manager_init();
+
+    /* 6. 注册 ADS1115 (I2C0, ADDR=0x48, SDA=6, SCL=7) */
+    ads1115_config_t ads_config = {
+        .i2c_num = 0,
+        .dev_addr = 0x48,
+        .sda_gpio = 6,
+        .scl_gpio = 7,
+        .mux = ADS1115_MUX_0_GND,
+        .pga = ADS1115_PGA_4_096V,
+        .dr = ADS1115_DR_128SPS,
+        .continuous_mode = true,
+    };
+    ret = ads1115_manager_register_device(&ads_config);
+    if (ret < 0) {
+        SYS_LOG_ERR("Failed to register ADS1115: %d", ret);
+        return WOTEST_ERR_NO_DEVICE;
+    }
+    s_ads1115 = ads1115_manager_get_device(WOTEST_ADS1115_ID);
+
+    /* 7. 初始化滤波器 */
+    lpf_2nd_init(&s_voltage_filter, WOTEST_FILTER_CUTOFF_FREQ, WOTEST_FILTER_SAMPLE_RATE);
+    lpf_2nd_init(&s_current_filter, WOTEST_FILTER_CUTOFF_FREQ, WOTEST_FILTER_SAMPLE_RATE);
+
+    /* 8. 初始化默认参考值和容差 */
+    _init_default_references();
+
+    /* 9. 启动 ADS1115 轮询线程 (50Hz) */
+    g_ads_poll_running = true;
+    ret = os_thread_create(&s_ads_thread, "ads_poll", _ads1115_poll_thread,
+                          NULL, 4096, OS_PRIORITY_NORMAL);
+    if (ret != OS_OK) {
+        SYS_LOG_ERR("Failed to create ADS1115 poll thread");
+        return WOTEST_ERR_COMM_FAIL;
+    }
+
+    /* 10. 初始化串口屏幕 */
+    ret = uart_screen_init();
+    if (ret != 0) {
+        SYS_LOG_WRN("Failed to init UART screen (continuing anyway)");
+    }
+    uart_screen_set_callback(_screen_cmd_callback);
+
+    /* 11. 启动 FZ235 数据上传 */
+    fz235_start(s_fz235_servo);
+    fz235_start(s_fz235_fc);
+
+    s_wotest_state.is_initialized = true;
+    SYS_LOG_INF("WOTEST module initialized");
+
+    return WOTEST_OK;
+}
+
+void wotest_deinit(void)
+{
+    if (!s_wotest_state.is_initialized) {
+        return;
+    }
+
+    SYS_LOG_INF("Deinitializing WOTEST module...");
+
+    /* 停止自动更新 */
+    wotest_stop_auto_update();
+
+    /* 删除工作 */
+    if (os_work_is_valid(&s_auto_update_work)) {
+        os_work_delete(&s_auto_update_work);
+    }
+
+    /* 停止 FZ235 数据上传 */
+    if (s_fz235_servo) {
+        fz235_stop(s_fz235_servo);
+        fz235_load_off(s_fz235_servo);
+    }
+    if (s_fz235_fc) {
+        fz235_stop(s_fz235_fc);
+        fz235_load_off(s_fz235_fc);
+    }
+
+    /* 停止 ADS1115 轮询线程 */
+    g_ads_poll_running = false;
+    os_thread_sleep(50);
+
+    /* 反初始化串口屏幕 */
+    uart_screen_deinit();
+
+    s_wotest_state.is_initialized = false;
+    SYS_LOG_INF("WOTEST module deinitialized");
+}
+
+int wotest_load_on(void)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+
+    int ret = fz235_load_on(s_fz235_servo);
+    if (ret != FZ235_OK) {
+        SYS_LOG_ERR("Failed to turn on servo load: %d", ret);
+        return WOTEST_ERR_COMM_FAIL;
+    }
+
+    ret = fz235_load_on(s_fz235_fc);
+    if (ret != FZ235_OK) {
+        SYS_LOG_ERR("Failed to turn on FC load: %d", ret);
+        return WOTEST_ERR_COMM_FAIL;
+    }
+
+    s_wotest_state.load_enabled = true;
+    SYS_LOG_INF("Loads enabled");
+    return WOTEST_OK;
+}
+
+int wotest_load_off(void)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+
+    fz235_load_off(s_fz235_servo);
+    fz235_load_off(s_fz235_fc);
+
+    s_wotest_state.load_enabled = false;
+    SYS_LOG_INF("Loads disabled");
+    return WOTEST_OK;
+}
+
+int wotest_set_servo_load_current(float current)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+
+    return fz235_set_current(s_fz235_servo, current);
+}
+
+int wotest_set_fc_load_current(float current)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+
+    return fz235_set_current(s_fz235_fc, current);
+}
+
+int wotest_set_reference(wotest_item_t item, float value)
+{
+    if (item >= WOTEST_ITEM_COUNT) {
+        return WOTEST_ERR_INVALID_PARAM;
+    }
+
+    s_wotest_state.items[item].reference = value;
+    _update_test_status();
+    return WOTEST_OK;
+}
+
+const wotest_state_t* wotest_get_state(void)
+{
+    return &s_wotest_state;
+}
+
+void wotest_update(void)
+{
+    _update_test_status();
+    _send_to_screen();
+}
+
+int wotest_start_auto_update(uint32_t interval_ms)
+{
+    if (s_auto_update_enabled) {
+        return WOTEST_OK;
+    }
+
+    /* 创建工作（如果尚未创建） */
+    if (!os_work_is_valid(&s_auto_update_work)) {
+        os_work_create_default(&s_auto_update_work, "wotest_update",
+                              _auto_update_work_fn, NULL, OS_PRIORITY_NORMAL, 0);
+    }
+
+    s_auto_update_interval_ms = interval_ms;
+    s_auto_update_enabled = true;
+    os_work_submit(default_os_work_q_hdl, &s_auto_update_work, s_auto_update_interval_ms);
+
+    SYS_LOG_INF("Auto update started (%u ms interval)", interval_ms);
+    return WOTEST_OK;
+}
+
+void wotest_stop_auto_update(void)
+{
+    s_auto_update_enabled = false;
+    os_work_suspend(&s_auto_update_work);
+    SYS_LOG_INF("Auto update stopped");
+}
+
+void wotest_set_calibration(float voltage_ratio, float current_gain)
+{
+    s_calib.voltage_divider_ratio = voltage_ratio;
+    s_calib.current_sense_gain = current_gain;
+    SYS_LOG_INF("Calibration updated: voltage_ratio=%.2f, current_gain=%.2f",
+                voltage_ratio, current_gain);
+}
+
+void wotest_get_calibration(wotest_calib_t *calib)
+{
+    if (calib) {
+        calib->voltage_divider_ratio = s_calib.voltage_divider_ratio;
+        calib->current_sense_gain = s_calib.current_sense_gain;
+    }
+}
+
+bool wotest_is_initialized(void)
+{
+    return s_wotest_state.is_initialized;
+}

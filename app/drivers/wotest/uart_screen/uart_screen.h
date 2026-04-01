@@ -1,0 +1,139 @@
+/**
+ * @file uart_screen.h
+ * @brief 串口屏幕驱动 - 用于 WOTEST 测试工装
+ * @version 1.0
+ * @date 2026-04-01
+ *
+ * @copyright Copyright (c) 2026
+ *
+ * 通信协议：
+ * 帧结构: [HEAD(0x5A)][CMD][LEN][DATA][CRC][TAIL(0xA5)]
+ * 多字节数据使用大端模式
+ */
+
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ============================================================================
+ * 常量定义
+ * ============================================================================ */
+
+/* 串口配置 */
+#define UART_SCREEN_UART_NUM        2
+#define UART_SCREEN_BAUDRATE        115200
+#define UART_SCREEN_TX_PIN          13
+#define UART_SCREEN_RX_PIN          14
+#define UART_SCREEN_BUFFER_SIZE     512
+#define UART_SCREEN_FRAME_MS        10
+
+/* 帧定义 */
+#define UART_SCREEN_FRAME_HEAD      0x5A
+#define UART_SCREEN_FRAME_TAIL      0xA5
+#define UART_SCREEN_MAX_DATA_LEN    32
+
+/* MCU -> 屏幕 命令 */
+#define UART_SCREEN_CMD_REPORT_DATA     0x01    /* 上报6个测量值 */
+#define UART_SCREEN_CMD_REPORT_STATUS   0x02    /* 上报6项状态 */
+#define UART_SCREEN_CMD_REPORT_TOTAL    0x03    /* 上报总状态 */
+
+/* 屏幕 -> MCU 命令 */
+#define UART_SCREEN_CMD_SET_REF         0x10    /* 设置参考值 */
+#define UART_SCREEN_CMD_SET_LOAD        0x11    /* 设置负载电流 */
+#define UART_SCREEN_CMD_LOAD_CTRL       0x12    /* 负载开关控制 */
+#define UART_SCREEN_CMD_REQ_DATA        0x20    /* 请求测量数据 */
+
+/* 错误码定义 */
+#define UART_SCREEN_OK              0
+#define UART_SCREEN_ERR_INIT        -1
+#define UART_SCREEN_ERR_NOT_INIT    -2
+#define UART_SCREEN_ERR_PARAM       -3
+#define UART_SCREEN_ERR_COMM        -4
+
+/* ============================================================================
+ * 数据结构
+ * ============================================================================ */
+
+/**
+ * @brief 测量数据结构（用于上报）
+ */
+typedef struct {
+    float servo_voltage;    /* 舵机电压 (V) */
+    float servo_current;    /* 舵机电流 (A) */
+    float fc_voltage;       /* 飞控电压 (V) */
+    float fc_current;       /* 飞控电流 (A) */
+    float total_voltage;    /* 总电压 (V) */
+    float total_current;    /* 总电流 (A) */
+} uart_screen_data_t;
+
+/**
+ * @brief 屏幕命令回调函数类型
+ * @param cmd 命令字节
+ * @param data 数据缓冲区
+ * @param len 数据长度
+ */
+typedef void (*uart_screen_cmd_callback_t)(uint8_t cmd, const uint8_t *data, uint8_t len);
+
+/* ============================================================================
+ * API 接口
+ * ============================================================================ */
+
+/**
+ * @brief 初始化串口屏幕
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_init(void);
+
+/**
+ * @brief 反初始化串口屏幕
+ */
+void uart_screen_deinit(void);
+
+/**
+ * @brief 发送测量数据到屏幕
+ * @param data 测量数据
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_data(const uart_screen_data_t *data);
+
+/**
+ * @brief 发送状态到屏幕
+ * @param status 6项状态数组 (1=通过, 0=失败)
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_status(const uint8_t status[6]);
+
+/**
+ * @brief 发送总状态到屏幕
+ * @param passed 总状态 (1=通过, 0=失败)
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_total_status(bool passed);
+
+/**
+ * @brief 设置命令回调函数
+ * @param callback 回调函数
+ */
+void uart_screen_set_callback(uart_screen_cmd_callback_t callback);
+
+/**
+ * @brief 处理接收数据（在接收线程中调用）
+ * @param data 接收数据缓冲区
+ * @param len 数据长度
+ */
+void uart_screen_process_rx(const uint8_t *data, uint32_t len);
+
+/**
+ * @brief 检查串口屏幕是否已初始化
+ * @return true=已初始化, false=未初始化
+ */
+bool uart_screen_is_initialized(void);
+
+#ifdef __cplusplus
+}
+#endif
