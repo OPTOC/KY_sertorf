@@ -35,18 +35,19 @@ extern "C" {
 /* 帧定义 */
 #define UART_SCREEN_FRAME_HEAD      0x5A
 #define UART_SCREEN_FRAME_TAIL      0xA5
-#define UART_SCREEN_MAX_DATA_LEN    32
+#define UART_SCREEN_MAX_DATA_LEN    12
 
 /* MCU -> 屏幕 命令 */
 #define UART_SCREEN_CMD_REPORT_DATA     0x01    /* 上报6个测量值 */
 #define UART_SCREEN_CMD_REPORT_STATUS   0x02    /* 上报6项状态 */
 #define UART_SCREEN_CMD_REPORT_TOTAL    0x03    /* 上报总状态 */
-
+#define UART_SCREEN_CMD_REPORT_REFERENCE 0x04   /*发送对比数据*/
 /* 屏幕 -> MCU 命令 */
 #define UART_SCREEN_CMD_SET_REF         0x10    /* 设置参考值 */
 #define UART_SCREEN_CMD_SET_LOAD        0x11    /* 设置负载电流 */
 #define UART_SCREEN_CMD_LOAD_CTRL       0x12    /* 负载开关控制 */
 #define UART_SCREEN_CMD_REQ_DATA        0x20    /* 请求测量数据 */
+#define UART_SCREEN_CMD_REQ_REFERENCE    0x21    /* 请求测量值对比数据 */
 
 /* 错误码定义 */
 #define UART_SCREEN_OK              0
@@ -70,6 +71,18 @@ typedef struct {
     float total_voltage;    /* 总电压 (V) */
     float total_current;    /* 总电流 (A) */
 } uart_screen_data_t;
+
+/**
+ * @brief 参考值数据结构（用于上报参考值）
+ */
+typedef struct {
+    int16_t fc_voltage;       /* 飞控电压参考值 (V, ×100) */
+    int16_t fc_current;       /* 飞控电流参考值 (A, ×100) */
+    int16_t servo_voltage;    /* 舵机电压参考值 (V, ×100) */
+    int16_t servo_current;    /* 舵机电流参考值 (A, ×100) */
+    int16_t total_voltage;    /* 总电压参考值 (V, ×100) */
+    int16_t total_current;    /* 总电流参考值 (A, ×100) */
+} uart_screen_reference_t;
 
 /**
  * @brief 屏幕命令回调函数类型
@@ -116,6 +129,13 @@ int uart_screen_send_status(const uint8_t status[6]);
 int uart_screen_send_total_status(bool passed);
 
 /**
+ * @brief 发送参考值到屏幕
+ * @param reference 参考值数据
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_reference(const uart_screen_reference_t *reference);
+
+/**
  * @brief 设置命令回调函数
  * @param callback 回调函数
  */
@@ -128,6 +148,7 @@ void uart_screen_set_callback(uart_screen_cmd_callback_t callback);
  */
 void uart_screen_process_rx(const uint8_t *data, uint32_t len);
 
+void uart_screen_rx();
 /**
  * @brief 检查串口屏幕是否已初始化
  * @return true=已初始化, false=未初始化

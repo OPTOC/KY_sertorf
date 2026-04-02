@@ -27,6 +27,15 @@ extern "C" {
  * 常量定义
  * ============================================================================ */
 
+/* FZ235 设备独立启用开关（可分别控制舵机和飞控FZ235） */
+#ifndef WOTEST_ENABLE_FZ235_SERVO
+#define WOTEST_ENABLE_FZ235_SERVO    1    /* 舵机供电FZ235，默认启用 */
+#endif
+
+#ifndef WOTEST_ENABLE_FZ235_FC
+#define WOTEST_ENABLE_FZ235_FC       0    /* 飞控供电FZ235，默认启用 */
+#endif
+
 /* 设备 ID */
 #define WOTEST_FZ235_SERVO_ID      0       /* 舵机供电 FZ235 设备 ID */
 #define WOTEST_FZ235_FC_ID         1       /* 飞控供电 FZ235 设备 ID */

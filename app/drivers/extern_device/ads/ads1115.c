@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 #undef SYS_LOG_DOMAIN
 #define SYS_LOG_DOMAIN "ADS1115"
 

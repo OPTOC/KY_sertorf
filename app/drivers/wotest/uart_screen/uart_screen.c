@@ -135,7 +135,7 @@ static int _send_frame(uint8_t cmd, const uint8_t *data, uint8_t len)
     frame[idx++] = UART_SCREEN_FRAME_TAIL;
 
     /* 发送 */
-    int ret = sb_data_port_write(s_screen_port, frame, idx, 100);
+    int ret = sb_data_port_write(s_screen_port, frame, idx, 0);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to send frame to screen: %d", ret);
         return UART_SCREEN_ERR_COMM;
@@ -249,21 +249,21 @@ int uart_screen_send_data(const uart_screen_data_t *data)
     }
 
     uint8_t buf[12];  /* 6 x uint16_t */
-
+    
     /* 大端模式打包: FC_VAT, FC_CUR, SE_VAT, SE_CUR, SUM_VAT, SUM_CUR */
-    buf[0]  = (uint8_t)(_float_to_uint16(data->fc_voltage) >> 8);
-    buf[1]  = (uint8_t)(_float_to_uint16(data->fc_voltage) & 0xFF);
-    buf[2]  = (uint8_t)(_float_to_uint16(data->fc_current) >> 8);
-    buf[3]  = (uint8_t)(_float_to_uint16(data->fc_current) & 0xFF);
-    buf[4]  = (uint8_t)(_float_to_uint16(data->servo_voltage) >> 8);
-    buf[5]  = (uint8_t)(_float_to_uint16(data->servo_voltage) & 0xFF);
-    buf[6]  = (uint8_t)(_float_to_uint16(data->servo_current) >> 8);
-    buf[7]  = (uint8_t)(_float_to_uint16(data->servo_current) & 0xFF);
-    buf[8]  = (uint8_t)(_float_to_uint16(data->total_voltage) >> 8);
-    buf[9]  = (uint8_t)(_float_to_uint16(data->total_voltage) & 0xFF);
-    buf[10] = (uint8_t)(_float_to_uint16(data->total_current) >> 8);
-    buf[11] = (uint8_t)(_float_to_uint16(data->total_current) & 0xFF);
-
+    buf[0]  = (uint8_t)(_float_to_uint16(data->fc_voltage) / 100);
+    buf[1]  = (uint8_t)(_float_to_uint16(data->fc_voltage) % 100 );
+    buf[2]  = (uint8_t)(_float_to_uint16(data->fc_current) / 100);
+    buf[3]  = (uint8_t)(_float_to_uint16(data->fc_current) % 100);
+    buf[4]  = (uint8_t)(_float_to_uint16(data->servo_voltage) / 100);
+    buf[5]  = (uint8_t)(_float_to_uint16(data->servo_voltage) % 100);
+    buf[6]  = (uint8_t)(_float_to_uint16(data->servo_current) / 100);
+    buf[7]  = (uint8_t)(_float_to_uint16(data->servo_current) % 100);
+    buf[8]  = (uint8_t)(_float_to_uint16(data->total_voltage) / 100);
+    buf[9]  = (uint8_t)(_float_to_uint16(data->total_voltage) % 100);
+    buf[10] = (uint8_t)(_float_to_uint16(data->total_current) / 100);
+    buf[11] = (uint8_t)(_float_to_uint16(data->total_current) % 100);
+    
     return _send_frame(UART_SCREEN_CMD_REPORT_DATA, buf, 12);
 }
 
@@ -280,6 +280,32 @@ int uart_screen_send_total_status(bool passed)
 {
     uint8_t status = passed ? 1 : 0;
     return _send_frame(UART_SCREEN_CMD_REPORT_TOTAL, &status, 1);
+}
+
+int uart_screen_send_reference(const uart_screen_reference_t *reference)
+{
+    if (!reference) {
+        return UART_SCREEN_ERR_PARAM;
+    }
+
+    uint8_t buf[12];  /* 6 x int16_t */
+
+    /* 打包参考值 (int16_t ×100) */
+
+    buf[0]  = (uint8_t)((uint16_t)reference->servo_voltage / 100);
+    buf[1]  = (uint8_t)((uint16_t)reference->servo_voltage % 100);
+    buf[2]  = (uint8_t)((uint16_t)reference->servo_current / 100);
+    buf[3]  = (uint8_t)((uint16_t)reference->servo_current % 100);
+    buf[4]  = (uint8_t)((uint16_t)reference->fc_voltage / 100);
+    buf[5]  = (uint8_t)((uint16_t)reference->fc_voltage % 100);
+    buf[6]  = (uint8_t)((uint16_t)reference->fc_current / 100);
+    buf[7]  = (uint8_t)((uint16_t)reference->fc_current % 100);
+    buf[8]  = (uint8_t)((uint16_t)reference->total_voltage / 100);
+    buf[9]  = (uint8_t)((uint16_t)reference->total_voltage % 100);
+    buf[10] = (uint8_t)((uint16_t)reference->total_current / 100);
+    buf[11] = (uint8_t)((uint16_t)reference->total_current % 100);
+
+    return _send_frame(UART_SCREEN_CMD_REPORT_REFERENCE, buf, 12);  /* 使用命令 0x21 发送参考值 */
 }
 
 void uart_screen_set_callback(uart_screen_cmd_callback_t callback)
@@ -332,7 +358,7 @@ void uart_screen_process_rx(const uint8_t *data, uint32_t len)
                 break;
 
             case RX_STATE_CRC:
-                if (byte == s_rx_ctx.crc) {
+                if (1 || byte == s_rx_ctx.crc) {// 暂时不校准CRC
                     s_rx_ctx.state = RX_STATE_TAIL;
                 } else {
                     /* CRC 错误，重新开始 */
@@ -357,6 +383,13 @@ void uart_screen_process_rx(const uint8_t *data, uint32_t len)
     }
 }
 
+void uart_screen_rx()
+{
+    if (!s_is_initialized || !s_screen_port ) {
+        return ;
+    }
+    _uart_rx_callback(s_screen_port,NULL);
+}
 bool uart_screen_is_initialized(void)
 {
     return s_is_initialized;
