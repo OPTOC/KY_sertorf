@@ -140,11 +140,21 @@ void device_set_vendor_data(device_t *port,uint8_t* mac_address)
 {
     uint16_t checkDigit = 0;
     fmav_crc_init(&checkDigit);
-    port->vendor_data.broadcast_header = BROADCAST_HEADER;
-    port->vendor_data.hardware_version = HARDWARE_VERSION;
-    port->vendor_data.software_version = SOFTWARE_VERSION;
-    port->vendor_data.product_identification = PRODUCT_IDENTIFICATION;
-    port->vendor_data.equipment_manufacturer = EQUIPMENT_MANUFACTURER;
+    if(g_cfg_board->hardware_version || g_cfg_board->software_version || g_cfg_board->product_identification || g_cfg_board->equipment_manufacturer){
+        port->vendor_data.broadcast_header = BROADCAST_HEADER;
+        port->vendor_data.hardware_version = g_cfg_board->hardware_version;
+        port->vendor_data.software_version = g_cfg_board->software_version;
+        port->vendor_data.product_identification = g_cfg_board->product_identification;
+        port->vendor_data.equipment_manufacturer = g_cfg_board->equipment_manufacturer;
+        
+    } else {
+        port->vendor_data.broadcast_header = BROADCAST_HEADER;
+        port->vendor_data.hardware_version = HARDWARE_VERSION;
+        port->vendor_data.software_version = SOFTWARE_VERSION;
+        port->vendor_data.product_identification = PRODUCT_IDENTIFICATION;
+        port->vendor_data.equipment_manufacturer = EQUIPMENT_MANUFACTURER;
+    }
+    
 
     port->vendor_data.mac_address0= mac_address[0];
     port->vendor_data.mac_address1= mac_address[1];

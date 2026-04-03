@@ -34,6 +34,11 @@ static cfg_board_t const s_cfg_board_default = {
     .usb_switch = {.pin = 0, .en_lev = 1},
 
     .fc_reset_mode = 0,
+
+    .hardware_version = 0x01,
+    .software_version = 0x02,
+    .product_identification = 0xc2,
+    .equipment_manufacturer = 0x32,
 };
 
 #endif

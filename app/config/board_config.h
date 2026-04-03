@@ -137,6 +137,11 @@ typedef struct // 数据结构一旦定下不可随意变更
     /* 产品功能描述类 */
     uint8_t fc_reset_mode; // 飞控复位模式，0表示软复位 1表示硬复位
     uint8_t enableModuleTerminal; // 0表示不开启，1表示开启
+    
+    uint8_t hardware_version;   // 硬件版本
+    uint8_t software_version;   // 软件版本
+    uint8_t product_identification; // 产品标识
+    uint8_t equipment_manufacturer; // 设备产商
 } cfg_board_t;
 
 extern const uint8_t *g_license_code; // 在烧录器设置的保存滚码的字段，其对应的长度为 CONFIG_LICENSE_CODE_LENGTH
