@@ -64,10 +64,10 @@ extern "C" {
  * @brief 测量数据结构（用于上报）
  */
 typedef struct {
-    float servo_voltage;    /* 舵机电压 (V) */
-    float servo_current;    /* 舵机电流 (A) */
     float fc_voltage;       /* 飞控电压 (V) */
     float fc_current;       /* 飞控电流 (A) */
+    float servo_voltage;    /* 舵机电压 (V) */
+    float servo_current;    /* 舵机电流 (A) */
     float total_voltage;    /* 总电压 (V) */
     float total_current;    /* 总电流 (A) */
 } uart_screen_data_t;

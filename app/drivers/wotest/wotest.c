@@ -10,6 +10,7 @@
 #include "drivers/extern_device/ads/ads1115.h"
 #include "utils/filter/filter.h"
 #include "uart_screen/uart_screen.h"
+#include "config/app_config.h"
 #include "os/os.h"
 #include "os/os_thread.h"
 #include "sys_log.h"
@@ -65,13 +66,34 @@ static bool uart_screen_send_flag = 0; // 是否发送上传请求
  */
 static void _init_default_references(void)
 {
-    /* 设置默认参考值 */
-    s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].reference = WOTEST_DEFAULT_SERVO_VOLTAGE_REF;
-    s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference = WOTEST_DEFAULT_SERVO_CURRENT_REF;
-    s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].reference = WOTEST_DEFAULT_FC_VOLTAGE_REF;
-    s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference = WOTEST_DEFAULT_FC_CURRENT_REF;
-    s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].reference = WOTEST_DEFAULT_TOTAL_VOLTAGE_REF;
-    s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].reference = WOTEST_DEFAULT_TOTAL_CURRENT_REF;
+    /* 检查 NVS 中是否有有效的参考值 */
+    bool has_valid_reference = false;
+    for (int i = 0; i < 6; i++) {
+        if (g_cfg_app->wotest_reference.reference[i] > 0.1f) {
+            has_valid_reference = true;
+            break;
+        }
+    }
+
+    /* 从 NVS 读取参考值，或使用默认值 */
+    if (has_valid_reference) {
+        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].reference = g_cfg_app->wotest_reference.reference[0];
+        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference = g_cfg_app->wotest_reference.reference[1];
+        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].reference = g_cfg_app->wotest_reference.reference[2];
+        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference = g_cfg_app->wotest_reference.reference[3];
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].reference = g_cfg_app->wotest_reference.reference[4];
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].reference = g_cfg_app->wotest_reference.reference[5];
+        SYS_LOG_INF("References loaded from NVS");
+    } else {
+        /* 使用默认参考值 */
+        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].reference = WOTEST_DEFAULT_FC_VOLTAGE_REF;
+        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference = WOTEST_DEFAULT_FC_CURRENT_REF;
+        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].reference = WOTEST_DEFAULT_SERVO_VOLTAGE_REF;
+        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference = WOTEST_DEFAULT_SERVO_CURRENT_REF;
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].reference = WOTEST_DEFAULT_TOTAL_VOLTAGE_REF;
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].reference = WOTEST_DEFAULT_TOTAL_CURRENT_REF;
+        SYS_LOG_INF("Using default references");
+    }
 
     /* 初始化实测值为0 */
     for (int i = 0; i < WOTEST_ITEM_COUNT; i++) {
@@ -141,10 +163,10 @@ static void _update_test_status(void)
 static void _send_to_screen(void)
 {
     uart_screen_data_t data = {
-        .servo_voltage = s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].measured,
-        .servo_current = s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].measured,
         .fc_voltage = s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].measured,
         .fc_current = s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].measured,
+        .servo_voltage = s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].measured,
+        .servo_current = s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].measured,
         .total_voltage = s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].measured,
         .total_current = s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured,
     };
@@ -159,12 +181,6 @@ static void _send_to_screen(void)
         s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].passed ? 1 : 0,
         s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].passed ? 1 : 0,
     };
-    status[0] = 1;
-    status[1] = 2;
-    status[2] = 3;
-    status[3] = 4;
-    status[4] = 5;
-    status[5] = 6;
     uart_screen_send_status(status);
 
     uart_screen_send_total_status(s_wotest_state.all_passed);
@@ -203,10 +219,15 @@ static void _screen_poll_thread(void *arg)
         uint32_t now = os_get_sys_time();
 
         if (now - last_update >= update_interval_ms) {
+            // 协议接收
             uart_screen_rx();
+            // 调试测试
             _update_test_status();
             if(uart_screen_send_flag)
                 _send_to_screen();
+            
+            // 工厂测试流程
+            
             last_update = now;
         }
 
@@ -263,15 +284,18 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
         case UART_SCREEN_CMD_SET_REF: {
             /* 设置参考值: uint16_t[6] (大端) */
             if (len == 12) {
+                float reference[6];
                 for (int i = 0; i < 6; i++) {
                     uint16_t value = (data[i*2]) | (data[i*2+1] << 8);
-                    s_wotest_state.items[i].reference = (float)value / 100.0f;
+                    reference[i] = (float)value / 100.0f;
+                    s_wotest_state.items[i].reference = reference[i];
                 }
-                SYS_LOG_INF("References updated from screen");
-                // 将参考值保存到nvs
-                // 设置默认负载电流值
-                wotest_set_servo_load_current( s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference);
-                wotest_set_fc_load_current( s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference);
+                /* 保存参考值到 NVS */
+                app_cfg_set_wotest_reference(reference);
+                SYS_LOG_INF("References updated from screen and saved to NVS");
+                /* 设置默认负载电流值 */
+                wotest_set_servo_load_current(s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference);
+                wotest_set_fc_load_current(s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference);
                 _update_test_status();
             }
             break;
@@ -409,6 +433,12 @@ int wotest_init(void)
     }
     s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
     fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
+
+    // 关闭负载开启功能，已经上传功能
+    fz235_stop(s_fz235_servo);
+    fz235_load_off(s_fz235_servo);
+    // 设置默认负载电流
+    wotest_set_servo_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
     SYS_LOG_INF("Servo FZ235 enabled");
 #endif
 
@@ -429,6 +459,12 @@ int wotest_init(void)
     }
     s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
     fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
+
+    // 关闭负载开启功能，已经上传功能
+    fz235_stop(s_fz235_fc);
+    fz235_load_off(s_fz235_fc);
+    wotest_set_fc_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
+    // 设置默认负载电流
     SYS_LOG_INF("FC FZ235 enabled");
 #endif
 

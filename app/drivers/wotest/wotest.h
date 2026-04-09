@@ -70,7 +70,10 @@ extern "C" {
 #define WOTEST_FILTER_SAMPLE_RATE          50.0f   /* 采样率 (Hz) */
 
 /* 硬件转换系数（待实测校准） */
-#define WOTEST_VOLTAGE_DIVIDER_RATIO       10.0f   /* 分压比 */
+#define WOTEST_VOLTAGE_DIVIDER_RATIO_R0    82
+#define WOTEST_VOLTAGE_DIVIDER_RATIO_R1    10
+
+#define WOTEST_VOLTAGE_DIVIDER_RATIO       (WOTEST_VOLTAGE_DIVIDER_RATIO_R0+WOTEST_VOLTAGE_DIVIDER_RATIO_R1)/WOTEST_VOLTAGE_DIVIDER_RATIO_R1   /* 分压比 */
 #define WOTEST_CURRENT_SENSE_GAIN          10.0f   /* 电流增益 (100mV/A -> 10A/V) */
 
 /* ============================================================================
@@ -81,10 +84,10 @@ extern "C" {
  * @brief 测试项枚举
  */
 typedef enum {
-    WOTEST_ITEM_SERVO_VOLTAGE = 0,     /* 舵机电压 */
-    WOTEST_ITEM_SERVO_CURRENT,         /* 舵机电流 */
-    WOTEST_ITEM_FC_VOLTAGE,            /* 飞控电压 */
+    WOTEST_ITEM_FC_VOLTAGE = 0,            /* 飞控电压 */
     WOTEST_ITEM_FC_CURRENT,            /* 飞控电流 */
+    WOTEST_ITEM_SERVO_VOLTAGE,     /* 舵机电压 */
+    WOTEST_ITEM_SERVO_CURRENT,         /* 舵机电流 */
     WOTEST_ITEM_TOTAL_VOLTAGE,         /* 总电压 */
     WOTEST_ITEM_TOTAL_CURRENT,         /* 总电流 */
     WOTEST_ITEM_COUNT

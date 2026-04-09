@@ -44,6 +44,9 @@ static cfg_app_t const s_cfg_app_default = {
     .tcp_port_dfu = 4280,                    // tcp DFU 升级服务端口（本地端口）
     .tcp_port_msc = 4281,                    // tcp 黑匣子服务端口（本地端口）
 
+    .wotest_reference = {
+        .reference = {12.0f, 1.0f, 5.0f, 0.5f, 12.0f, 2.0f}
+    },
     /* 功能模块开关 */
     .capacity = {
         .pwrup_light = 1, // 短亮黄灯表示启动（方便观察是否有重启）

@@ -292,14 +292,14 @@ int uart_screen_send_reference(const uart_screen_reference_t *reference)
 
     /* 打包参考值 (int16_t ×100) */
 
-    buf[0]  = (uint8_t)((uint16_t)reference->servo_voltage / 100);
-    buf[1]  = (uint8_t)((uint16_t)reference->servo_voltage % 100);
-    buf[2]  = (uint8_t)((uint16_t)reference->servo_current / 100);
-    buf[3]  = (uint8_t)((uint16_t)reference->servo_current % 100);
-    buf[4]  = (uint8_t)((uint16_t)reference->fc_voltage / 100);
-    buf[5]  = (uint8_t)((uint16_t)reference->fc_voltage % 100);
-    buf[6]  = (uint8_t)((uint16_t)reference->fc_current / 100);
-    buf[7]  = (uint8_t)((uint16_t)reference->fc_current % 100);
+    buf[0]  = (uint8_t)((uint16_t)reference->fc_voltage / 100);
+    buf[1]  = (uint8_t)((uint16_t)reference->fc_voltage % 100);
+    buf[2]  = (uint8_t)((uint16_t)reference->fc_current / 100);
+    buf[3]  = (uint8_t)((uint16_t)reference->fc_current % 100);
+    buf[4]  = (uint8_t)((uint16_t)reference->servo_voltage / 100);
+    buf[5]  = (uint8_t)((uint16_t)reference->servo_voltage % 100);
+    buf[6]  = (uint8_t)((uint16_t)reference->servo_current / 100);
+    buf[7]  = (uint8_t)((uint16_t)reference->servo_current % 100);
     buf[8]  = (uint8_t)((uint16_t)reference->total_voltage / 100);
     buf[9]  = (uint8_t)((uint16_t)reference->total_voltage % 100);
     buf[10] = (uint8_t)((uint16_t)reference->total_current / 100);

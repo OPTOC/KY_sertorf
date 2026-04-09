@@ -609,3 +609,26 @@ int app_cfg_set_bat_led_color(uint32_t color)
     app_cfg_do_save(100);
     return 0;
 }
+
+int app_cfg_set_wotest_reference(const float reference[6])
+{
+    if (!reference) {
+        SYS_LOG_WRN("reference pointer is NULL");
+        return -1;
+    }
+
+    /* 检查参考值是否合理 */
+    for (int i = 0; i < 6; i++) {
+        if (reference[i] < 0.0f || reference[i] > 100.0f) {
+            SYS_LOG_WRN("invalid reference value[%d]: %.2f", i, reference[i]);
+            return -1;
+        }
+    }
+
+    /* 保存参考值 */
+    memcpy(s_cfg_app.wotest_reference.reference, reference, sizeof(float) * 6);
+    app_cfg_do_save(0);
+
+    SYS_LOG_INF("wotest reference saved");
+    return 0;
+}
