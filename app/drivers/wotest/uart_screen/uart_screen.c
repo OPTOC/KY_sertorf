@@ -5,6 +5,8 @@
  * @date 2026-04-01
  */
 
+#define SYS_LOG_DOMAIN "uart_screen"
+
 #include "uart_screen.h"
 #include "drivers/data_port/uart/uart_port.h"
 #include "drivers/data_port/sb_data_port.h"
@@ -14,8 +16,6 @@
 /* ============================================================================
  * 私有定义
  * ============================================================================ */
-
-#define SYS_LOG_DOMAIN "uart_screen"
 
 /**
  * @brief 接收状态机
@@ -273,7 +273,9 @@ int uart_screen_send_status(const uint8_t status[6])
         return UART_SCREEN_ERR_PARAM;
     }
 
-    return _send_frame(UART_SCREEN_CMD_REPORT_STATUS, status, 6);
+    uint8_t buf[12] = {0};
+    memcpy(&buf,status,6);
+    return _send_frame(UART_SCREEN_CMD_REPORT_STATUS, status, 12);
 }
 
 int uart_screen_send_total_status(bool passed)
@@ -305,7 +307,7 @@ int uart_screen_send_reference(const uart_screen_reference_t *reference)
     buf[10] = (uint8_t)((uint16_t)reference->total_current / 100);
     buf[11] = (uint8_t)((uint16_t)reference->total_current % 100);
 
-    return _send_frame(UART_SCREEN_CMD_REPORT_REFERENCE, buf, 12);  /* 使用命令 0x21 发送参考值 */
+    return _send_frame(UART_SCREEN_CMD_REPORT_STATIC_REF, buf, 12);  /* 使用命令 0x04 发送静态参考值 */
 }
 
 void uart_screen_set_callback(uart_screen_cmd_callback_t callback)
@@ -393,4 +395,59 @@ void uart_screen_rx()
 bool uart_screen_is_initialized(void)
 {
     return s_is_initialized;
+}
+
+int uart_screen_send_test_result(uint8_t result_code)
+{
+    uint8_t data[12] = {0};
+    data[0] = result_code;
+    return _send_frame(UART_SCREEN_CMD_TEST_RESULT, &data, 12);
+}
+
+int uart_screen_send_test_status(uint8_t phase, uint8_t static_passed,
+                                   uint8_t dynamic_passed, uint8_t current_item,
+                                   uint16_t send_count)
+{
+    uint8_t buf[12];
+
+    buf[0] = phase;
+    buf[1] = static_passed;
+    buf[2] = dynamic_passed;
+    buf[3] = current_item;
+    buf[4] = (uint8_t)(send_count >> 8);  /* 高字节 */
+    buf[5] = (uint8_t)(send_count & 0xFF); /* 低字节 */
+    buf[6] = 0; /* 预留 */
+    buf[7] = 0; /* 预留 */
+    buf[8] = 0; /* 预留 */
+    buf[9] = 0; /* 预留 */
+    buf[10] = 0; /* 预留 */
+    buf[11] = 0; /* 预留 */
+
+    return _send_frame(UART_SCREEN_CMD_TEST_STATUS, buf, 12);
+}
+
+int uart_screen_send_dynamic_reference(const uart_screen_reference_t *reference)
+{
+    if (!reference) {
+        return UART_SCREEN_ERR_PARAM;
+    }
+
+    uint8_t buf[12];  /* 6 x int16_t */
+
+    /* 打包动态参考值 (int16_t ×100) */
+    buf[0]  = (uint8_t)((uint16_t)reference->fc_voltage / 100);
+    buf[1]  = (uint8_t)((uint16_t)reference->fc_voltage % 100);
+    buf[2]  = (uint8_t)((uint16_t)reference->fc_current / 100);
+    buf[3]  = (uint8_t)((uint16_t)reference->fc_current % 100);
+    buf[4]  = (uint8_t)((uint16_t)reference->servo_voltage / 100);
+    buf[5]  = (uint8_t)((uint16_t)reference->servo_voltage % 100);
+    buf[6]  = (uint8_t)((uint16_t)reference->servo_current / 100);
+    buf[7]  = (uint8_t)((uint16_t)reference->servo_current % 100);
+    buf[8]  = (uint8_t)((uint16_t)reference->total_voltage / 100);
+    buf[9]  = (uint8_t)((uint16_t)reference->total_voltage % 100);
+    buf[10] = (uint8_t)((uint16_t)reference->total_current / 100);
+    buf[11] = (uint8_t)((uint16_t)reference->total_current % 100);
+
+    /* 使用新命令 0x52 发送动态参考值 */
+    return _send_frame(UART_SCREEN_CMD_REPORT_DYNAMIC_REF, buf, 12);
 }

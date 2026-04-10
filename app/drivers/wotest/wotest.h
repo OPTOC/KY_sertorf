@@ -86,7 +86,7 @@ extern "C" {
 typedef enum {
     WOTEST_ITEM_FC_VOLTAGE = 0,            /* 飞控电压 */
     WOTEST_ITEM_FC_CURRENT,            /* 飞控电流 */
-    WOTEST_ITEM_SERVO_VOLTAGE,     /* 舵机电压 */
+    WOTEST_ITEM_SERVO_VOLTAGE,          /* 舵机电压 */
     WOTEST_ITEM_SERVO_CURRENT,         /* 舵机电流 */
     WOTEST_ITEM_TOTAL_VOLTAGE,         /* 总电压 */
     WOTEST_ITEM_TOTAL_CURRENT,         /* 总电流 */
@@ -149,6 +149,8 @@ int wotest_init(void);
  */
 void wotest_deinit(void);
 
+int wotest_load_start(void);
+int wotest_load_stop(void);
 /**
  * @brief 开启负载
  * @return 0=成功, <0=失败
@@ -224,6 +226,41 @@ void wotest_get_calibration(wotest_calib_t *calib);
  * @return true=已初始化, false=未初始化
  */
 bool wotest_is_initialized(void);
+
+/**
+ * @brief 发送静态参考值到屏幕
+ */
+void wotest_send_static_reference(void);
+
+/**
+ * @brief 发送动态参考值到屏幕
+ */
+void wotest_send_dynamic_reference(void);
+
+/* ============================================================================
+ * 工厂测试 API (引用 wotest_factory.h)
+ * ============================================================================ */
+
+#include "wotest_factory.h"
+
+/**
+ * @brief 启动工厂测试
+ * @return 0=成功启动, <0=失败
+ */
+int wotest_factory_start(void);
+
+/**
+ * @brief 停止工厂测试
+ * @param close_load 是否关闭负载
+ */
+void wotest_factory_stop(bool close_load);
+
+/**
+ * @brief 获取工厂测试状态
+ * @return 工厂测试状态指针
+ */
+const wotest_factory_state_t* wotest_factory_get_state(void);
+
 
 #ifdef __cplusplus
 }

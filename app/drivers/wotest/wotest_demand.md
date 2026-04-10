@@ -1,335 +1,124 @@
-# 工厂测试模块 (WOTEST) 需求文档
+# 工厂测试模块 (WOTEST) 需求文档 v2.0
 
 ## 一、产品概述
 
 ### 1.1 模块功能
 WOTEST (Workplace Test) 是飞控电源板测试工装模块，用于自动化检测电源板的各项电气参数。
 
-### 1.2 测试项目
+### 1.2 测试项目分类
+| 测试类型 | 说明 | 测量项目 |
+|----------|------|----------|
+| **静态测试** | 未开启负载时的电气参数 | 6项（电压×3、电流×3） |
+| **动态测试** | 开启负载后的电气参数 | 6项（电压×3、电流×3） |
+
+### 1.3 测量设备对应表
 | 测试项 | 测量设备 | 测量参数 |
 |--------|----------|----------|
 | 舵机供电 | FZ235 #0 | 电压、电流 |
 | 飞控供电 | FZ235 #1 | 电压、电流 |
 | 总供电 | ADS1115 | 电压、电流 |
 
-### 1.3 判定逻辑
+### 1.4 判定逻辑
 - 每项参数在参考值±容差范围内 → 该项**通过**
-- 六项全部通过 → **总状态通过**
+- **静态测试6项全通过** → 静态测试状态通过
+- **动态测试6项全通过** → 动态测试状态通过
+- **静态+动态都通过** → **总测试状态通过**
 
 ---
 
-## 二、硬件连接
+## 二、工厂测试流程
 
-### 2.1 引脚定义
+### 2.1 测试流程图
+```
+                    ┌─────────────────┐
+                    │  等待触发命令   │
+                    └────────┬────────┘
+                             │ 触发
+                             ▼
+                    ┌─────────────────┐
+                    │  清除缓存/复位  │
+                    └────────┬────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  静态测试阶段   │
+                    │  (负载关闭)     │
+                    └────────┬────────┘
+                             │
+              ┌──────────────┼──────────────┐
+              │ 6个测试项，每项对比2秒       │
+              └──────────────┼──────────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  静态全部通过？  │
+                    └────┬───────┬────┘
+                    No  │        │ Yes
+            ┌───────────┘        └──────────┐
+            │ 发送静态失败码               │
+            │ 测试结束           ┌────────▼────────┐
+            └────────────────────│  开启负载       │
+                                 └────────┬────────┘
+                                          │
+                                 ┌────────▼────────┐
+                                 │  动态测试阶段   │
+                                 │  (负载开启)     │
+                                 └────────┬────────┘
+                                          │
+                       ┌──────────────────┼──────────────────┐
+                       │ 6个测试项，每项对比2秒                 │
+                       └──────────────────┼──────────────────┘
+                                          │
+                                 ┌────────▼────────┐
+                                 │  动态全部通过？  │
+                                 └────┬───────┬────┘
+                             No   │        │ Yes
+                     ┌─────────────┘        └──────────┐
+                     │ 发送动态失败码                 │
+                     │ 测试结束          ┌────────────▼─────────┐
+                     └───────────────────│  发送测试通过码       │
+                                         │  关闭负载             │
+                                         └──────────────────────┘
+```
 
-| 设备 | 接口 | TX | RX | 其他 |
-|------|------|-----|-----|------|
-| 舵机供电 FZ235 | UART0 | GPIO9 | GPIO10 | - |
-| 飞控供电 FZ235 | UART1 | GPIO11 | GPIO12 | - |
-| 总供电 ADS1115 | I2C0 | SDA=GPIO6 | SCL=GPIO7 | - |
-| 串口屏幕 | UART2 | GPIO13 | GPIO14 | - |
+### 2.2 测试详细说明
 
-### 2.2 ADS1115 通道配置
-| 通道 | MUX | 测量项 | 说明 |
-|------|-----|--------|------|
-| A0 | ADS1115_MUX_0_GND | 总电压 | 经分压电路 |
-| A1 | ADS1115_MUX_1_GND | 总电流 | 经分流器/电流传感器 |
+#### 2.2.1 触发条件
+- **触发方式**：串口屏幕发送启动命令（见协议章节）
+- **触发响应**：
+  - 清除上一次测试的所有缓存数据
+  - 复位所有测试状态
+  - 进入静态测试阶段
 
-### 2.3 ADS1115 工作模式
-| 配置项 | 值 | 说明 |
-|--------|-----|------|
-| 转换模式 | 连续转换 | continuous_mode = true |
-| 数据速率 | 128 SPS | ADS1115_DR_128SPS |
-| 轮询频率 | 50 Hz | 专用线程定时读取 |
+#### 2.2.2 静态测试阶段
+1. **前提条件**：负载处于关闭状态
+2. **测试流程**：
+   - 按顺序测试6个项目（飞控电压、飞控电流、舵机电压、舵机电流、总电压、总电流）
+   - 每个项目持续对比 **2秒**
+   - 每 100ms 采样一次（10Hz），共20次采样
+   - 计算容差范围内的通过率
+3. **判定规则**：2秒内所有采样点都在容差范围内 → 该项通过
+4. **标志位**：每通过一项，静态标志位+1
+5. **失败处理**：任一项不通过 → 立即停止 → 发送静态失败码 → 测试结束
+
+#### 2.2.3 动态测试阶段
+1. **前提条件**：静态测试全部通过
+2. **启动动作**：开启 FZ235 负载
+3. **测试流程**：
+   - 按顺序测试6个项目（同静态）
+   - 每个项目持续对比 **2秒**
+   - 每 100ms 采样一次（10Hz），共20次采样
+4. **判定规则**：同静态测试
+5. **标志位**：每通过一项，动态标志位+1
+6. **失败处理**：任一项不通过 → 立即停止 → 发送动态失败码 → 关闭负载 → 测试结束
+
+#### 2.2.4 测试完成
+- **全部通过**：发送测试通过码 → 关闭负载
+- **任一失败**：发送对应错误码 → 关闭负载
 
 ---
 
-## 三、依赖模块（已实现）
+## 三、串口屏幕协议扩展
 
-### 3.1 FZ235 电子负载驱动
-**头文件**：`app/drivers/extern_device/fz235/fz235.h`
-
-**核心API**：
-```c
-// 设备管理器
-void fz235_manager_init(void);
-int fz235_manager_register_device(const fz235_config_t *config);
-fz235_device_t* fz235_manager_get_device(uint8_t device_id);
-
-// 控制
-int fz235_init(fz235_device_t *device, const fz235_config_t *config);
-int fz235_start(fz235_device_t *device);           // 开启数据上传
-int fz235_stop(fz235_device_t *device);
-int fz235_load_on(fz235_device_t *device);         // 开启负载
-int fz235_load_off(fz235_device_t *device);
-
-// 参数设置
-int fz235_set_current(fz235_device_t *device, float current);
-
-// 数据获取
-const fz235_realtime_data_t* fz235_get_realtime_data(fz235_device_t *device);
-
-// 回调
-void fz235_set_callback(fz235_device_t *device,
-                        fz235_data_callback_t callback, void *user_data);
-```
-
-**数据结构**：
-```c
-typedef struct {
-    float voltage;          // 电压 (V)
-    float current;          // 电流 (A)
-    float capacity;         // 容量 (Ah)
-    float power;            // 功率 (W)
-    bool is_valid;          // 数据是否有效
-} fz235_realtime_data_t;
-```
-
-### 3.2 ADS1115 ADC 驱动
-**头文件**：`app/drivers/extern_device/ads/ads1115.h`
-
-**核心API**：
-```c
-// 设备管理器
-void ads1115_manager_init(void);
-int ads1115_manager_register_device(const ads1115_config_t *config);
-ads1115_device_t* ads1115_manager_get_device(uint8_t device_id);
-
-// 读取
-int ads1115_read_voltage(ads1115_device_t *device, float *voltage);
-int ads1115_read_raw(ads1115_device_t *device, int16_t *value);
-
-// 通道切换
-int ads1115_set_mux(ads1115_device_t *device, ads1115_mux_t mux);
-```
-
-### 3.3 滤波器模块
-**头文件**：`app/utils/filter/filter.h`
-
-```c
-// 二阶巴特沃斯低通滤波器
-typedef struct {
-    float b0, b1, b2;         // 前向系数
-    float a1, a2;             // 反馈系数
-    float x1, x2;             // 输入历史
-    float y1, y2;             // 输出历史
-} lpf_2nd_t;
-
-void lpf_2nd_init(lpf_2nd_t *lpf, float cutoff_freq, float sample_rate);
-float lpf_2nd_update(lpf_2nd_t *lpf, float input);
-```
-
----
-
-## 四、代码架构
-
-### 4.1 文件结构
-```
-app/drivers/wotest/
-├── wotest.h                  # 模块头文件
-├── wotest.c                  # 模块实现
-├── wotest_shell.h            # Shell命令（可选）
-├── wotest_shell.c
-├── uart_screen/              # 串口屏幕驱动
-│   ├── uart_screen.h
-│   └── uart_screen.c
-├── image/                    # 界面设计图
-│   ├── 1.png
-│   └── 2.png
-└── wotest_demand.md          # 本文档
-```
-
-### 4.2 初始化流程
-```c
-int wotest_init(void)
-{
-    // 1. 初始化FZ235管理器
-    fz235_manager_init();
-
-    // 2. 注册舵机供电FZ235 (UART0, TX=9, RX=10)
-    fz235_config_t servo_config = {
-        .uart_num = 0,
-        .baudrate = 9600,
-        .tx_pin = 9,
-        .rx_pin = 10,
-    };
-    fz235_manager_register_device(&servo_config);
-
-    // 3. 注册飞控供电FZ235 (UART1, TX=11, RX=12)
-    fz235_config_t fc_config = {
-        .uart_num = 1,
-        .baudrate = 9600,
-        .tx_pin = 11,
-        .rx_pin = 12,
-    };
-    fz235_manager_register_device(&fc_config);
-
-    // 4. 初始化ADS1115管理器
-    ads1115_manager_init();
-
-    // 5. 注册ADS1115 (I2C0, ADDR=0x48, SDA=6, SCL=7)
-    ads1115_config_t ads_config = {
-        .i2c_num = 0,
-        .dev_addr = 0x48,
-        .sda_gpio = 6,
-        .scl_gpio = 7,
-        .mux = ADS1115_MUX_0_GND,    // 默认A0通道
-        .pga = ADS1115_PGA_4_096V,
-        .dr = ADS1115_DR_860SPS,     // 最高采样率
-        .continuous_mode = true,     // 连续转换模式
-    };
-    ads1115_manager_register_device(&ads_config);
-
-    // 5.1 启动ADS1115轮询线程（50Hz）
-    os_thread_create(&s_ads_thread, "ads_poll",
-                     ads1115_poll_thread, NULL,
-                     4096, OS_PRIORITY_NORMAL);
-    g_ads_poll_running = true;
-
-    // 6. 初始化滤波器
-    lpf_2nd_init(&s_voltage_filter, 10.0f, 1.0f);    // fc=10Hz, fs=1Hz
-    lpf_2nd_init(&s_current_filter, 10.0f, 1.0f);
-
-    // 7. 初始化串口屏幕
-    uart_screen_init();
-
-    // 8. 启动FZ235数据上传（1Hz）
-    fz235_start(fz235_manager_get_device(0));  // 舵机
-    fz235_start(fz235_manager_get_device(1));  // 飞控
-
-    return 0;
-}
-```
-
----
-
-## 五、电压/电流转换
-
-### 5.1 转换函数（实测校准）
-**文件**：`app/drivers/wotest/wotest_utils.c`
-
-```c
-/**
- * @brief ADS1115原始值转换为实际电压（考虑分压）
- * @param raw ADC原始值
- * @return 实际电压值 (V)
- * @note 需要通过实测校准 VOLTAGE_DIVIDER_RATIO
- */
-float ads1115_convert_to_voltage(int16_t raw)
-{
-    // 默认值：分压比 10:1（待实测校准）
-    // 校准方法：输入已知电压Vin，测量ADC值Vadc，计算 Ratio = Vin / Vadc
-    float adc_voltage = (float)raw * ADS1115_LSB_4_096V;
-    return adc_voltage * VOLTAGE_DIVIDER_RATIO;
-}
-
-/**
- * @brief ADS1115原始值转换为实际电流（考虑分流器/电流传感器）
- * @param raw ADC原始值
- * @return 实际电流值 (A)
- * @note 需要通过实测校准 CURRENT_SENSE_GAIN
- */
-float ads1115_convert_to_current(int16_t raw)
-{
-    // 默认值：100mV/A 传感器（待实测校准）
-    // 校准方法：输入已知电流Iin，测量ADC值Vadc，计算 Gain = Iin / Vadc
-    float adc_voltage = (float)raw * ADS1115_LSB_4_096V;
-    return adc_voltage * CURRENT_SENSE_GAIN;
-}
-```
-
-### 5.2 校准系数
-```c
-// 硬件转换系数（需实测校准）
-#define VOLTAGE_DIVIDER_RATIO_DEFAULT   10.0f   // 默认分压比 10:1
-#define CURRENT_SENSE_GAIN_DEFAULT      10.0f   // 默认 100mV/A -> 10A/V
-
-// 校准后的系数（可通过Shell命令修改并临时生效）
-static float s_voltage_divider_ratio = VOLTAGE_DIVIDER_RATIO_DEFAULT;
-static float s_current_sense_gain = CURRENT_SENSE_GAIN_DEFAULT;
-```
-
-### 5.3 校准命令（Shell）
-```c
-// 设置分压比校准值
-wotest calibrate voltage <ratio>
-
-// 设置电流增益校准值
-wotest calibrate current <gain>
-
-// 查看当前校准值
-wotest calibrate show
-```
-
----
-
-## 六、测试状态管理
-
-### 6.1 数据结构
-```c
-typedef enum {
-    TEST_ITEM_SERVO_VOLTAGE = 0,    // 舵机电压
-    TEST_ITEM_SERVO_CURRENT,        // 舵机电流
-    TEST_ITEM_FC_VOLTAGE,           // 飞控电压
-    TEST_ITEM_FC_CURRENT,           // 飞控电流
-    TEST_ITEM_TOTAL_VOLTAGE,        // 总电压
-    TEST_ITEM_TOTAL_CURRENT,        // 总电流
-    TEST_ITEM_COUNT
-} test_item_t;
-
-typedef struct {
-    float reference;        // 参考值
-    float measured;         // 实测值（滤波后）
-    float tolerance;        // 容差
-    bool passed;            // 是否通过
-} test_item_state_t;
-
-typedef struct {
-    test_item_state_t items[TEST_ITEM_COUNT];
-    bool all_passed;        // 总状态
-    bool load_enabled;      // 负载开关状态
-} wotest_state_t;
-```
-
-### 6.2 判定逻辑
-```c
-void wotest_update_status(void)
-{
-    bool all_passed = true;
-
-    for (int i = 0; i < TEST_ITEM_COUNT; i++) {
-        float diff = fabs(s_state.items[i].measured - s_state.items[i].reference);
-        s_state.items[i].passed = (diff <= s_state.items[i].tolerance);
-        if (!s_state.items[i].passed) {
-            all_passed = false;
-        }
-    }
-
-    s_state.all_passed = all_passed;
-}
-```
-
----
-
-## 七、串口屏幕协议
-
-### 7.1 通信参数
-- **接口**：UART2
-- **波特率**：115200
-- **数据位**：8
-- **停止位**：1
-- **校验位**：无
-
-### 7.2 数据格式
-所有数据使用 `uint16_t` 传输，浮点数转换公式：
-```
-发送值 = round(实际值 × 100)
-例如：24.1435V → 2414
-```
-
-### 7.3 协议定义（固定长度帧）
-
-#### 帧结构
+### 3.1 帧结构（不变）
 ```
 +------+------+------+------+------+--------+
 | HEAD | CMD  | LEN  | DATA | CRC  | TAIL  |
@@ -338,147 +127,268 @@ void wotest_update_status(void)
 +------+------+------+------+------+--------+
 ```
 
-- **HEAD**: 帧头 `0x5A`
-- **CMD**: 命令字节
-- **LEN**: 数据长度（不包括HEAD、CMD、LEN、CRC、TAIL）
-- **DATA**: 数据内容
-- **CRC**: 校验和（CMD+LEN+DATA所有字节之和的低8位）
-- **TAIL**: 帧尾 `0xA5`
+### 3.2 新增命令定义
 
-#### MCU → 屏幕 命令
-| CMD | 说明 | DATA格式 | 总长度 |
-|-----|------|----------|--------|
-| 0x01 | 上报6个测量值 | uint16_t[6] | 16 |
-| 0x02 | 上报6项状态 | uint8_t[6] | 10 |
-| 0x03 | 上报总状态 | uint8_t | 5 |
+#### 屏幕 → MCU 新增命令
 
-**测量值格式（CMD=0x01）**：
-```c
-uint16_t data[6] = {
-    (uint16_t)(servo_voltage * 100),    // 舵机电压 (24.14V -> 2414)
-    (uint16_t)(servo_current * 100),    // 舵机电流 (1.50A -> 150)
-    (uint16_t)(fc_voltage * 100),       // 飞控电压
-    (uint16_t)(fc_current * 100),       // 飞控电流
-    (uint16_t)(total_voltage * 100),    // 总电压
-    (uint16_t)(total_current * 100),    // 总电流
-};
-```
+| CMD | 名称 | 说明 | DATA格式 | 总长度 |
+|-----|------|------|----------|--------|
+| 0x30 | **FACTORY_TEST_START** | 启动工厂测试 | 无 | 4 |
+| 0x31 | **SET_DYNAMIC_REF** | 设置动态参考值 | uint16_t[6] | 16 |
+| 0x32 | **GET_TEST_STATUS** | 获取测试状态 | 无 | 4 |
+| 0x33 | **SET_STATIC_REF** | 设置静态参考值 | uint16_t[6] | 16 |
 
-**状态格式（CMD=0x02）**：
-```c
-uint8_t data[6] = {
-    servo_voltage_passed ? 1 : 0,
-    servo_current_passed ? 1 : 0,
-    fc_voltage_passed ? 1 : 0,
-    fc_current_passed ? 1 : 0,
-    total_voltage_passed ? 1 : 0,
-    total_current_passed ? 1 : 0,
-};
-```
+#### MCU → 屏幕 新增命令
 
-#### 屏幕 → MCU 命令
-| CMD | 说明 | DATA格式 | 总长度 |
-|-----|------|----------|--------|
-| 0x10 | 设置参考值 | uint16_t[6] | 16 |
-| 0x11 | 设置负载电流 | uint16_t[2] | 7 |
-| 0x12 | 负载开关控制 | uint8_t | 5 |
-| 0x20 | 请求测量数据 | 无 | 4 |
+| CMD | 名称 | 说明 | DATA格式 | 总长度 |
+|-----|------|------|----------|--------|
+| 0x50 | **TEST_STATUS** | 测试状态上报 | 详见下文 | 可变 |
+| 0x51 | **TEST_RESULT** | 测试结果上报 | uint8_t | 5 |
 
-#### 数据大小端
-- 多字节数据：**大端模式**（高字节在前）
+### 3.3 测试状态帧格式（CMD=0x50）
 
-#### 接收状态机
-```c
-typedef enum {
-    RX_STATE_HEAD,
-    RX_STATE_CMD,
-    RX_STATE_LEN,
-    RX_STATE_DATA,
-    RX_STATE_CRC,
-    RX_STATE_TAIL,
-} rx_state_t;
-```
-
----
-
-## 八、配置参数（宏定义）
-
-```c
-// 默认参考值
-#define WOTEST_DEFAULT_SERVO_VOLTAGE_REF   12.0f   // 舵机参考电压 (V)
-#define WOTEST_DEFAULT_SERVO_CURRENT_REF   1.0f    // 舵机参考电流 (A)
-#define WOTEST_DEFAULT_FC_VOLTAGE_REF      5.0f    // 飞控参考电压 (V)
-#define WOTEST_DEFAULT_FC_CURRENT_REF      0.5f    // 飞控参考电流 (A)
-#define WOTEST_DEFAULT_TOTAL_VOLTAGE_REF   12.0f   // 总参考电压 (V)
-#define WOTEST_DEFAULT_TOTAL_CURRENT_REF   2.0f    // 总参考电流 (A)
-
-// 默认负载电流
-#define WOTEST_DEFAULT_SERVO_LOAD_CURRENT  1.0f    // 舵机负载电流 (A)
-#define WOTEST_DEFAULT_FC_LOAD_CURRENT     0.5f    // 飞控负载电流 (A)
-
-// 容差设置
-#define WOTEST_VOLTAGE_TOLERANCE_ABS       0.5f    // 电压容差 ±0.5V
-#define WOTEST_CURRENT_TOLERANCE_PCT       0.1f    // 电流容差 ±10%
-
-// 滤波器参数
-#define WOTEST_FILTER_CUTOFF_FREQ          10.0f   // 截止频率 (Hz)
-#define WOTEST_FILTER_SAMPLE_RATE_IDLE     1.0f    // 空闲采样率 (Hz)
-#define WOTEST_FILTER_SAMPLE_RATE_ACTIVE   10.0f   // 负载开启采样率 (Hz)
-
-// 硬件转换系数（待实测确认）
-#define VOLTAGE_DIVIDER_RATIO              10.0f   // 分压比
-#define CURRENT_SENSE_RESISTOR             0.01f   // 分流器阻值 (Ω)
-```
-
----
-
-## 九、更新频率控制
-
-| 数据源 | 更新频率 | 方式 |
-|--------|----------|------|
-| FZ235（舵机/飞控） | 1 Hz | 设备主动上传 |
-| ADS1115（总供电） | 50 Hz | 轮询线程读取 |
-| 串口屏幕更新 | 1-10 Hz | 根据负载状态调整 |
-
-### 9.1 ADS1115 轮询线程
 ```c
 /**
- * @brief ADS1115数据轮询线程（50Hz）
+ * @brief 测试状态结构（MCU → 屏幕）
  */
-static void ads1115_poll_thread(void *arg)
-{
-    ads1115_device_t *ads_dev = ads1115_manager_get_device(0);
-    int16_t raw_voltage, raw_current;
-
-    while (g_ads_poll_running) {
-        // 切换到A0通道读取总电压
-        ads1115_set_mux(ads_dev, ADS1115_MUX_0_GND);
-        ads1115_read_raw(ads_dev, &raw_voltage);
-        s_total_voltage = lpf_2nd_update(&s_voltage_filter,
-                                         ads1115_convert_to_voltage(raw_voltage));
-
-        // 切换到A1通道读取总电流
-        ads1115_set_mux(ads_dev, ADS1115_MUX_1_GND);
-        ads1115_read_raw(ads_dev, &raw_current);
-        s_total_current = lpf_2nd_update(&s_current_filter,
-                                         ads1115_convert_to_current(raw_current));
-
-        // 20ms周期（50Hz）
-        os_thread_sleep(20);
-    }
-}
+typedef struct {
+    uint8_t test_phase;        // 测试阶段：0=空闲, 1=静态测试, 2=动态测试, 3=完成
+    uint8_t static_passed;     // 静态已通过项数 (0-6)
+    uint8_t dynamic_passed;    // 动态已通过项数 (0-6)
+    uint8_t current_item;      // 当前测试项 (0-5, 255=无)
+    uint16_t send_count;       // 发送计数器（累计）
+} __attribute__((packed)) wotest_test_status_t;
 ```
 
-### 9.2 滤波器参数
+**帧结构**：`[HEAD][0x50][LEN=7][phase][static_pass][dynamic_pass][current_item][count_hi][count_lo][CRC][TAIL]`
+
+### 3.4 测试结果帧格式（CMD=0x51）
+
 ```c
-// 初始化滤波器（50Hz采样率）
-lpf_2nd_init(&s_voltage_filter, 10.0f, 50.0f);    // fc=10Hz, fs=50Hz
-lpf_2nd_init(&s_current_filter, 10.0f, 50.0f);
+/**
+ * @brief 测试结果码（MCU → 屏幕）
+ */
+typedef enum {
+    TEST_RESULT_IDLE          = 0x00,   // 空闲/无测试
+    TEST_RESULT_STATIC_PASS   = 0x01,   // 静态测试通过
+    TEST_RESULT_DYNAMIC_PASS  = 0x02,   // 动态测试通过
+    TEST_RESULT_ALL_PASS      = 0x03,   // 全部通过
+    TEST_RESULT_STATIC_FAIL   = 0x10,   // 静态测试失败
+    TEST_RESULT_DYNAMIC_FAIL  = 0x20,   // 动态测试失败
+} wotest_test_result_t;
+```
+
+**失败码详细定义**：
+
+| 错误码 | 含义 |
+|--------|------|
+| 0x10 | 静态测试-飞控电压不通过 |
+| 0x11 | 静态测试-飞控电流不通过 |
+| 0x12 | 静态测试-舵机电压不通过 |
+| 0x13 | 静态测试-舵机电流不通过 |
+| 0x14 | 静态测试-总电压不通过 |
+| 0x15 | 静态测试-总电流不通过 |
+| 0x20 | 动态测试-飞控电压不通过 |
+| 0x21 | 动态测试-飞控电流不通过 |
+| 0x22 | 动态测试-舵机电压不通过 |
+| 0x23 | 动态测试-舵机电流不通过 |
+| 0x24 | 动态测试-总电压不通过 |
+| 0x25 | 动态测试-总电流不通过 |
+| 0x03 | 测试全部通过 |
+
+### 3.5 保留的原有命令
+
+| CMD | 说明 | 状态 |
+|-----|------|------|
+| 0x01 | 上报6个测量值 | 保留 |
+| 0x02 | 上报6项状态 | 保留 |
+| 0x03 | 上报总状态 | 保留 |
+| 0x04 | 发送对比数据 | 保留 |
+| 0x10 | 设置参考值（保留兼容，推荐使用0x33） | 保留 |
+| 0x11 | 设置负载电流 | 保留 |
+| 0x12 | 负载开关控制 | 保留 |
+| 0x20 | 请求测量数据 | 保留 |
+| 0x21 | 请求对比数据 | 保留 |
+
+---
+
+## 四、NVS 参数扩展
+
+### 4.1 新增参数项
+
+```c
+/**
+ * @brief WOTEST 参考值配置（扩展版）
+ */
+typedef struct {
+    /* 静态参考值（原有） */
+    float reference[6];         // 静态测试参考值
+
+    /* 动态参考值（新增） */
+    float dynamic_reference[6]; // 动态测试参考值
+
+    /* 静态负载电流（原有） */
+    float servo_load_current;
+    float fc_load_current;
+} wotest_reference_config_t;
+```
+
+### 4.2 参数索引映射
+
+| 索引 | 测试项 | 静态参考值 | 动态参考值 |
+|------|--------|-----------|-----------|
+| 0 | 飞控电压 | reference[0] | dynamic_reference[0] |
+| 1 | 飞控电流 | reference[1] | dynamic_reference[1] |
+| 2 | 舵机电压 | reference[2] | dynamic_reference[2] |
+| 3 | 舵机电流 | reference[3] | dynamic_reference[3] |
+| 4 | 总电压 | reference[4] | dynamic_reference[4] |
+| 5 | 总电流 | reference[5] | dynamic_reference[5] |
+
+### 4.3 默认值定义
+
+```c
+// 静态测试默认参考值
+#define WOTEST_DEFAULT_STATIC_FC_VOLTAGE_REF      5.0f
+#define WOTEST_DEFAULT_STATIC_FC_CURRENT_REF      0.5f
+#define WOTEST_DEFAULT_STATIC_SERVO_VOLTAGE_REF   12.0f
+#define WOTEST_DEFAULT_STATIC_SERVO_CURRENT_REF   1.0f
+#define WOTEST_DEFAULT_STATIC_TOTAL_VOLTAGE_REF   12.0f
+#define WOTEST_DEFAULT_STATIC_TOTAL_CURRENT_REF   2.0f
+
+// 动态测试默认参考值（通常会比静态值略低，因为有负载压降）
+#define WOTEST_DEFAULT_DYNAMIC_FC_VOLTAGE_REF     4.8f
+#define WOTEST_DEFAULT_DYNAMIC_FC_CURRENT_REF     0.5f
+#define WOTEST_DEFAULT_DYNAMIC_SERVO_VOLTAGE_REF  11.5f
+#define WOTEST_DEFAULT_DYNAMIC_SERVO_CURRENT_REF  1.0f
+#define WOTEST_DEFAULT_DYNAMIC_TOTAL_VOLTAGE_REF  11.5f
+#define WOTEST_DEFAULT_DYNAMIC_TOTAL_CURRENT_REF  2.0f
 ```
 
 ---
 
-## 十、API 设计
+## 五、工厂测试状态机设计
+
+### 5.1 状态机定义
+
+```c
+/**
+ * @brief 工厂测试状态
+ */
+typedef enum {
+    WOTEST_STATE_IDLE = 0,           // 空闲状态
+    WOTEST_STATE_STATIC_TEST,        // 静态测试中
+    WOTEST_STATE_DYNAMIC_TEST,       // 动态测试中
+    WOTEST_STATE_COMPLETED,          // 测试完成
+    WOTEST_STATE_ERROR,              // 测试失败
+} wotest_factory_state_t;
+
+/**
+ * @brief 工厂测试上下文
+ */
+typedef struct {
+    wotest_factory_state_t state;    // 当前状态
+    uint8_t static_pass_count;       // 静态通过计数
+    uint8_t dynamic_pass_count;      // 动态通过计数
+    uint8_t current_item;            // 当前测试项
+    uint32_t item_start_time;        // 当前项开始时间
+    uint16_t send_count;             // 发送计数
+    bool load_was_enabled;           // 负载原始状态（测试结束后恢复）
+    uint8_t last_error_code;         // 最后错误码
+} wotest_factory_context_t;
+```
+
+### 5.2 状态转换表
+
+| 当前状态 | 事件 | 下一状态 | 动作 |
+|----------|------|----------|------|
+| IDLE | 收到START命令 | STATIC_TEST | 清除缓存，复位计数器 |
+| STATIC_TEST | 当前项通过(2s) | STATIC_TEST (下一项) | 计数器+1 |
+| STATIC_TEST | 当前项失败 | ERROR | 发送失败码，结束 |
+| STATIC_TEST | 全部6项通过 | DYNAMIC_TEST | 开启负载 |
+| DYNAMIC_TEST | 当前项通过(2s) | DYNAMIC_TEST (下一项) | 计数器+1 |
+| DYNAMIC_TEST | 当前项失败 | ERROR | 发送失败码，关闭负载 |
+| DYNAMIC_TEST | 全部6项通过 | COMPLETED | 发送通过码，关闭负载 |
+| ERROR/COMPLETED | 收到START命令 | STATIC_TEST | 重新开始 |
+
+---
+
+## 六、硬件连接（原有关）
+
+### 6.1 引脚定义
+
+| 设备 | 接口 | TX | RX | 其他 |
+|------|------|-----|-----|------|
+| 舵机供电 FZ235 | UART0 | GPIO9 | GPIO10 | - |
+| 飞控供电 FZ235 | UART1 | GPIO11 | GPIO12 | - |
+| 总供电 ADS1115 | I2C0 | SDA=GPIO6 | SCL=GPIO7 | - |
+| 串口屏幕 | UART2 | GPIO13 | GPIO14 | - |
+
+### 6.2 ADS1115 通道配置
+| 通道 | MUX | 测量项 | 说明 |
+|------|-----|--------|------|
+| A0 | ADS1115_MUX_0_GND | 总电压 | 经分压电路 |
+| A1 | ADS1115_MUX_1_GND | 总电流 | 经分流器/电流传感器 |
+
+---
+
+## 七、API 接口扩展
+
+### 7.1 工厂测试相关 API
+
+```c
+/**
+ * @brief 启动工厂测试
+ * @return 0=成功启动, <0=失败
+ */
+int wotest_factory_start(void);
+
+/**
+ * @brief 停止工厂测试
+ * @param close_load 是否关闭负载
+ */
+void wotest_factory_stop(bool close_load);
+
+/**
+ * @brief 获取工厂测试状态
+ * @return 工厂测试上下文指针
+ */
+const wotest_factory_context_t* wotest_factory_get_status(void);
+
+/**
+ * @brief 设置静态参考值
+ * @param item 测试项
+ * @param value 参考值
+ */
+int wotest_set_static_reference(wotest_item_t item, float value);
+
+/**
+ * @brief 设置动态参考值
+ * @param item 测试项
+ * @param value 参考值
+ */
+int wotest_set_dynamic_reference(wotest_item_t item, float value);
+
+/**
+ * @brief 批量设置静态参考值
+ * @param values 6个参考值数组
+ */
+int wotest_set_static_references(const float values[6]);
+
+/**
+ * @brief 批量设置动态参考值
+ * @param values 6个参考值数组
+ */
+int wotest_set_dynamic_references(const float values[6]);
+
+/**
+ * @brief 保存参考值到 NVS
+ * @param save_static 是否保存静态参考值
+ * @param save_dynamic 是否保存动态参考值
+ */
+int wotest_save_references(bool save_static, bool save_dynamic);
+```
+
+### 7.2 原有 API（保留兼容）
 
 ```c
 // 初始化/反初始化
@@ -491,110 +401,81 @@ int wotest_load_off(void);
 int wotest_set_servo_load_current(float current);
 int wotest_set_fc_load_current(float current);
 
-// 参数设置/获取
-int wotest_set_reference(test_item_t item, float value);
+// 参数设置/获取（旧接口，操作静态参考值）
+int wotest_set_reference(wotest_item_t item, float value);
 const wotest_state_t* wotest_get_state(void);
 
 // 数据更新
 void wotest_update(void);
 int wotest_start_auto_update(uint32_t interval_ms);
 void wotest_stop_auto_update(void);
+
+// 校准
+void wotest_set_calibration(float voltage_ratio, float current_gain);
+void wotest_get_calibration(wotest_calib_t *calib);
 ```
 
 ---
 
-## 十一、设计确认事项
+## 八、时序参数
+
+| 参数 | 值 | 说明 |
+|------|-----|------|
+| 测试项采样周期 | 100ms | 10Hz |
+| 单项测试持续时间 | 2000ms | 2秒，共20次采样 |
+| 状态上报频率 | 10Hz | 与采样频率同步 |
+| 测试切换延迟 | 500ms | 静态→动态，等待负载稳定 |
+
+---
+
+## 九、依赖模块
+
+### 9.1 FZ235 电子负载驱动
+**头文件**：`app/drivers/extern_device/fz235/fz235.h`
+
+### 9.2 ADS1115 ADC 驱动
+**头文件**：`app/drivers/extern_device/ads/ads1115.h`
+
+### 9.3 滤波器模块
+**头文件**：`app/utils/filter/filter.h`
+
+---
+
+## 十、文件结构
+
+```
+app/drivers/wotest/
+├── wotest.h                  # 模块头文件
+├── wotest.c                  # 模块实现
+├── wotest_factory.h          # 工厂测试子模块头文件（新增）
+├── wotest_factory.c          # 工厂测试子模块实现（新增）
+├── wotest_shell.h            # Shell命令
+├── wotest_shell.c
+├── uart_screen/
+│   ├── uart_screen.h
+│   └── uart_screen.c
+├── image/                    # 界面设计图
+│   ├── 1.png
+│   └── 2.png
+└── wotest_demand.md          # 本文档
+```
+
+---
+
+## 十一、更新日志
+
+| 版本 | 日期 | 变更说明 |
+|------|------|----------|
+| 2.0 | 2026-04-09 | 添加静态/动态测试分离、工厂测试流程、错误码定义 |
+| 1.0 | 2026-04-01 | 初始版本 |
+
+---
+
+## 十二、待确认事项
 
 | 序号 | 确认项 | 设计方案 |
 |------|--------|----------|
-| 1 | 串口屏幕协议 | 固定长度帧：`[HEAD][CMD][LEN][DATA][CRC][TAIL]` |
-| 2 | 分压/分流系数 | 默认值写入代码，预留Shell校准接口，后期实测调整 |
-| 3 | 参考值存储 | 不使用NVS，每次上电使用宏定义默认值 |
-| 4 | ADS1115读取 | 轮询模式，50Hz线程连续读取，不使用中断 |
-
-### 11.1 全局变量定义
-```c
-// ADS1115轮询线程
-static os_thread_t s_ads_thread;
-static bool g_ads_poll_running = false;
-
-// 滤波器实例
-static lpf_2nd_t s_voltage_filter;
-static lpf_2nd_t s_current_filter;
-
-// 测量值（滤波后）
-static float s_total_voltage = 0.0f;
-static float s_total_current = 0.0f;
-```
-
-### 11.2 ADS1115 轮询线程实现
-```c
-/**
- * @brief ADS1115数据轮询线程（50Hz）
- * @note 连续转换模式，交替读取A0/A1通道
- */
-static void ads1115_poll_thread(void *arg)
-{
-    ads1115_device_t *ads_dev = ads1115_manager_get_device(0);
-    int16_t raw_value;
-    float voltage, current;
-
-    SYS_LOG_INF("ADS1115 poll thread started (50Hz)");
-
-    while (g_ads_poll_running) {
-        // 读取A0通道（总电压）
-        ads1115_set_mux(ads_dev, ADS1115_MUX_0_GND);
-        if (ads1115_read_raw(ads_dev, &raw_value) == ADS1115_OK) {
-            voltage = ads1115_convert_to_voltage(raw_value);
-            s_total_voltage = lpf_2nd_update(&s_voltage_filter, voltage);
-        }
-
-        // 读取A1通道（总电流）
-        ads1115_set_mux(ads_dev, ADS1115_MUX_1_GND);
-        if (ads1115_read_raw(ads_dev, &raw_value) == ADS1115_OK) {
-            current = ads1115_convert_to_current(raw_value);
-            s_total_current = lpf_2nd_update(&s_current_filter, current);
-        }
-
-        // 20ms周期（50Hz）
-        os_thread_sleep(20);
-    }
-
-    SYS_LOG_INF("ADS1115 poll thread stopped");
-}
-
-/**
- * @brief 启动ADS1115轮询线程
- */
-int wotest_start_ads_poll(void)
-{
-    if (g_ads_poll_running) {
-        return 0;  // 已在运行
-    }
-
-    g_ads_poll_running = true;
-    return os_thread_create(&s_ads_thread, "ads_poll",
-                           ads1115_poll_thread, NULL,
-                           4096, OS_PRIORITY_NORMAL);
-}
-
-/**
- * @brief 停止ADS1115轮询线程
- */
-void wotest_stop_ads_poll(void)
-{
-    g_ads_poll_running = false;
-    // 等待线程退出
-    os_thread_sleep(50);
-}
-```
-
----
-
-## 十二、参考文件
-
-- `app/drivers/extern_device/fz235/fz235.h` - FZ235驱动API
-- `app/drivers/extern_device/ads/ads1115.h` - ADS1115驱动API
-- `app/utils/filter/filter.h` - 滤波器API
-- `app/drivers/wotest/image/1.png` - 界面设计图1
-- `app/drivers/wotest/image/2.png` - 界面设计图2
+| 1 | 动态参考值默认值 | 按静态值的95%设置（考虑负载压降） |
+| 2 | 测试失败后负载处理 | 立即关闭负载，确保安全 |
+| 3 | NVS存储键值 | 扩展现有 `wotest_reference` 结构 |
+| 4 | 测试中断恢复 | 支持重新触发，清除上次状态 |

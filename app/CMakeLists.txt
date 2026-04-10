@@ -130,6 +130,7 @@ list(APPEND srcs "drivers/extern_device/ads/ads1115_shell.c")
 list(APPEND incs "drivers/wotest")
 list(APPEND incs "drivers/wotest/uart_screen")
 list(APPEND srcs "drivers/wotest/wotest.c")
+list(APPEND srcs "drivers/wotest/wotest_factory.c")
 list(APPEND srcs "drivers/wotest/wotest_shell.c")
 list(APPEND srcs "drivers/wotest/uart_screen/uart_screen.c")
 

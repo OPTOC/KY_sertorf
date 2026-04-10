@@ -38,16 +38,24 @@ extern "C" {
 #define UART_SCREEN_MAX_DATA_LEN    12
 
 /* MCU -> 屏幕 命令 */
-#define UART_SCREEN_CMD_REPORT_DATA     0x01    /* 上报6个测量值 */
-#define UART_SCREEN_CMD_REPORT_STATUS   0x02    /* 上报6项状态 */
-#define UART_SCREEN_CMD_REPORT_TOTAL    0x03    /* 上报总状态 */
-#define UART_SCREEN_CMD_REPORT_REFERENCE 0x04   /*发送对比数据*/
+#define UART_SCREEN_CMD_REPORT_DATA         0x01    /* 上报6个测量值 */
+#define UART_SCREEN_CMD_REPORT_STATUS       0x02    /* 上报6项状态 */
+#define UART_SCREEN_CMD_REPORT_TOTAL        0x03    /* 上报总状态 */
+#define UART_SCREEN_CMD_REPORT_STATIC_REF   0x04    /* 发送静态参考值 */
+#define UART_SCREEN_CMD_REPORT_DYNAMIC_REF  0x05    /* 发送动态参考值 */
+#define UART_SCREEN_CMD_TEST_STATUS         0x50    /* 测试状态上报 */
+#define UART_SCREEN_CMD_TEST_RESULT         0x51    /* 测试结果上报 */
+
 /* 屏幕 -> MCU 命令 */
-#define UART_SCREEN_CMD_SET_REF         0x10    /* 设置参考值 */
-#define UART_SCREEN_CMD_SET_LOAD        0x11    /* 设置负载电流 */
-#define UART_SCREEN_CMD_LOAD_CTRL       0x12    /* 负载开关控制 */
-#define UART_SCREEN_CMD_REQ_DATA        0x20    /* 请求测量数据 */
-#define UART_SCREEN_CMD_REQ_REFERENCE    0x21    /* 请求测量值对比数据 */
+#define UART_SCREEN_CMD_SET_LOAD            0x11    /* 设置负载电流 */
+#define UART_SCREEN_CMD_LOAD_CTRL           0x12    /* 负载开关控制 */
+#define UART_SCREEN_CMD_REQ_DATA            0x20    /* 请求测量数据 */
+#define UART_SCREEN_CMD_FACTORY_START       0x30    /* 启动工厂测试 */
+#define UART_SCREEN_CMD_SET_DYNAMIC_REF     0x31    /* 设置动态参考值 */
+#define UART_SCREEN_CMD_GET_TEST_STATUS     0x32    /* 获取测试状态 */
+#define UART_SCREEN_CMD_SET_STATIC_REF      0x33    /* 设置静态参考值 */
+#define UART_SCREEN_CMD_REQ_STATIC_REF      0x34    /* 获取静态参考值 */
+#define UART_SCREEN_CMD_REQ_DYNAMIC_REF     0x35    /* 获取动态参考值 */
 
 /* 错误码定义 */
 #define UART_SCREEN_OK              0
@@ -154,6 +162,33 @@ void uart_screen_rx();
  * @return true=已初始化, false=未初始化
  */
 bool uart_screen_is_initialized(void);
+
+/**
+ * @brief 发送测试结果到屏幕
+ * @param result_code 测试结果码
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_test_result(uint8_t result_code);
+
+/**
+ * @brief 发送测试状态到屏幕
+ * @param phase 测试阶段 (0=空闲, 1=静态, 2=动态, 3=完成)
+ * @param static_passed 静态通过项数
+ * @param dynamic_passed 动态通过项数
+ * @param current_item 当前测试项
+ * @param send_count 发送计数
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_test_status(uint8_t phase, uint8_t static_passed,
+                                   uint8_t dynamic_passed, uint8_t current_item,
+                                   uint16_t send_count);
+
+/**
+ * @brief 发送动态参考值到屏幕
+ * @param reference 动态参考值数据
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_dynamic_reference(const uart_screen_reference_t *reference);
 
 #ifdef __cplusplus
 }

@@ -632,3 +632,26 @@ int app_cfg_set_wotest_reference(const float reference[6])
     SYS_LOG_INF("wotest reference saved");
     return 0;
 }
+
+int app_cfg_set_wotest_dynamic_reference(const float reference[6])
+{
+    if (!reference) {
+        SYS_LOG_WRN("dynamic reference pointer is NULL");
+        return -1;
+    }
+
+    /* 检查参考值是否合理 */
+    for (int i = 0; i < 6; i++) {
+        if (reference[i] < 0.0f || reference[i] > 100.0f) {
+            SYS_LOG_WRN("invalid dynamic reference value[%d]: %.2f", i, reference[i]);
+            return -1;
+        }
+    }
+
+    /* 保存动态参考值 */
+    memcpy(s_cfg_app.wotest_reference.dynamic_reference, reference, sizeof(float) * 6);
+    app_cfg_do_save(0);
+
+    SYS_LOG_INF("wotest dynamic reference saved");
+    return 0;
+}

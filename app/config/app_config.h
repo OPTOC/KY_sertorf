@@ -145,7 +145,8 @@ typedef struct // 设备配置统一数据结构
     // 工厂测试工装
     struct
     {
-        float reference[6];  // 参考值
+        float reference[6];          // 静态测试参考值（未开启负载）
+        float dynamic_reference[6];  // 动态测试参考值（开启负载后）
     } wotest_reference;
 
     uint32_t reserve[17]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
@@ -209,4 +210,5 @@ int app_cfg_set_user_activation_value(uint8_t value);
 
 int app_cfg_set_bat_led_color(uint32_t color);
 
-int app_cfg_set_wotest_reference(const float reference[6]);  /* 设置工厂测试参考值 */
+int app_cfg_set_wotest_reference(const float reference[6]);         /* 设置工厂测试静态参考值 */
+int app_cfg_set_wotest_dynamic_reference(const float reference[6]);  /* 设置工厂测试动态参考值 */

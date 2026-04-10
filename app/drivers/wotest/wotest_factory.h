@@ -1,0 +1,212 @@
+/**
+ * @file wotest_factory.h
+ * @brief WOTEST 工厂测试自动化模块
+ * @version 1.0
+ * @date 2026-04-09
+ *
+ * @copyright Copyright (c) 2026
+ *
+ * 功能概述：
+ * - 实现静态测试和动态测试的自动化流程
+ * - 状态机管理测试流程
+ * - 10Hz 状态上报到串口屏幕
+ * - 错误检测和立即停止机制
+ */
+
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ============================================================================
+ * 常量定义
+ * ============================================================================ */
+
+/* 测试阶段定义 */
+typedef enum {
+    WOTEST_FACTORY_PHASE_IDLE = 0,      /* 空闲状态 */
+    WOTEST_FACTORY_PHASE_STATIC_TEST,   /* 静态测试中 */
+    WOTEST_FACTORY_PHASE_DYNAMIC_TEST,  /* 动态测试中 */
+    WOTEST_FACTORY_PHASE_COMPLETED,     /* 测试完成 */
+    WOTEST_FACTORY_PHASE_ERROR,         /* 测试失败 */
+} wotest_factory_phase_t;
+
+/* 测试结果码 */
+typedef enum {
+    WOTEST_RESULT_IDLE          = 0x00,   /* 空闲/无测试 */
+    WOTEST_RESULT_STATIC_PASS   = 0x01,   /* 静态测试通过 */
+    WOTEST_RESULT_DYNAMIC_PASS  = 0x02,   /* 动态测试通过 */
+    WOTEST_RESULT_ALL_PASS      = 0x03,   /* 全部通过 */
+    /* 静态测试失败码（0x10-0x15） */
+    WOTEST_RESULT_STATIC_FAIL_FC_VOLTAGE   = 0x10,  /* 静态-飞控电压失败 */
+    WOTEST_RESULT_STATIC_FAIL_FC_CURRENT   = 0x11,  /* 静态-飞控电流失败 */
+    WOTEST_RESULT_STATIC_FAIL_SERVO_VOLTAGE = 0x12, /* 静态-舵机电压失败 */
+    WOTEST_RESULT_STATIC_FAIL_SERVO_CURRENT = 0x13, /* 静态-舵机电流失败 */
+    WOTEST_RESULT_STATIC_FAIL_TOTAL_VOLTAGE = 0x14, /* 静态-总电压失败 */
+    WOTEST_RESULT_STATIC_FAIL_TOTAL_CURRENT = 0x15, /* 静态-总电流失败 */
+    /* 动态测试失败码（0x20-0x25） */
+    WOTEST_RESULT_DYNAMIC_FAIL_FC_VOLTAGE   = 0x20, /* 动态-飞控电压失败 */
+    WOTEST_RESULT_DYNAMIC_FAIL_FC_CURRENT   = 0x21, /* 动态-飞控电流失败 */
+    WOTEST_RESULT_DYNAMIC_FAIL_SERVO_VOLTAGE = 0x22,/* 动态-舵机电压失败 */
+    WOTEST_RESULT_DYNAMIC_FAIL_SERVO_CURRENT = 0x23,/* 动态-舵机电流失败 */
+    WOTEST_RESULT_DYNAMIC_FAIL_TOTAL_VOLTAGE = 0x24,/* 动态-总电压失败 */
+    WOTEST_RESULT_DYNAMIC_FAIL_TOTAL_CURRENT = 0x25,/* 动态-总电流失败 */
+} wotest_factory_result_t;
+
+/* 测试项索引 */
+typedef enum {
+    WOTEST_TEST_ITEM_FC_VOLTAGE = 0,     /* 飞控电压 */
+    WOTEST_TEST_ITEM_FC_CURRENT,         /* 飞控电流 */
+    WOTEST_TEST_ITEM_SERVO_VOLTAGE,      /* 舵机电压 */
+    WOTEST_TEST_ITEM_SERVO_CURRENT,      /* 舵机电流 */
+    WOTEST_TEST_ITEM_TOTAL_VOLTAGE,      /* 总电压 */
+    WOTEST_TEST_ITEM_TOTAL_CURRENT,      /* 总电流 */
+    WOTEST_TEST_ITEM_COUNT
+} wotest_test_item_t;
+
+/* 时序参数 */
+#define WOTEST_TEST_ITEM_DURATION_MS     2000    /* 单项测试持续时间 2秒 */
+#define WOTEST_TEST_SAMPLE_PERIOD_MS     100     /* 采样周期 100ms (10Hz) */
+#define WOTEST_TEST_LOAD_STABLE_MS       500     /* 负载稳定等待时间 500ms */
+#define WOTEST_TEST_SAMPLES_PER_ITEM     (WOTEST_TEST_ITEM_DURATION_MS / WOTEST_TEST_SAMPLE_PERIOD_MS)  /* 20次采样 */
+
+/* ============================================================================
+ * 数据结构
+ * ============================================================================ */
+
+/**
+ * @brief 工厂测试状态
+ */
+typedef struct {
+    wotest_factory_phase_t phase;       /* 当前测试阶段 */
+    uint8_t static_pass_count;          /* 静态测试通过项数 (0-6) */
+    uint8_t dynamic_pass_count;         /* 动态测试通过项数 (0-6) */
+    uint8_t current_item;               /* 当前测试项索引 */
+    uint32_t item_start_time;           /* 当前项开始时间 (ms) */
+    uint16_t send_count;                /* 发送计数器 */
+    bool load_was_enabled;              /* 测试前负载状态 */
+    uint8_t last_error_code;            /* 最后错误码 */
+    uint8_t sample_count;               /* 当前项采样计数 */
+    bool item_passed;                   /* 当前项是否通过 */
+} wotest_factory_state_t;
+
+/**
+ * @brief 工厂测试配置
+ */
+typedef struct {
+    float static_reference[WOTEST_TEST_ITEM_COUNT];   /* 静态参考值 */
+    float dynamic_reference[WOTEST_TEST_ITEM_COUNT];  /* 动态参考值 */
+    float voltage_tolerance;         /* 电压容差 (V) */
+    float current_tolerance_pct;     /* 电流容差百分比 */
+} wotest_factory_config_t;
+
+/* ============================================================================
+ * API 接口
+ * ============================================================================ */
+
+/**
+ * @brief 初始化工厂测试模块
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_init(void);
+
+/**
+ * @brief 反初始化工厂测试模块
+ */
+void wotest_factory_deinit(void);
+
+/**
+ * @brief 启动工厂测试
+ * @return 0=成功启动, <0=失败
+ *
+ * 功能：
+ * - 清除上一次测试缓存
+ * - 复位所有测试状态
+ * - 进入静态测试阶段
+ */
+int wotest_factory_start(void);
+
+/**
+ * @brief 停止工厂测试
+ * @param close_load 是否关闭负载
+ */
+void wotest_factory_stop(bool close_load);
+
+/**
+ * @brief 更新工厂测试状态（10Hz调用）
+ * @return 需要发送的状态码，0表示无需发送
+ *
+ * 此函数需要在10Hz的定时器或线程中调用，用于执行状态机逻辑
+ * 返回非零值时，应将返回值作为测试结果码发送到串口屏幕
+ */
+uint8_t wotest_factory_update(void);
+
+/**
+ * @brief 获取工厂测试状态
+ * @return 工厂测试状态结构体指针
+ */
+const wotest_factory_state_t* wotest_factory_get_state(void);
+
+/**
+ * @brief 获取工厂测试配置
+ * @return 工厂测试配置结构体指针
+ */
+wotest_factory_config_t* wotest_factory_get_config(void);
+
+/**
+ * @brief 设置静态参考值
+ * @param item 测试项
+ * @param value 参考值
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_static_reference(wotest_test_item_t item, float value);
+
+/**
+ * @brief 设置动态参考值
+ * @param item 测试项
+ * @param value 参考值
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_dynamic_reference(wotest_test_item_t item, float value);
+
+/**
+ * @brief 批量设置静态参考值
+ * @param values 6个参考值数组
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_static_references(const float values[6]);
+
+/**
+ * @brief 批量设置动态参考值
+ * @param values 6个参考值数组
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_dynamic_references(const float values[6]);
+
+/**
+ * @brief 检查是否正在进行工厂测试
+ * @return true=测试中, false=空闲
+ */
+bool wotest_factory_is_running(void);
+
+/**
+ * @brief 获取测试阶段字符串描述
+ * @param phase 测试阶段
+ * @return 字符串描述
+ */
+const char* wotest_factory_phase_to_string(wotest_factory_phase_t phase);
+
+/**
+ * @brief 获取测试结果字符串描述
+ * @param result 测试结果码
+ * @return 字符串描述
+ */
+const char* wotest_factory_result_to_string(uint8_t result);
+
+#ifdef __cplusplus
+}
+#endif

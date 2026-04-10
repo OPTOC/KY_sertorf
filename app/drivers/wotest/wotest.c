@@ -5,7 +5,10 @@
  * @date 2026-04-01
  */
 
+#define SYS_LOG_DOMAIN "wotest"
+
 #include "wotest.h"
+#include "wotest_factory.h"
 #include "drivers/extern_device/fz235/fz235.h"
 #include "drivers/extern_device/ads/ads1115.h"
 #include "utils/filter/filter.h"
@@ -16,8 +19,6 @@
 #include "sys_log.h"
 #include <math.h>
 #include <string.h>
-
-#define SYS_LOG_DOMAIN "wotest"
 
 /* ============================================================================
  * 私有变量
@@ -187,21 +188,39 @@ static void _send_to_screen(void)
 }
 
 /**
- * @brief 发送参考值到屏幕
+ * @brief 发送静态参考值到屏幕
  */
-static void _send_reference_to_screen(void)
+void wotest_send_static_reference(void)
 {
     uart_screen_reference_t reference;
 
-    /* 获取参考值 (×100) */
-    reference.fc_voltage = (int16_t)(s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].reference * 100.0f);
-    reference.fc_current = (int16_t)(s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference * 100.0f);
-    reference.servo_voltage = (int16_t)(s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].reference * 100.0f);
-    reference.servo_current = (int16_t)(s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference * 100.0f);
-    reference.total_voltage = (int16_t)(s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].reference * 100.0f);
-    reference.total_current = (int16_t)(s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].reference * 100.0f);
+    /* 从 NVS 获取静态参考值 (×100) */
+    reference.fc_voltage = (int16_t)(g_cfg_app->wotest_reference.reference[0] * 100.0f);
+    reference.fc_current = (int16_t)(g_cfg_app->wotest_reference.reference[1] * 100.0f);
+    reference.servo_voltage = (int16_t)(g_cfg_app->wotest_reference.reference[2] * 100.0f);
+    reference.servo_current = (int16_t)(g_cfg_app->wotest_reference.reference[3] * 100.0f);
+    reference.total_voltage = (int16_t)(g_cfg_app->wotest_reference.reference[4] * 100.0f);
+    reference.total_current = (int16_t)(g_cfg_app->wotest_reference.reference[5] * 100.0f);
 
     uart_screen_send_reference(&reference);
+}
+
+/**
+ * @brief 发送动态参考值到屏幕
+ */
+void wotest_send_dynamic_reference(void)
+{
+    uart_screen_reference_t reference;
+
+    /* 从 NVS 获取动态参考值 (×100) */
+    reference.fc_voltage = (int16_t)(g_cfg_app->wotest_reference.dynamic_reference[0] * 100.0f);
+    reference.fc_current = (int16_t)(g_cfg_app->wotest_reference.dynamic_reference[1] * 100.0f);
+    reference.servo_voltage = (int16_t)(g_cfg_app->wotest_reference.dynamic_reference[2] * 100.0f);
+    reference.servo_current = (int16_t)(g_cfg_app->wotest_reference.dynamic_reference[3] * 100.0f);
+    reference.total_voltage = (int16_t)(g_cfg_app->wotest_reference.dynamic_reference[4] * 100.0f);
+    reference.total_current = (int16_t)(g_cfg_app->wotest_reference.dynamic_reference[5] * 100.0f);
+
+    uart_screen_send_dynamic_reference(&reference);
 }
 
 /**
@@ -225,8 +244,13 @@ static void _screen_poll_thread(void *arg)
             _update_test_status();
             if(uart_screen_send_flag)
                 _send_to_screen();
-            
-            // 工厂测试流程
+
+            // 工厂测试流程更新
+            uint8_t result_code = wotest_factory_update();
+            if (result_code != 0) {
+                // 发送测试结果到串口屏幕
+                uart_screen_send_test_result(result_code);
+            }
             
             last_update = now;
         }
@@ -281,26 +305,6 @@ static void _fz235_fc_callback(fz235_device_t *device, void *user_data)
 static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
 {
     switch (cmd) {
-        case UART_SCREEN_CMD_SET_REF: {
-            /* 设置参考值: uint16_t[6] (大端) */
-            if (len == 12) {
-                float reference[6];
-                for (int i = 0; i < 6; i++) {
-                    uint16_t value = (data[i*2]) | (data[i*2+1] << 8);
-                    reference[i] = (float)value / 100.0f;
-                    s_wotest_state.items[i].reference = reference[i];
-                }
-                /* 保存参考值到 NVS */
-                app_cfg_set_wotest_reference(reference);
-                SYS_LOG_INF("References updated from screen and saved to NVS");
-                /* 设置默认负载电流值 */
-                wotest_set_servo_load_current(s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].reference);
-                wotest_set_fc_load_current(s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].reference);
-                _update_test_status();
-            }
-            break;
-        }
-
         case UART_SCREEN_CMD_SET_LOAD: {
             /* 设置负载电流: uint16_t[2] (大端) */
             if (len == 4) {
@@ -319,9 +323,11 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
             if (len == 1) {
                 if (data[0]) {
                     wotest_load_on();
+                    uart_screen_send_flag = 1;
                     SYS_LOG_WRN("fuzaikaigon");
                 } else {
                     wotest_load_off();
+                    uart_screen_send_flag = 0;
                     SYS_LOG_WRN("fuzaikaigff");
                 }
             }
@@ -334,9 +340,75 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
             break;
         }
 
-        case UART_SCREEN_CMD_REQ_REFERENCE: {
-            /* 请求参考值 */
-            _send_reference_to_screen();
+        case UART_SCREEN_CMD_FACTORY_START: {
+            /* 启动工厂测试 */
+            int ret = wotest_factory_start();
+            if (ret == 0) {
+                SYS_LOG_INF("Factory test started from screen command");
+            } else {
+                SYS_LOG_WRN("Failed to start factory test");
+            }
+            wotest_load_start();
+            break;
+        }
+
+        case UART_SCREEN_CMD_SET_DYNAMIC_REF: {
+            /* 设置动态参考值: uint16_t[6] (大端) */
+            if (len == 12) {
+                float reference[6];
+                for (int i = 0; i < 6; i++) {
+                    uint16_t value = (data[i*2]) | (data[i*2+1] << 8);
+                    reference[i] = (float)value / 100.0f;
+                }
+                /* 保存动态参考值到 NVS */
+                app_cfg_set_wotest_dynamic_reference(reference);
+                /* 更新工厂测试配置 */
+                wotest_factory_set_dynamic_references(reference);
+                /* 设置默认负载电流值 */
+                wotest_set_servo_load_current(reference[WOTEST_ITEM_SERVO_VOLTAGE]);
+                wotest_set_fc_load_current(reference[WOTEST_ITEM_FC_CURRENT]);
+                SYS_LOG_INF("Dynamic references updated from screen and saved to NVS");
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_GET_TEST_STATUS: {
+            /* 获取测试状态 */
+            /* TODO: 实现测试状态上报 */
+            break;
+        }
+
+        case UART_SCREEN_CMD_SET_STATIC_REF: {
+            /* 设置静态参考值: uint16_t[6] (大端) */
+            if (len == 12) {
+                float reference[6];
+                for (int i = 0; i < 6; i++) {
+                    uint16_t value = (data[i*2]) | (data[i*2+1] << 8);
+                    reference[i] = (float)value / 100.0f;
+                    s_wotest_state.items[i].reference = reference[i];
+                }
+                /* 保存静态参考值到 NVS */
+                app_cfg_set_wotest_reference(reference);
+                /* 更新工厂测试配置 */
+                wotest_factory_set_static_references(reference);
+                SYS_LOG_INF("Static references updated from screen and saved to NVS");
+                // 静态测试不需要设置
+                _update_test_status();
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_REQ_STATIC_REF: {
+            /* 获取静态参考值 */
+            SYS_LOG_INF("UART_SCREEN_CMD_REQ_STATIC_REF");
+            wotest_send_static_reference();
+            break;
+        }
+
+        case UART_SCREEN_CMD_REQ_DYNAMIC_REF: {
+            SYS_LOG_INF("UART_SCREEN_CMD_REQ_DYNAMIC_REF");
+            /* 获取动态参考值 */
+            wotest_send_dynamic_reference();
             break;
         }
 
@@ -384,7 +456,7 @@ static void _ads1115_poll_thread(void *arg)
 
             /* 调试日志：每秒打印一次 */
             if(now - time_test > 1000){
-                SYS_LOG_INF("VAT %.3f V, CUR %.3f A", voltage, current);
+                SYS_LOG_DBG("VAT %.3f V, CUR %.3f A", voltage, current);
                 time_test = now;
             }
         }
@@ -512,6 +584,12 @@ int wotest_init(void)
     }
     uart_screen_set_callback(_screen_cmd_callback);
 
+    /* 10.5 初始化工厂测试模块 */
+    ret = wotest_factory_init();
+    if (ret != 0) {
+        SYS_LOG_WRN("Failed to init factory test module (continuing anyway)");
+    }
+
     /* 11. 启动串口屏幕发送线程 (10Hz) */
     g_screen_poll_running = true;
     ret = os_thread_create(&s_screen_thread, "screen_poll", _screen_poll_thread,
@@ -539,6 +617,9 @@ void wotest_deinit(void)
     g_screen_poll_running = false;
     os_thread_sleep(50);
 
+    /* 反初始化工厂测试模块 */
+    wotest_factory_deinit();
+
 #if WOTEST_ENABLE_FZ235_SERVO
     /* 停止舵机 FZ235 */
     if (s_fz235_servo) {
@@ -565,24 +646,39 @@ void wotest_deinit(void)
     s_wotest_state.is_initialized = false;
     SYS_LOG_INF("WOTEST module deinitialized");
 }
-
+int wotest_load_start(void)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+    int ret = WOTEST_OK;
+#if WOTEST_ENABLE_FZ235_SERVO
+    ret = fz235_start(s_fz235_servo);
+    if (ret != FZ235_OK) {
+        SYS_LOG_ERR("Failed to start servo load: %d", ret);
+        return WOTEST_ERR_COMM_FAIL;
+    }
+#endif
+#if WOTEST_ENABLE_FZ235_FC
+    ret = fz235_start(s_fz235_fc);
+    if (ret != FZ235_OK) {
+        SYS_LOG_ERR("Failed to start FC load: %d", ret);
+        return WOTEST_ERR_COMM_FAIL;
+    }
+#endif
+    return WOTEST_OK;
+}
 int wotest_load_on(void)
 {
     if (!s_wotest_state.is_initialized) {
         return WOTEST_ERR_NOT_INIT;
     }
-    uart_screen_send_flag = 1;
     int ret = WOTEST_OK;
 
 #if WOTEST_ENABLE_FZ235_SERVO
     ret = fz235_load_on(s_fz235_servo);
     if (ret != FZ235_OK) {
         SYS_LOG_ERR("Failed to turn on servo load: %d", ret);
-        return WOTEST_ERR_COMM_FAIL;
-    }
-    ret = fz235_start(s_fz235_servo);
-    if (ret != FZ235_OK) {
-        SYS_LOG_ERR("Failed to start servo load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
     SYS_LOG_INF("Servo load enabled");
@@ -594,11 +690,7 @@ int wotest_load_on(void)
         SYS_LOG_ERR("Failed to turn on FC load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
-    ret = fz235_start(s_fz235_fc);
-    if (ret != FZ235_OK) {
-        SYS_LOG_ERR("Failed to start FC load: %d", ret);
-        return WOTEST_ERR_COMM_FAIL;
-    }
+    
     SYS_LOG_INF("FC load enabled");
 #endif
 
@@ -611,22 +703,41 @@ int wotest_load_on(void)
     SYS_LOG_INF("Loads enabled");
     return WOTEST_OK;
 }
+int wotest_load_stop(void)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+    
+#if WOTEST_ENABLE_FZ235_SERVO
+    fz235_stop(s_fz235_servo);
+#endif
 
+#if WOTEST_ENABLE_FZ235_FC
+    fz235_stop(s_fz235_fc);
+#endif
+
+#if !WOTEST_ENABLE_FZ235_SERVO && !WOTEST_ENABLE_FZ235_FC
+    SYS_LOG_WRN("No FZ235 enabled");
+    return WOTEST_ERR_NO_DEVICE;
+#endif
+
+    s_wotest_state.load_enabled = false;
+    return WOTEST_OK;  
+}
 int wotest_load_off(void)
 {
     if (!s_wotest_state.is_initialized) {
         return WOTEST_ERR_NOT_INIT;
     }
-    uart_screen_send_flag = 0;
+    
 #if WOTEST_ENABLE_FZ235_SERVO
     fz235_load_off(s_fz235_servo);
-    fz235_stop(s_fz235_servo);
     SYS_LOG_INF("Servo load disabled");
 #endif
 
 #if WOTEST_ENABLE_FZ235_FC
     fz235_load_off(s_fz235_fc);
-    fz235_stop(s_fz235_fc);
     SYS_LOG_INF("FC load disabled");
 #endif
 
