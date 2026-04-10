@@ -66,7 +66,7 @@ static void _reset_state(void)
     s_factory_state.item_passed = false;
     s_pending_result_code = 0;
 
-    SYS_LOG_INF("Factory test state reset");
+    SYS_LOG_DBG("Factory test state reset");
 }
 
 /**
@@ -373,21 +373,13 @@ int wotest_factory_init(void)
     _reset_state();
     s_factory_initialized = true;
 
-    SYS_LOG_INF("Factory test module initialized");
-    SYS_LOG_INF("Static references: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]",
-                s_factory_config.static_reference[0],
-                s_factory_config.static_reference[1],
-                s_factory_config.static_reference[2],
-                s_factory_config.static_reference[3],
-                s_factory_config.static_reference[4],
-                s_factory_config.static_reference[5]);
-    SYS_LOG_INF("Dynamic references: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]",
-                s_factory_config.dynamic_reference[0],
-                s_factory_config.dynamic_reference[1],
-                s_factory_config.dynamic_reference[2],
-                s_factory_config.dynamic_reference[3],
-                s_factory_config.dynamic_reference[4],
-                s_factory_config.dynamic_reference[5]);
+    SYS_LOG_INF("Factory test initialized - Static: [%.2f,%.2f,%.2f,%.2f,%.2f,%.2f] Dynamic: [%.2f,%.2f,%.2f,%.2f,%.2f,%.2f]",
+                s_factory_config.static_reference[0], s_factory_config.static_reference[1],
+                s_factory_config.static_reference[2], s_factory_config.static_reference[3],
+                s_factory_config.static_reference[4], s_factory_config.static_reference[5],
+                s_factory_config.dynamic_reference[0], s_factory_config.dynamic_reference[1],
+                s_factory_config.dynamic_reference[2], s_factory_config.dynamic_reference[3],
+                s_factory_config.dynamic_reference[4], s_factory_config.dynamic_reference[5]);
 
     return 0;
 }
@@ -397,7 +389,7 @@ void wotest_factory_deinit(void)
     if (s_factory_initialized) {
         wotest_factory_stop(true);
         s_factory_initialized = false;
-        SYS_LOG_INF("Factory test module deinitialized");
+        SYS_LOG_DBG("Factory test module deinitialized");
     }
 }
 
@@ -432,7 +424,7 @@ int wotest_factory_start(void)
     s_factory_state.item_passed = true;
     s_factory_state.sample_count = 0;
 
-    SYS_LOG_INF("Factory test started - Static test phase");
+    SYS_LOG_DBG("Factory test started - Static test phase");
     return 0;
 }
 
@@ -452,7 +444,7 @@ void wotest_factory_stop(bool close_load)
     /* 复位状态 */
     _reset_state();
 
-    SYS_LOG_INF("Factory test stopped");
+    SYS_LOG_DBG("Factory test stopped");
 }
 
 uint8_t wotest_factory_update(void)

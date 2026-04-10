@@ -184,7 +184,6 @@ static void _uart_rx_callback(sb_data_port_t *port, void *context)
 int uart_screen_init(void)
 {
     if (s_is_initialized) {
-        SYS_LOG_WRN("UART screen already initialized");
         return UART_SCREEN_OK;
     }
 
@@ -239,7 +238,7 @@ void uart_screen_deinit(void)
     s_cmd_callback = NULL;
     _reset_rx_state();
 
-    SYS_LOG_INF("UART screen deinitialized");
+    SYS_LOG_DBG("UART screen deinitialized");
 }
 
 int uart_screen_send_data(const uart_screen_data_t *data)

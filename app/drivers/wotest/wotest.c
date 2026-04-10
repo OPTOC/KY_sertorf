@@ -232,7 +232,7 @@ static void _screen_poll_thread(void *arg)
     uint32_t last_update = 0;
     const uint32_t update_interval_ms = 100;  /* 100ms 更新频率 */
 
-    SYS_LOG_INF("Screen poll thread started");
+    SYS_LOG_DBG("Screen poll thread started");
 
     while (g_screen_poll_running) {
         uint32_t now = os_get_sys_time();
@@ -259,7 +259,7 @@ static void _screen_poll_thread(void *arg)
         os_thread_sleep(10);
     }
 
-    SYS_LOG_INF("Screen poll thread stopped");
+    SYS_LOG_DBG("Screen poll thread stopped");
 }
 
 #if WOTEST_ENABLE_FZ235_SERVO
@@ -312,8 +312,6 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
                 uint16_t fc_cur = (data[2] << 8) | data[3];
                 wotest_set_servo_load_current((float)servo_cur / 100.0f);
                 wotest_set_fc_load_current((float)fc_cur / 100.0f);
-                SYS_LOG_INF("Load current updated: servo=%.2fA, fc=%.2fA",
-                            (float)servo_cur / 100.0f, (float)fc_cur / 100.0f);
             }
             break;
         }
@@ -324,11 +322,9 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
                 if (data[0]) {
                     wotest_load_on();
                     uart_screen_send_flag = 1;
-                    SYS_LOG_WRN("fuzaikaigon");
                 } else {
                     wotest_load_off();
                     uart_screen_send_flag = 0;
-                    SYS_LOG_WRN("fuzaikaigff");
                 }
             }
             break;
@@ -343,9 +339,7 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
         case UART_SCREEN_CMD_FACTORY_START: {
             /* 启动工厂测试 */
             int ret = wotest_factory_start();
-            if (ret == 0) {
-                SYS_LOG_INF("Factory test started from screen command");
-            } else {
+            if (ret != 0) {
                 SYS_LOG_WRN("Failed to start factory test");
             }
             wotest_load_start();
@@ -365,9 +359,8 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
                 /* 更新工厂测试配置 */
                 wotest_factory_set_dynamic_references(reference);
                 /* 设置默认负载电流值 */
-                wotest_set_servo_load_current(reference[WOTEST_ITEM_SERVO_VOLTAGE]);
+                wotest_set_servo_load_current(reference[WOTEST_ITEM_SERVO_CURRENT]);
                 wotest_set_fc_load_current(reference[WOTEST_ITEM_FC_CURRENT]);
-                SYS_LOG_INF("Dynamic references updated from screen and saved to NVS");
             }
             break;
         }
@@ -391,7 +384,6 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
                 app_cfg_set_wotest_reference(reference);
                 /* 更新工厂测试配置 */
                 wotest_factory_set_static_references(reference);
-                SYS_LOG_INF("Static references updated from screen and saved to NVS");
                 // 静态测试不需要设置
                 _update_test_status();
             }
@@ -400,13 +392,11 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
 
         case UART_SCREEN_CMD_REQ_STATIC_REF: {
             /* 获取静态参考值 */
-            SYS_LOG_INF("UART_SCREEN_CMD_REQ_STATIC_REF");
             wotest_send_static_reference();
             break;
         }
 
         case UART_SCREEN_CMD_REQ_DYNAMIC_REF: {
-            SYS_LOG_INF("UART_SCREEN_CMD_REQ_DYNAMIC_REF");
             /* 获取动态参考值 */
             wotest_send_dynamic_reference();
             break;
@@ -429,7 +419,7 @@ static void _ads1115_poll_thread(void *arg)
     uint32_t last_update = 0;
     const uint32_t update_interval_ms = 20;  /* 20ms 周期（50Hz） */
 
-    SYS_LOG_INF("ADS1115 poll thread started (50Hz)");
+    SYS_LOG_DBG("ADS1115 poll thread started (50Hz)");
     static uint32_t time_test = 0;
 
     while (g_ads_poll_running) {
@@ -454,8 +444,8 @@ static void _ads1115_poll_thread(void *arg)
 
             last_update = now;
 
-            /* 调试日志：每秒打印一次 */
-            if(now - time_test > 1000){
+            /* 调试日志：每5秒打印一次 */
+            if(now - time_test > 5000){
                 SYS_LOG_DBG("VAT %.3f V, CUR %.3f A", voltage, current);
                 time_test = now;
             }
@@ -465,7 +455,7 @@ static void _ads1115_poll_thread(void *arg)
         os_thread_sleep(5);
     }
 
-    SYS_LOG_INF("ADS1115 poll thread stopped");
+    SYS_LOG_DBG("ADS1115 poll thread stopped");
 }
 
 /* ============================================================================
@@ -511,7 +501,7 @@ int wotest_init(void)
     fz235_load_off(s_fz235_servo);
     // 设置默认负载电流
     wotest_set_servo_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
-    SYS_LOG_INF("Servo FZ235 enabled");
+    SYS_LOG_DBG("Servo FZ235 enabled");
 #endif
 
 #if WOTEST_ENABLE_FZ235_FC
@@ -537,7 +527,7 @@ int wotest_init(void)
     fz235_load_off(s_fz235_fc);
     wotest_set_fc_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
     // 设置默认负载电流
-    SYS_LOG_INF("FC FZ235 enabled");
+    SYS_LOG_DBG("FC FZ235 enabled");
 #endif
 
     /* 初始化 ADS1115 管理器 */
@@ -611,7 +601,7 @@ void wotest_deinit(void)
         return;
     }
 
-    SYS_LOG_INF("Deinitializing WOTEST module...");
+    SYS_LOG_DBG("Deinitializing WOTEST module...");
 
     /* 停止串口屏幕发送线程 */
     g_screen_poll_running = false;
@@ -644,7 +634,7 @@ void wotest_deinit(void)
     uart_screen_deinit();
 
     s_wotest_state.is_initialized = false;
-    SYS_LOG_INF("WOTEST module deinitialized");
+    SYS_LOG_DBG("WOTEST module deinitialized");
 }
 int wotest_load_start(void)
 {
@@ -681,7 +671,6 @@ int wotest_load_on(void)
         SYS_LOG_ERR("Failed to turn on servo load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
-    SYS_LOG_INF("Servo load enabled");
 #endif
 
 #if WOTEST_ENABLE_FZ235_FC
@@ -690,13 +679,6 @@ int wotest_load_on(void)
         SYS_LOG_ERR("Failed to turn on FC load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
-    
-    SYS_LOG_INF("FC load enabled");
-#endif
-
-#if !WOTEST_ENABLE_FZ235_SERVO && !WOTEST_ENABLE_FZ235_FC
-    SYS_LOG_WRN("No FZ235 enabled");
-    return WOTEST_ERR_NO_DEVICE;
 #endif
 
     s_wotest_state.load_enabled = true;
@@ -730,20 +712,13 @@ int wotest_load_off(void)
     if (!s_wotest_state.is_initialized) {
         return WOTEST_ERR_NOT_INIT;
     }
-    
+
 #if WOTEST_ENABLE_FZ235_SERVO
     fz235_load_off(s_fz235_servo);
-    SYS_LOG_INF("Servo load disabled");
 #endif
 
 #if WOTEST_ENABLE_FZ235_FC
     fz235_load_off(s_fz235_fc);
-    SYS_LOG_INF("FC load disabled");
-#endif
-
-#if !WOTEST_ENABLE_FZ235_SERVO && !WOTEST_ENABLE_FZ235_FC
-    SYS_LOG_WRN("No FZ235 enabled");
-    return WOTEST_ERR_NO_DEVICE;
 #endif
 
     s_wotest_state.load_enabled = false;
@@ -761,7 +736,6 @@ int wotest_set_servo_load_current(float current)
     return fz235_set_current(s_fz235_servo, current);
 #else
     (void)current;
-    SYS_LOG_WRN("Servo FZ235 not enabled");
     return WOTEST_ERR_NO_DEVICE;
 #endif
 }
@@ -776,7 +750,6 @@ int wotest_set_fc_load_current(float current)
     return fz235_set_current(s_fz235_fc, current);
 #else
     (void)current;
-    SYS_LOG_WRN("FC FZ235 not enabled");
     return WOTEST_ERR_NO_DEVICE;
 #endif
 }
@@ -813,7 +786,7 @@ int wotest_start_auto_update(uint32_t interval_ms)
 void wotest_stop_auto_update(void)
 {
     /* 屏幕发送线程在模块反初始化时停止 */
-    SYS_LOG_INF("Auto update stopped");
+    SYS_LOG_DBG("Auto update stopped");
 }
 
 void wotest_set_calibration(float voltage_ratio, float current_gain)
