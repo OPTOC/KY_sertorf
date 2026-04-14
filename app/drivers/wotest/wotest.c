@@ -121,7 +121,7 @@ static float _ads1115_convert_to_voltage(int16_t raw)
  */
 static float _ads1115_convert_to_current(int16_t raw)
 {
-    float adc_voltage = ads1115_raw_to_voltage(raw, ADS1115_PGA_4_096V);
+    float adc_voltage = ads1115_raw_to_voltage(raw, ADS1115_PGA_0_512V);
     return adc_voltage * s_calib.current_sense_gain;
 }
 
@@ -426,7 +426,8 @@ static void _ads1115_poll_thread(void *arg)
         uint32_t now = os_get_sys_time();
 
         if (now - last_update >= update_interval_ms) {
-            /* 读取 A0 通道（总电压） */
+            /* 读取 A0 通道（总电压） - 使用 ±4.096V 量程 */
+            ads1115_set_pga(s_ads1115, ADS1115_PGA_4_096V);
             ads1115_set_mux(s_ads1115, ADS1115_MUX_0_GND);
             if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
                 voltage = _ads1115_convert_to_voltage(raw_value);
@@ -434,7 +435,8 @@ static void _ads1115_poll_thread(void *arg)
                     lpf_2nd_update(&s_voltage_filter, voltage);
             }
 
-            /* 读取 A1 通道（总电流） */
+            /* 读取 A1 通道（总电流） - 使用 ±0.512V 量程 */
+            ads1115_set_pga(s_ads1115, ADS1115_PGA_0_512V);
             ads1115_set_mux(s_ads1115, ADS1115_MUX_1_GND);
             if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
                 current = _ads1115_convert_to_current(raw_value);
@@ -446,7 +448,7 @@ static void _ads1115_poll_thread(void *arg)
 
             /* 调试日志：每5秒打印一次 */
             if(now - time_test > 5000){
-                SYS_LOG_DBG("VAT %.3f V, CUR %.3f A", voltage, current);
+                SYS_LOG_INF("VAT %.3f V, CUR %.3f A %d", voltage, current,raw_value);
                 time_test = now;
             }
         }
@@ -540,7 +542,7 @@ int wotest_init(void)
         .sda_gpio = 6,
         .scl_gpio = 7,
         .mux = ADS1115_MUX_0_GND,
-        .pga = ADS1115_PGA_4_096V,
+        .pga = ADS1115_PGA_0_512V,
         .dr = ADS1115_DR_128SPS,
         .continuous_mode = true,
     };

@@ -29,7 +29,7 @@ extern "C" {
 
 /* FZ235 设备独立启用开关（可分别控制舵机和飞控FZ235） */
 #ifndef WOTEST_ENABLE_FZ235_SERVO
-#define WOTEST_ENABLE_FZ235_SERVO    1    /* 舵机供电FZ235，默认启用 */
+#define WOTEST_ENABLE_FZ235_SERVO    0    /* 舵机供电FZ235，默认启用 */
 #endif
 
 #ifndef WOTEST_ENABLE_FZ235_FC
@@ -73,9 +73,25 @@ extern "C" {
 #define WOTEST_VOLTAGE_DIVIDER_RATIO_R0    82
 #define WOTEST_VOLTAGE_DIVIDER_RATIO_R1    10
 
-#define WOTEST_VOLTAGE_DIVIDER_RATIO       (WOTEST_VOLTAGE_DIVIDER_RATIO_R0+WOTEST_VOLTAGE_DIVIDER_RATIO_R1)/WOTEST_VOLTAGE_DIVIDER_RATIO_R1   /* 分压比 */
-#define WOTEST_CURRENT_SENSE_GAIN          10.0f   /* 电流增益 (100mV/A -> 10A/V) */
-
+// #define WOTEST_VOLTAGE_DIVIDER_RATIO       (WOTEST_VOLTAGE_DIVIDER_RATIO_R0+WOTEST_VOLTAGE_DIVIDER_RATIO_R1)/WOTEST_VOLTAGE_DIVIDER_RATIO_R1   /* 分压比 */
+#define WOTEST_VOLTAGE_DIVIDER_RATIO       11.05    // APM电压增益
+#define WOTEST_CURRENT_SENSE_GAIN          64.0f   // APM电流增益
+// mini APM 数据        
+/*
+    未开负载    
+        V   17.22
+        C   0.40
+    开负载 1A
+        V   16.96
+        C   1.21
+    开负载 1.5A
+        V   16.87
+        C   1.60
+    开负载 2A
+        V   16.78
+        C   2.00
+    
+*/
 /* ============================================================================
  * 数据结构
  * ============================================================================ */
