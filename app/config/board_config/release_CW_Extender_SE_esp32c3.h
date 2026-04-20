@@ -39,6 +39,8 @@ static cfg_board_t const s_cfg_board_default = {
     .software_version = 0x02,
     .product_identification = 0xc2,
     .equipment_manufacturer = 0x32,
+
+    .enableModuleTerminal = 0, // 关闭 shell 终端功能
 };
 
 #endif
