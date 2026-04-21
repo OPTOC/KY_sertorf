@@ -609,3 +609,14 @@ int app_cfg_set_bat_led_color(uint32_t color)
     app_cfg_do_save(100);
     return 0;
 }
+
+uint32_t app_cfg_get_boot_count(void)
+{
+    return s_cfg_app.boot_count;
+}
+
+void app_cfg_inc_boot_count(void)
+{
+    s_cfg_app.boot_count++;
+    app_cfg_do_save(0);
+}

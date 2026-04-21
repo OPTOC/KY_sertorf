@@ -181,15 +181,20 @@ int resend_send_cmd(resend_device_t *resend_device, uint8_t cmd, int timeout)
     return resend_device->send(out, ret, timeout);
 }
 int resend_send_data(resend_device_t *resend_device, uint8_t cmd, void* data, uint16_t len, int timeout)
-{   
-    uint8_t out[RESEND_MAX_PAYLOAD + len];
+{
+    uint8_t *out = malloc(RESEND_MAX_PAYLOAD + len);
+    if (!out)
+        return -1;
+
     memcpy(resend_device->tx_frame.payload, data, len);
     
     resend_device->tx_frame.retry_cnt = 0;
 
     int ret = resend_encode(resend_device, out, cmd, data, len);
-    if (ret <= 0) 
+    if (ret <= 0) {
+        free(out);
         return -1;
+    }
     // 初始化ack应答标志位，需等待应答
     resend_device->status.ack_flag = 1;
 
@@ -199,14 +204,18 @@ int resend_send_data(resend_device_t *resend_device, uint8_t cmd, void* data, ui
         {
             //进行重发 ， 重新编码
             ret = resend_encode(resend_device, out, cmd, data, len);
-            if (ret <= 0) 
+            if (ret <= 0) {
+                free(out);
                 return -1;
+            }
             printf("data retry cnt %d\n", resend_device->tx_frame.retry_cnt);
         }
-            
+
         ret = resend_device->send(out, ret, 0);
-        if(ret < RESEND_MAX_PAYLOAD)
+        if(ret < RESEND_MAX_PAYLOAD) {
+            free(out);
             return ret;
+        }
         
         // 特殊命令以及应答信号不需要等待
         if(cmd == RESEND_CMD_DATA || cmd == RESEND_CMD_ACK)
@@ -228,12 +237,15 @@ int resend_send_data(resend_device_t *resend_device, uint8_t cmd, void* data, ui
             printf("timeout cnt max\n");
             resend_device->tx_frame.retry_cnt = 0;
             resend_device->status.ack_flag = 0;
+            free(out);
             return -1;
         } else if(!resend_device->status.ack_flag){
+            free(out);
             return ret;
         }
     }
-    
+
+    free(out);
     return ret;
     // return resend_device->send(out, resend_frame_encode(resend_device, out, data, len), timeout);
 } 

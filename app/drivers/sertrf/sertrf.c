@@ -16,7 +16,8 @@ sertrf_t sertrf = {0};
 void sertrf_init(void)
 {
     uint8_t res = 0;
-    //获取加密后的efuse MAC 地址
+    // 获取加密后的efuse MAC 地址
+    app_cfg_inc_boot_count(); // 启动次数+1
     if(!esp_efuse_mac_get_default_id(sertrf.efuse_mac))
     {
         ky_aes_ctr_encrypt(sertrf.efuse_mac, 6, sertrf.efuse_mac_encrypt, NULL);
@@ -113,25 +114,19 @@ void embedded_thread(void* arg)
         uint32_t embedded_size = embedded_device_get_rx_length(&sertrf.device);
         if(embedded_size > 0 && !sertrf.firmware_update_flag && !sertrf.force_update)
         {
-            uint8_t data[embedded_size ];
-            // data[embedded_size] = '\0';
-            embedded_device_read(&sertrf.device, data, embedded_size,0);
-            Protocol_buf_decode(data, embedded_size);
-            // SYS_LOG_INF("data : %s", data);
-            // 如果是模块请求的MSP响应，则不转发给APP
-            extern protocol_t protocol;
-            if(1 || !protocol.module_msp_response_flag ){
-
-                pc_device_write(&sertrf.device, data, embedded_size);
+            uint8_t *data = malloc(embedded_size);
+            if (!data) {
+                embedded_device_read(&sertrf.device, NULL, embedded_size, 0);
             } else {
-                // for(size_t i = 0; i < embedded_size; i++)
-                // {
-                //    printf("%02X", data[i]);
-                // }
-                // printf("\n");
+                embedded_device_read(&sertrf.device, data, embedded_size, 0);
+                Protocol_buf_decode(data, embedded_size);
+                extern protocol_t protocol;
+                if(1 || !protocol.module_msp_response_flag) {
+                    pc_device_write(&sertrf.device, data, embedded_size);
+                }
+                protocol.module_msp_response_flag = 0;
+                free(data);
             }
-            // 清除标志
-            protocol.module_msp_response_flag = 0;
         }
 #if USB_ENABLE
         // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
@@ -172,26 +167,28 @@ void pc_thread(void* arg)
     while(true)
     {
         uint32_t pc_size = pc_device_get_rx_length(&sertrf.device);
-        
+
         if(pc_size > 0)
         {
-            uint8_t data[pc_size];
-            pc_device_read(&sertrf.device, data, pc_size);
-            // SYS_LOG_INF("data : %s", data);
-            // 由于APP连接上后，会发送一串我用不到的数据，需要丢弃掉，不然会影响我异常飞控固件升级  
-            if(sertrf.device.ble_one_connect_flag)
-            {
-                sertrf.device.ble_recv_connect_flag = 1;
-                for (size_t i = 0; i < pc_size; i++)
+            uint8_t *data = malloc(pc_size);
+            if (!data) {
+                pc_device_read(&sertrf.device, NULL, pc_size);
+            } else {
+                pc_device_read(&sertrf.device, data, pc_size);
+                if(sertrf.device.ble_one_connect_flag)
                 {
-                   SYS_LOG_DBG("%02X", data[i]);
+                    sertrf.device.ble_recv_connect_flag = 1;
+                    for (size_t i = 0; i < pc_size; i++)
+                    {
+                       SYS_LOG_DBG("%02X", data[i]);
+                    }
+                    SYS_LOG_DBG("\n");
+                    sertrf.device.ble_one_connect_flag = 0;
                 }
-                SYS_LOG_DBG("\n");
-                sertrf.device.ble_one_connect_flag = 0;
-                continue;
+                else if(!sertrf.firmware_update_flag && !sertrf.force_update && !sertrf.otau.flag)
+                    embedded_device_write(&sertrf.device, data, pc_size);
+                free(data);
             }
-            if(!sertrf.firmware_update_flag && !sertrf.force_update && !sertrf.otau.flag)
-                embedded_device_write(&sertrf.device, data, pc_size);
         }
 
         if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag && sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.connect_pc != CONNECT_WIFI_TCP && sertrf.device.connect_pc != CONNECT_WIFI_UDP)
@@ -354,21 +351,28 @@ void data_handle_thread(void* arg)
                 size_t data_size = rb_size(&sertrf.data_handle_buffer);
                 if(data_size > 1024)
                 {
-                    uint8_t data[data_size];
-                    rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-
-                    if(otau_write(&sertrf.otau, data, data_size))
-                    {
-                        sertrf.otau.flag = 0;
+                    uint8_t *data = malloc(data_size);
+                    if (!data) {
+                        SYS_LOG_WRN("OTA data malloc failed, size=%zu", data_size);
                         app_send_error_code(SERTRF_ERROR_OTA_DATA);
                         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-                        SYS_LOG_DBG("OTA write error");
-                    }
-                    else
-                    {
-                        data_size_lat = 0;
-                        resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
-                        SYS_LOG_DBG("OTA write ok");
+                    } else {
+                        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
+
+                        if (otau_write(&sertrf.otau, data, data_size))
+                        {
+                            sertrf.otau.flag = 0;
+                            app_send_error_code(SERTRF_ERROR_OTA_DATA);
+                            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                            SYS_LOG_DBG("OTA write error");
+                        }
+                        else
+                        {
+                            data_size_lat = 0;
+                            resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+                            SYS_LOG_DBG("OTA write ok");
+                        }
+                        free(data);
                     }
                 } else {
                     if(data_size != data_size_lat){
@@ -376,7 +380,7 @@ void data_handle_thread(void* arg)
                         resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
                     }
                 }
-                
+
             }
                 break;
             case DATA_HANDLE_OTA_DATA_END:
@@ -384,17 +388,22 @@ void data_handle_thread(void* arg)
                 size_t data_size = rb_size(&sertrf.data_handle_buffer);
                 if(data_size > 0)
                 {
-                    uint8_t data[data_size];
-                    rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-                    if(otau_write(&sertrf.otau, data, data_size))
-                    {
-                        sertrf.otau.flag = 0;
-                        SYS_LOG_DBG("OTA write error");
-                    }
-                    else
-                    {
-                        SYS_LOG_DBG("OTA write ok");
-                        sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                    uint8_t *data = malloc(data_size);
+                    if (!data) {
+                        SYS_LOG_WRN("OTA end malloc failed, size=%zu", data_size);
+                    } else {
+                        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
+                        if (otau_write(&sertrf.otau, data, data_size))
+                        {
+                            sertrf.otau.flag = 0;
+                            SYS_LOG_DBG("OTA write error");
+                        }
+                        else
+                        {
+                            SYS_LOG_DBG("OTA write ok");
+                            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                        }
+                        free(data);
                     }
                 }
                 else
@@ -806,27 +815,30 @@ int ispFirmwareDataTransfer(void)
         data_size_lat = data_size - (256 * data_multiple);
         data_size = 256 * data_multiple;
 
-        uint8_t data[data_size];
-        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
+        uint8_t *data = malloc(data_size);
+        if (!data) {
+            SYS_LOG_WRN("ISP data malloc failed, size=%zu", data_size);
+        } else {
+            rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
 
-        uint32_t addr = sertrf.fc_address + sertrf.stmisp_device.adder_offset; 
-        
-        if(cmd_write_memory(&sertrf.stmisp_device, addr, data, data_size, false))
-        {
-            resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
-            sertrf.stmisp_device.adder_offset += data_size;
-            SYS_LOG_DBG("stmisp write ok %d %d\n",data_size, sertrf.stmisp_device.adder_offset);
-        }
-        else
-        {
-            app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
-            // sertrf.stmisp_device.adder_offset = 0;
-            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_WRN("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
+            uint32_t addr = sertrf.fc_address + sertrf.stmisp_device.adder_offset;
 
-            uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
-            protocol_set_message_status(MESSAGE_IDLE);
-            sertrf.firmware_update_flag = 0;
+            if(cmd_write_memory(&sertrf.stmisp_device, addr, data, data_size, false))
+            {
+                resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+                sertrf.stmisp_device.adder_offset += data_size;
+                SYS_LOG_DBG("stmisp write ok %d %d\n",data_size, sertrf.stmisp_device.adder_offset);
+            }
+            else
+            {
+                app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
+                sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                SYS_LOG_WRN("stmisp write error %d %d",data_size, sertrf.stmisp_device.adder_offset);
+                uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+                protocol_set_message_status(MESSAGE_IDLE);
+                sertrf.firmware_update_flag = 0;
+            }
+            free(data);
         }
     } else  {
         // 防止重复进入触发发送数据
@@ -842,32 +854,32 @@ int ispFirmwareDataTransferEnd(void)
     size_t data_size = rb_size(&sertrf.data_handle_buffer);
     if(data_size > 0)
     {
-        uint8_t data[data_size];
-        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
+        uint8_t *data = malloc(data_size);
+        if (!data) {
+            SYS_LOG_WRN("ISP end malloc failed, size=%zu", data_size);
+        } else {
+            rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
 
-        uint32_t addr = sertrf.fc_address + sertrf.stmisp_device.adder_offset;
+            uint32_t addr = sertrf.fc_address + sertrf.stmisp_device.adder_offset;
 
-        if(cmd_write_memory(&sertrf.stmisp_device, addr, data, data_size, false))
-        {
-            sertrf.stmisp_device.adder_offset += data_size;
-            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_DBG("stmisp write end ok %d %d\n",data_size, sertrf.stmisp_device.adder_offset);
+            if(cmd_write_memory(&sertrf.stmisp_device, addr, data, data_size, false))
+            {
+                sertrf.stmisp_device.adder_offset += data_size;
+                sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                SYS_LOG_DBG("stmisp write end ok %d %d\n",data_size, sertrf.stmisp_device.adder_offset);
+            }
+            else
+            {
+                app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
+                sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                SYS_LOG_WRN("stmisp write end error");
+                uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
+                protocol_set_message_status(MESSAGE_IDLE);
+                sertrf.firmware_update_flag = 0;
+            }
+            free(data);
         }
-        else
-        {
-            app_send_error_code(SERTRF_ERROR_FC_ISP_DATA);
-            // sertrf.stmisp_device.adder_offset = 0;
-            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_WRN("stmisp write end error");
-
-            uart_set_parity_switch(sertrf.device.embedded_device, 0x00);
-            protocol_set_message_status(MESSAGE_IDLE);
-            sertrf.firmware_update_flag = 0;
-        }
-    }
-    else
-    {
-        // sertrf.stmisp_device.adder_offset = 0;
+    } else {
         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
     }
     return 0;
@@ -1034,18 +1046,24 @@ int DFU_firmware_upgrade_write()
         
         data_size = usb_dev->data.dfu_msg.fun_des.wTransferSize;
 
-        uint8_t data[data_size];
-        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-
-        if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
-            resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
-            usb_dev->data.dfu_msg.adder_offset += data_size;
-            SYS_LOG_DBG("DFU write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
+        uint8_t *data = malloc(data_size);
+        if (!data) {
+            SYS_LOG_WRN("DFU write malloc failed, size=%zu", data_size);
         } else {
-            app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
-            SYS_LOG_WRN("DFU write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
-            usb_dev->data.dfu_msg.adder_offset = 0;
-            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+            rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
+
+            if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
+                resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+                usb_dev->data.dfu_msg.adder_offset += data_size;
+                SYS_LOG_DBG("DFU write ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
+            } else {
+                app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+                SYS_LOG_WRN("DFU write error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
+                usb_dev->data.dfu_msg.adder_offset = 0;
+                sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+            }
+
+            free(data);
         }
 
         sertrf.firmware_update_data_count_write++;
@@ -1071,37 +1089,43 @@ int DFU_firmware_upgrade_write_end(void)
     if(data_size > 0)
     {
         sertrf.firmware_update_data_count_write++;
-        // 获取DFU大小的缓冲
-        if(usb_dev->data.dfu_msg.fun_des.wTransferSize > 4096)
+        uint16_t wTransferSize = usb_dev->data.dfu_msg.fun_des.wTransferSize;
+        if(wTransferSize > 4096)
         {
             app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
             sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_WRN("DFU write end SIZE MAX 4096 < %d", usb_dev->data.dfu_msg.fun_des.wTransferSize);
-        }
-        uint8_t data[usb_dev->data.dfu_msg.fun_des.wTransferSize];
-        memset(&data[0],0,usb_dev->data.dfu_msg.fun_des.wTransferSize);
-        // 将有数据部分读取出来
-        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-        if(dfu_wirte_buf(usb_dev, data, usb_dev->data.dfu_msg.fun_des.wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
-            resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
-            usb_dev->data.dfu_msg.adder_offset += data_size;
-            SYS_LOG_DBG("DFU write end ok %d %d\n",data_size, usb_dev->data.dfu_msg.adder_offset);
-            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+            SYS_LOG_WRN("DFU write end SIZE MAX 4096 < %d", wTransferSize);
         }
         else
         {
-            app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
-            // usb_dev->data.dfu_msg.adder_offset = 0;
-            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
-            SYS_LOG_WRN("DFU write end error %d %d",data_size, usb_dev->data.dfu_msg.adder_offset);
+            uint8_t *data = malloc(wTransferSize);
+            if (!data) {
+                app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+                sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                SYS_LOG_WRN("DFU end malloc failed, size=%d", wTransferSize);
+            } else {
+                memset(data, 0, wTransferSize);
+                rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
+                if(dfu_wirte_buf(usb_dev, data, wTransferSize, usb_dev->data.dfu_msg.adder_offset) == ESP_OK){
+                    resend_send_cmd(&sertrf.resend_device, RESEND_CMD_ACK, 0);
+                    usb_dev->data.dfu_msg.adder_offset += data_size;
+                    SYS_LOG_DBG("DFU write end ok %d %d\n", data_size, usb_dev->data.dfu_msg.adder_offset);
+                    sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                }
+                else
+                {
+                    app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+                    sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                    SYS_LOG_WRN("DFU write end error %d %d", data_size, usb_dev->data.dfu_msg.adder_offset);
+                }
+                free(data);
+            }
         }
     } else  {
-        // usb_dev->data.dfu_msg.adder_offset = 0;
         sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
     }
     SYS_LOG_WRN(" DFU_firmware_upgrade_write_end2 %d %d\n",sertrf.firmware_update_data_count_ble , sertrf.firmware_update_data_count_write);
 #endif
-
     return 0;
 }
 

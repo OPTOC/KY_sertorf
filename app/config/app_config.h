@@ -143,7 +143,9 @@ typedef struct // 设备配置统一数据结构
     uint8_t ble_mac_index;     // 记录当前通过 BLE 连接过的 APP 的 MAC 地址的序号
     uint8_t ble_mac_tab[6][6]; // 记录当前通过 BLE 连接过的 APP 的 MAC 地址, 6 个 MAC 地址，每个 MAC 地址 6 字节,判断是否 APP 设备连接,用于决定是否停止对飞控状态监测
 
-    uint32_t reserve[23]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
+    uint32_t reserve[22]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理
+
+    uint32_t boot_count; // 启动次数
 
     uint32_t crc32; // 校验数据（可放于任何位置）
 } cfg_app_t;
@@ -203,3 +205,6 @@ int app_cfg_set_factory_activation_value(uint8_t value,const uint8_t mac[6]);
 int app_cfg_set_user_activation_value(uint8_t value);
 
 int app_cfg_set_bat_led_color(uint32_t color);
+
+uint32_t app_cfg_get_boot_count(void);
+void app_cfg_inc_boot_count(void);

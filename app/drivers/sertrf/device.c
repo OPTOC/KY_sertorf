@@ -1,5 +1,6 @@
 #include "device.h"
 #include "config/board_config.h"
+#include "config/app_config.h"
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
@@ -222,8 +223,12 @@ static void _sb_manufacturer_encode(uint8_t manufacturer_data[20])
 }
 uint8_t ble_init(init_device_t *port)
 {
+    static char ble_name_with_count[48] = {0};
+    snprintf(ble_name_with_count, sizeof(ble_name_with_count), "%s%u",
+             g_cfg_app->device_name_ble, app_cfg_get_boot_count());
+
     ble_server_init_t ble_init_param = {
-        .device_name = g_cfg_app->device_name_ble,                // 设备名
+        .device_name = ble_name_with_count,                      // 设备名（追加启动次数）
         .manufacturer_data = _sb_manufacturer_encode, // 回调函数，生成 manufacturer[20] 设置厂商数据
         .connect_cb = ble_server_connect_handler,                           // 回调函数， NULL 值可用
     };
