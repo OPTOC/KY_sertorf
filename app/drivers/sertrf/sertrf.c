@@ -164,6 +164,7 @@ void embedded_thread(void* arg)
 }
 void pc_thread(void* arg)
 {
+    static uint32_t last_time = 0;
     while(true)
     {
         uint32_t pc_size = pc_device_get_rx_length(&sertrf.device);
@@ -191,7 +192,10 @@ void pc_thread(void* arg)
             }
         }
 
-        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag && sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.connect_pc != CONNECT_WIFI_TCP && sertrf.device.connect_pc != CONNECT_WIFI_UDP)
+        if(sertrf.device.ble_one_connect_flag)
+            last_time = os_get_sys_time();
+
+        if(!sertrf.force_update && !sertrf.firmware_update_flag && !sertrf.otau.flag && ((sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.connect_pc != CONNECT_WIFI_TCP && sertrf.device.connect_pc != CONNECT_WIFI_UDP) || (sertrf.device.ble_one_connect_flag || (os_get_sys_time() - last_time > 2000 && !sertrf.device.ble_one_connect_flag))))
             get_fc_status();
             
         // printf_chill_time(10,1000);
