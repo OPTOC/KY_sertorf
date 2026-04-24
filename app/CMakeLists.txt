@@ -132,6 +132,7 @@ list(APPEND incs "drivers/wotest/uart_screen")
 list(APPEND srcs "drivers/wotest/wotest.c")
 list(APPEND srcs "drivers/wotest/wotest_factory.c")
 list(APPEND srcs "drivers/wotest/wotest_shell.c")
+list(APPEND srcs "drivers/wotest/volt_curr_converter.c")
 list(APPEND srcs "drivers/wotest/uart_screen/uart_screen.c")
 
 endif()

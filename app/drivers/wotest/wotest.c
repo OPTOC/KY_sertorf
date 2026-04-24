@@ -11,8 +11,10 @@
 #include "wotest_factory.h"
 #include "drivers/extern_device/fz235/fz235.h"
 #include "drivers/extern_device/ads/ads1115.h"
+#include "drivers/led_strip/led_strip.h"
 #include "utils/filter/filter.h"
 #include "uart_screen/uart_screen.h"
+#include "volt_curr_converter.h"
 #include "config/app_config.h"
 #include "os/os.h"
 #include "os/os_thread.h"
@@ -33,6 +35,7 @@ static fz235_device_t *s_fz235_fc = NULL;
 #endif
 static ads1115_device_t *s_ads1115 = NULL;
 
+static float curr_offset_comp = 0.15;
 /* 全局状态 */
 static wotest_state_t s_wotest_state = {
     .all_passed = false,
@@ -58,6 +61,7 @@ static bool g_ads_poll_running = false;
 static os_thread_t s_screen_thread;
 static bool g_screen_poll_running = false;
 static bool uart_screen_send_flag = 0; // 是否发送上传请求
+static bool uart_screen_send_static_dynamic_flag = 0;
 /* ============================================================================
  * 私有函数
  * ============================================================================ */
@@ -127,32 +131,52 @@ static float _ads1115_convert_to_current(int16_t raw)
 
 /**
  * @brief 更新测试状态
+ * @note 根据 uart_screen_send_static_dynamic_flag 选择静态或动态参考值
  */
 static void _update_test_status(void)
 {
     bool all_passed = true;
 
+    /* uart_screen_send_static_dynamic_flag: 1=静态, 0=动态 */
+    bool use_dynamic = !uart_screen_send_static_dynamic_flag;
+
     for (int i = 0; i < WOTEST_ITEM_COUNT; i++) {
         wotest_item_state_t *item = &s_wotest_state.items[i];
+
+        /* 根据模式选择参考值 */
+        float reference;
+        if (use_dynamic) {
+            /* 动态模式：使用动态参考值 */
+            reference = g_cfg_app->wotest_reference.dynamic_reference[i];
+        } else {
+            /* 静态模式：使用静态参考值 */
+            reference = g_cfg_app->wotest_reference.reference[i];
+        }
 
         /* 计算容差（电流使用百分比，电压使用绝对值） */
         float tolerance;
         if (i == WOTEST_ITEM_SERVO_CURRENT ||
             i == WOTEST_ITEM_FC_CURRENT ||
             i == WOTEST_ITEM_TOTAL_CURRENT) {
-            tolerance = item->reference * WOTEST_CURRENT_TOLERANCE_PCT;
+            tolerance = reference * WOTEST_CURRENT_TOLERANCE_PCT;
         } else {
             tolerance = WOTEST_VOLTAGE_TOLERANCE_ABS;
         }
         item->tolerance = tolerance;
 
         /* 判定是否通过 */
-        float diff = fabsf(item->measured - item->reference);
+        float diff = fabsf(item->measured - reference);
         item->passed = (diff <= tolerance);
 
         if (!item->passed) {
             all_passed = false;
         }
+
+        /* 调试日志 */
+        SYS_LOG_DBG("Item %d [%s]: ref=%.2f, meas=%.2f, tol=%.2f, diff=%.2f, %s",
+                    i, use_dynamic ? "DYN" : "STAT",
+                    reference, item->measured, tolerance, diff,
+                    item->passed ? "PASS" : "FAIL");
     }
 
     s_wotest_state.all_passed = all_passed;
@@ -161,6 +185,32 @@ static void _update_test_status(void)
 /**
  * @brief 发送数据到屏幕
  */
+static void _send_status_static(void)
+{
+    uint8_t status[6] = {
+        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].passed ? 1 : 0,
+    };
+    uart_screen_send_status(status);
+    uart_screen_send_total_status(s_wotest_state.all_passed);
+}
+static void _send_status_dynamic(void)
+{
+    uint8_t status[6] = {
+        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].passed ? 1 : 0,
+        s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].passed ? 1 : 0,
+    };
+    uart_screen_send_status(status);
+    uart_screen_send_total_status(s_wotest_state.all_passed);
+}
 static void _send_to_screen(void)
 {
     uart_screen_data_t data = {
@@ -173,18 +223,12 @@ static void _send_to_screen(void)
     };
 
     uart_screen_send_data(&data);
-
-    uint8_t status[6] = {
-        s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].passed ? 1 : 0,
-        s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].passed ? 1 : 0,
-        s_wotest_state.items[WOTEST_ITEM_SERVO_VOLTAGE].passed ? 1 : 0,
-        s_wotest_state.items[WOTEST_ITEM_SERVO_CURRENT].passed ? 1 : 0,
-        s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].passed ? 1 : 0,
-        s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].passed ? 1 : 0,
-    };
-    uart_screen_send_status(status);
-
-    uart_screen_send_total_status(s_wotest_state.all_passed);
+    if(uart_screen_send_static_dynamic_flag){
+        _send_status_static();
+    } else {
+        _send_status_dynamic();
+    }
+    
 }
 
 /**
@@ -319,12 +363,28 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
         case UART_SCREEN_CMD_LOAD_CTRL: {
             /* 负载开关控制: uint8_t */
             if (len == 1) {
-                if (data[0]) {
+                if (data[0] == 00) {
+                    wotest_load_start();
+                    uart_screen_send_flag = 1;
+                    uart_screen_send_static_dynamic_flag = 1;
+                    SYS_LOG_DBG("0x00");
+                } else if(data[0] == 01) {
+                    wotest_load_stop();
+                    uart_screen_send_flag = 0;
+                    uart_screen_send_static_dynamic_flag = 1;
+                    SYS_LOG_DBG("0x01");
+                } else if(data[0] == 02){
+                    wotest_load_start();
                     wotest_load_on();
                     uart_screen_send_flag = 1;
-                } else {
+                    uart_screen_send_static_dynamic_flag = 0;
+                    SYS_LOG_DBG("0x02");
+                } else if(data[0] == 03){
+                    wotest_load_stop();
                     wotest_load_off();
                     uart_screen_send_flag = 0;
+                    uart_screen_send_static_dynamic_flag = 0;
+                    SYS_LOG_DBG("0x03");
                 }
             }
             break;
@@ -431,6 +491,8 @@ static void _ads1115_poll_thread(void *arg)
             ads1115_set_mux(s_ads1115, ADS1115_MUX_0_GND);
             if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
                 voltage = _ads1115_convert_to_voltage(raw_value);
+                /* 转换为 INAV 对应的电压值 */
+                // voltage = voltage_module_to_inav(voltage);
                 s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].measured =
                     lpf_2nd_update(&s_voltage_filter, voltage);
             }
@@ -440,6 +502,9 @@ static void _ads1115_poll_thread(void *arg)
             ads1115_set_mux(s_ads1115, ADS1115_MUX_1_GND);
             if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
                 current = _ads1115_convert_to_current(raw_value);
+                /* 转换为 INAV 对应的电流值 */
+                // current = current_module_to_inav(current);
+                // current += curr_offset_comp;
                 s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured =
                     lpf_2nd_update(&s_current_filter, current);
             }
@@ -474,7 +539,9 @@ int wotest_init(void)
     SYS_LOG_INF("Initializing WOTEST module...");
 
     int ret;
-
+    // 开启RGB灯
+    rgb_led_word_start();
+    rf_rgb_color_change(0,RGB_COLOR_GREEN);
 #if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC
     /* 初始化 FZ235 管理器 */
     fz235_manager_init();
@@ -503,7 +570,7 @@ int wotest_init(void)
     fz235_load_off(s_fz235_servo);
     // 设置默认负载电流
     wotest_set_servo_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
-    SYS_LOG_DBG("Servo FZ235 enabled");
+    SYS_LOG_INF("Servo FZ235 enabled");
 #endif
 
 #if WOTEST_ENABLE_FZ235_FC
@@ -529,7 +596,7 @@ int wotest_init(void)
     fz235_load_off(s_fz235_fc);
     wotest_set_fc_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
     // 设置默认负载电流
-    SYS_LOG_DBG("FC FZ235 enabled");
+    SYS_LOG_INF("FC FZ235 enabled");
 #endif
 
     /* 初始化 ADS1115 管理器 */
@@ -662,6 +729,7 @@ int wotest_load_start(void)
 }
 int wotest_load_on(void)
 {
+    curr_offset_comp = 0.35;
     if (!s_wotest_state.is_initialized) {
         return WOTEST_ERR_NOT_INIT;
     }
@@ -689,6 +757,7 @@ int wotest_load_on(void)
 }
 int wotest_load_stop(void)
 {
+    curr_offset_comp = 0.15;
     if (!s_wotest_state.is_initialized) {
         return WOTEST_ERR_NOT_INIT;
     }

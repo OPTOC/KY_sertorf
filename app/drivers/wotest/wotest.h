@@ -29,11 +29,11 @@ extern "C" {
 
 /* FZ235 设备独立启用开关（可分别控制舵机和飞控FZ235） */
 #ifndef WOTEST_ENABLE_FZ235_SERVO
-#define WOTEST_ENABLE_FZ235_SERVO    0    /* 舵机供电FZ235，默认启用 */
+#define WOTEST_ENABLE_FZ235_SERVO    1    /* 舵机供电FZ235，默认启用 */
 #endif
 
 #ifndef WOTEST_ENABLE_FZ235_FC
-#define WOTEST_ENABLE_FZ235_FC       0    /* 飞控供电FZ235，默认启用 */
+#define WOTEST_ENABLE_FZ235_FC       1    /* 飞控供电FZ235，默认启用 */
 #endif
 
 /* 设备 ID */
@@ -75,7 +75,7 @@ extern "C" {
 
 // #define WOTEST_VOLTAGE_DIVIDER_RATIO       (WOTEST_VOLTAGE_DIVIDER_RATIO_R0+WOTEST_VOLTAGE_DIVIDER_RATIO_R1)/WOTEST_VOLTAGE_DIVIDER_RATIO_R1   /* 分压比 */
 #define WOTEST_VOLTAGE_DIVIDER_RATIO       11.05    // APM电压增益
-#define WOTEST_CURRENT_SENSE_GAIN          64.0f   // APM电流增益
+#define WOTEST_CURRENT_SENSE_GAIN          51.0f   // APM电流增益
 // mini APM 数据        
 /*
     未开负载    

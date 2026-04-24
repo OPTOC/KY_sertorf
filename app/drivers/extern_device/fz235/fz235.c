@@ -221,7 +221,7 @@ static void _fz235_rx_work_handler(void *arg)
             if (r_size > 0) {
                 os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
                 buf[r_size] = '\0';
-                SYS_LOG_DBG("Device %d received: %s size: %d", device->device_id, (char *)buf, r_size);
+                SYS_LOG_DBG("Device %d size: %d received: %s ", device->device_id, r_size, (char *)buf);
 
                 /* 按字节处理，查找完整的帧（以换行符结尾） */
                 for (int i = 0; i < r_size; i++) {
@@ -310,8 +310,14 @@ int fz235_init(fz235_device_t *device, const fz235_config_t *config)
         return FZ235_ERR_ALREADY_INIT;
     }
 
+    /* 保存 device_id，因为 memset 会清零它 */
+    uint8_t saved_device_id = device->device_id;
+
     /* 清零设备结构 */
     memset(device, 0, sizeof(fz235_device_t));
+
+    /* 恢复 device_id */
+    device->device_id = saved_device_id;
 
     /* 分配内部数据 */
     fz235_internal_t *internal = (fz235_internal_t *)calloc(1, sizeof(fz235_internal_t));

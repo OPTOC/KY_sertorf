@@ -30,10 +30,7 @@ static cfg_board_t const s_cfg_board_default = {
     .led_total = {
         .rgb_one_led[0].pin = 48,
         .rgb_one_led[0].led_count = 1,  // 无线状态灯
-        .rgb_one_led[1].pin = 4,
-        .rgb_one_led[1].led_count = 4,  // 飞控电源状态灯
-
-        .rgb_one_pin_count = 2,
+        .rgb_one_pin_count = 1,
     },
 
     .key_mode_switch = {.pin  = 35,.en_lev = 1},

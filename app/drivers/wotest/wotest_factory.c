@@ -37,7 +37,7 @@ static wotest_factory_state_t s_factory_state = {
 /* 工厂测试配置 */
 static wotest_factory_config_t s_factory_config = {
     .voltage_tolerance = 0.5f,        /* 电压容差 ±0.5V */
-    .current_tolerance_pct = 0.1f,    /* 电流容差 ±10% */
+    .current_tolerance_pct = 0.5f,    /* 电流容差 ±0.5 */
 };
 
 /* 初始化标志 */
@@ -396,7 +396,7 @@ void wotest_factory_deinit(void)
 int wotest_factory_start(void)
 {
     if (!s_factory_initialized) {
-        SYS_LOG_ERR("Factory test module not initialized");
+        SYS_LOG_WRN("Factory test module not initialized");
         return -1;
     }
 
