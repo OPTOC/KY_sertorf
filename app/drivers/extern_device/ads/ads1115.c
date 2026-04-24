@@ -69,6 +69,7 @@ static int _ads1115_write_reg(ads1115_device_t *device, uint8_t reg, uint16_t va
 static int _ads1115_read_reg(ads1115_device_t *device, uint8_t reg, uint16_t *value);
 static bool _check_device_valid(ads1115_device_t *device);
 static float _get_lsb_size(ads1115_pga_t pga);
+static int _ads1115_recover_conversion(ads1115_device_t *device);
 
 /* ============================================================================
  * I2C 底层操作
@@ -104,7 +105,7 @@ static int _ads1115_write_reg(ads1115_device_t *device, uint8_t reg, uint16_t va
     os_mutex_unlock(&internal->lock);
 
     if (ret != ESP_OK) {
-        SYS_LOG_ERR("I2C write failed: 0x%x", ret);
+        SYS_LOG_WRN("I2C write failed: 0x%x", ret);
         return ADS1115_ERR_I2C;
     }
 
@@ -147,7 +148,7 @@ static int _ads1115_read_reg(ads1115_device_t *device, uint8_t reg, uint16_t *va
     os_mutex_unlock(&internal->lock);
 
     if (ret != ESP_OK) {
-        SYS_LOG_ERR("I2C read failed: 0x%x", ret);
+        SYS_LOG_WRN("I2C read failed: 0x%x", ret);
         return ADS1115_ERR_I2C;
     }
 
@@ -207,7 +208,7 @@ void ads1115_manager_init(void)
 int ads1115_manager_register_device(const ads1115_config_t *config)
 {
     if (!config) {
-        SYS_LOG_ERR("Invalid config");
+        SYS_LOG_WRN("Invalid config");
         return ADS1115_ERR_INVALID_ARG;
     }
 
@@ -217,7 +218,7 @@ int ads1115_manager_register_device(const ads1115_config_t *config)
 
     /* 验证 I2C 地址范围 */
     if (config->dev_addr < 0x48 || config->dev_addr > 0x4B) {
-        SYS_LOG_ERR("Invalid I2C address: 0x%02X", config->dev_addr);
+        SYS_LOG_WRN("Invalid I2C address: 0x%02X", config->dev_addr);
         return ADS1115_ERR_INVALID_ARG;
     }
 
@@ -234,7 +235,7 @@ int ads1115_manager_register_device(const ads1115_config_t *config)
 
     if (device_id < 0) {
         os_mutex_unlock(&s_manager.lock);
-        SYS_LOG_ERR("No free device slot");
+        SYS_LOG_WRN("No free device slot");
         return ADS1115_ERR_MAX_DEVICES;
     }
 
@@ -242,7 +243,7 @@ int ads1115_manager_register_device(const ads1115_config_t *config)
     ads1115_device_t *device = (ads1115_device_t *)calloc(1, sizeof(ads1115_device_t));
     if (!device) {
         os_mutex_unlock(&s_manager.lock);
-        SYS_LOG_ERR("Memory allocation failed");
+        SYS_LOG_WRN("Memory allocation failed");
         return ADS1115_ERR_NO_DEVICE;
     }
 
@@ -251,7 +252,7 @@ int ads1115_manager_register_device(const ads1115_config_t *config)
     if (!device->internal) {
         free(device);
         os_mutex_unlock(&s_manager.lock);
-        SYS_LOG_ERR("Internal data allocation failed");
+        SYS_LOG_WRN("Internal data allocation failed");
         return ADS1115_ERR_NO_DEVICE;
     }
 
@@ -263,7 +264,7 @@ int ads1115_manager_register_device(const ads1115_config_t *config)
         free(device->internal);
         free(device);
         os_mutex_unlock(&s_manager.lock);
-        SYS_LOG_ERR("Device initialization failed: %d", ret);
+        SYS_LOG_WRN("Device initialization failed: %d", ret);
         return ret;
     }
 
@@ -361,7 +362,7 @@ int ads1115_init(ads1115_device_t *device, const ads1115_config_t *config)
 
     esp_err_t ret = i2c_param_config(config->i2c_num, &conf);
     if (ret != ESP_OK) {
-        SYS_LOG_ERR("I2C param config failed: 0x%x", ret);
+        SYS_LOG_WRN("I2C param config failed: 0x%x", ret);
         return ADS1115_ERR_I2C;
     }
 
@@ -371,7 +372,7 @@ int ads1115_init(ads1115_device_t *device, const ads1115_config_t *config)
         if (ret == ESP_ERR_INVALID_STATE) {
             SYS_LOG_WRN("I2C driver already installed");
         } else {
-            SYS_LOG_ERR("I2C driver install failed: 0x%x", ret);
+            SYS_LOG_WRN("I2C driver install failed: 0x%x", ret);
             return ADS1115_ERR_I2C;
         }
     } else {
@@ -404,7 +405,7 @@ int ads1115_init(ads1115_device_t *device, const ads1115_config_t *config)
     /* 写入配置寄存器 */
     int iret = _ads1115_write_reg(device, ADS1115_REG_CONFIG, reg_config);
     if (iret != ADS1115_OK) {
-        SYS_LOG_ERR("Config write failed: %d", iret);
+        SYS_LOG_WRN("Config write failed: %d", iret);
         return iret;
     }
 
@@ -640,37 +641,50 @@ int ads1115_wait_for_conversion(ads1115_device_t *device, uint32_t timeout_ms)
         return ADS1115_ERR_INVALID_ARG;
     }
 
-    /* 根据采样率计算超时时间 */
-    uint32_t delay_ms;
+    /* 根据采样率计算轮询间隔 */
+    uint32_t poll_ms;
     switch (device->config.dr) {
-        case ADS1115_DR_8SPS:    delay_ms = 150; break;
-        case ADS1115_DR_16SPS:   delay_ms = 80; break;
-        case ADS1115_DR_32SPS:   delay_ms = 40; break;
-        case ADS1115_DR_64SPS:   delay_ms = 20; break;
-        case ADS1115_DR_128SPS:  delay_ms = 10; break;
-        case ADS1115_DR_250SPS:  delay_ms = 5; break;
-        case ADS1115_DR_475SPS:  delay_ms = 3; break;
-        case ADS1115_DR_860SPS:  delay_ms = 2; break;
-        default:                 delay_ms = 10; break;
+        case ADS1115_DR_8SPS:    poll_ms = 150; break;
+        case ADS1115_DR_16SPS:   poll_ms = 80; break;
+        case ADS1115_DR_32SPS:   poll_ms = 40; break;
+        case ADS1115_DR_64SPS:   poll_ms = 20; break;
+        case ADS1115_DR_128SPS:  poll_ms = 10; break;
+        case ADS1115_DR_250SPS:  poll_ms = 5; break;
+        case ADS1115_DR_475SPS:  poll_ms = 3; break;
+        case ADS1115_DR_860SPS:  poll_ms = 2; break;
+        default:                 poll_ms = 10; break;
     }
 
-    if (delay_ms > timeout_ms) {
-        delay_ms = timeout_ms;
+    if (poll_ms > timeout_ms) {
+        poll_ms = timeout_ms;
     }
 
-    /* 等待转换完成 - 轮询检查 */
+    /* 等待转换完成 - 轮询检查 OS 位 */
     uint32_t elapsed = 0;
+    int consecutive_errors = 0;
+
     while (elapsed < timeout_ms) {
-        os_thread_sleep(delay_ms);
-        elapsed += delay_ms;
+        os_thread_sleep(poll_ms);
+        elapsed += poll_ms;
 
         /* 检查 OS 位 (0 = 转换完成) */
         uint16_t config;
         int ret = _ads1115_read_reg(device, ADS1115_REG_CONFIG, &config);
         if (ret != ADS1115_OK) {
-            return ret;
+            /* I2C 错误：可能是断线重连后总线暂时不稳定 */
+            consecutive_errors++;
+            SYS_LOG_DBG("I2C error during wait (attempt %d): %d", consecutive_errors, ret);
+
+            if (consecutive_errors >= 3) {
+                /* 连续 3 次 I2C 错误，认为总线可能断开 */
+                SYS_LOG_WRN("I2C bus unstable after %d attempts", consecutive_errors);
+                return ADS1115_ERR_I2C;
+            }
+            /* 继续等待，给总线恢复时间 */
+            continue;
         }
 
+        consecutive_errors = 0;
         SYS_LOG_DBG("Config after wait: 0x%04X, OS bit: %d", config, (config >> 15) & 1);
 
         if (!(config & ADS1115_CFG_OS_MASK)) {
@@ -680,8 +694,20 @@ int ads1115_wait_for_conversion(ads1115_device_t *device, uint32_t timeout_ms)
         }
     }
 
-    /* 超时 */
-    SYS_LOG_ERR("Conversion timeout after %d ms", timeout_ms);
+    /* 超时：尝试重新触发转换（可能是断线重连后芯片 POR 状态） */
+    SYS_LOG_WRN("Conversion timeout after %d ms, attempting recovery...", timeout_ms);
+
+    int ret = _ads1115_recover_conversion(device);
+    if (ret == ADS1115_OK) {
+        /* 恢复触发成功，重新等待转换完成 */
+        ret = ads1115_wait_for_conversion(device, 2000);
+        if (ret == ADS1115_OK) {
+            SYS_LOG_INF("Conversion recovered after timeout");
+            return ADS1115_OK;
+        }
+    }
+
+    SYS_LOG_WRN("Conversion recovery failed: %d", ret);
     return ADS1115_ERR_TIMEOUT;
 }
 
@@ -741,6 +767,62 @@ int ads1115_get_status(ads1115_device_t *device, ads1115_status_t *status)
  * 诊断函数
  * ============================================================================ */
 
+/**
+ * @brief 重新触发一次转换（用于断线重连后恢复）
+ */
+static int _ads1115_recover_conversion(ads1115_device_t *device)
+{
+    /* 读取当前配置 */
+    uint16_t config;
+    int ret = _ads1115_read_reg(device, ADS1115_REG_CONFIG, &config);
+    if (ret != ADS1115_OK) {
+        /* I2C 总线可能还不稳定，再试一次 */
+        os_thread_sleep(10);
+        ret = _ads1115_read_reg(device, ADS1115_REG_CONFIG, &config);
+        if (ret != ADS1115_OK) {
+            SYS_LOG_WRN("Recover: I2C read still failed");
+            return ret;
+        }
+    }
+
+    /* 设置 OS 位启动转换 */
+    config |= ADS1115_CFG_OS_BUSY;
+    ret = _ads1115_write_reg(device, ADS1115_REG_CONFIG, config);
+    if (ret != ADS1115_OK) {
+        SYS_LOG_WRN("Recover: failed to trigger conversion");
+        return ret;
+    }
+
+    SYS_LOG_INF("Recover: triggered conversion (config=0x%04X)", config);
+    return ADS1115_OK;
+}
+
+int ads1115_recover(ads1115_device_t *device)
+{
+    if (!_check_device_valid(device)) {
+        return ADS1115_ERR_INVALID_ARG;
+    }
+
+    SYS_LOG_INF("Attempting to recover device...");
+
+    /* 尝试重新触发转换 */
+    int ret = _ads1115_recover_conversion(device);
+    if (ret != ADS1115_OK) {
+        return ret;
+    }
+
+    /* 等待恢复后的转换完成 */
+    ret = ads1115_wait_for_conversion(device, 2000);
+    if (ret == ADS1115_OK) {
+        device->data_valid = true;
+        SYS_LOG_INF("Device recovered successfully");
+    } else {
+        SYS_LOG_WRN("Device recovery failed: %d", ret);
+    }
+
+    return ret;
+}
+
 int ads1115_probe(ads1115_device_t *device, int16_t *value)
 {
     if (!_check_device_valid(device) || !value) {
@@ -751,7 +833,7 @@ int ads1115_probe(ads1115_device_t *device, int16_t *value)
     uint16_t raw_value;
     int ret = _ads1115_read_reg(device, ADS1115_REG_CONVERT, &raw_value);
     if (ret != ADS1115_OK) {
-        SYS_LOG_ERR("Probe failed to read convert register");
+        SYS_LOG_WRN("Probe failed to read convert register");
         return ret;
     }
 

@@ -265,6 +265,14 @@ int ads1115_trigger_conversion(ads1115_device_t *device);
 int ads1115_wait_for_conversion(ads1115_device_t *device, uint32_t timeout_ms);
 
 /**
+ * @brief 尝试从断线重连后恢复设备
+ * @param device 设备指针
+ * @return 成功返回 ADS1115_OK，失败返回负错误码
+ * @note 当 ADC 断开重连后出现 Conversion timeout 时可调用此函数尝试恢复
+ */
+int ads1115_recover(ads1115_device_t *device);
+
+/**
  * @brief 检查转换是否完成
  * @param device 设备指针
  * @return true=转换完成, false=转换进行中
