@@ -20,7 +20,7 @@
 #define PRODUCT_IDENTIFICATION      0xc2            // 产品标识   
 #define EQUIPMENT_MANUFACTURER      0x32            // 设备制造商
 
-
+#define BLE_NAME_DEBUG_COUNT 0
 #define UART_ENABLE 1
 #define BLE_ENABLE 1
 #define WIFI_ENABLE 1
