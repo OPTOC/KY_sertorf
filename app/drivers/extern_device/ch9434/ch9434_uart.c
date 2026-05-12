@@ -146,8 +146,9 @@ static uint8_t _build_lcr(uint8_t data_bits, uint8_t stop_bits, uint8_t parity)
  */
 static int _enable_fifo(uint8_t uart_idx)
 {
-    /* FCR值: bit0=FIFO使能, bit3=DMA模式1, bit[7:6]=FIFO深度(3=1280字节) */
-    uint8_t fcr = CH9434_FCR_BIT_FIFO_EN | CH9434_FCR_BIT_DMA_MODE | CH9434_FCR_TRIGGER(CH9434_FIFO_MODE_1280);
+    /* FCR值: bit0=FIFO使能, bit3=DMA模式1, bit[7:6]=FIFO深度(1=512字节)
+     * 使用512字节而非1280字节，减少单次burst_read的数据量，降低WDT风险 */
+    uint8_t fcr = CH9434_FCR_BIT_FIFO_EN | CH9434_FCR_BIT_DMA_MODE | CH9434_FCR_TRIGGER(CH9434_FIFO_MODE_512);
     return ch9434_reg_write(uart_idx, CH9434_REG_FCR, fcr);
 }
 
@@ -200,6 +201,14 @@ int ch9434_uart_config(uint8_t uart_idx, uint32_t bps,
     if (ret != CH9434_OK) {
         SYS_LOG_ERR("Failed to enable FIFO for UART%u", uart_idx);
         return ret;
+    }
+
+    /* 使能内部回环模式(MCR LOOP=1)
+     * 在LOOP模式下，TX发送的数据会在内部直接路由到RX
+     * 无需外部TX/RX短接即可测试 */
+    ret = ch9434_reg_write(uart_idx, CH9434_REG_MCR, 0x10);  /* LOOP=1 */
+    if (ret != CH9434_OK) {
+        SYS_LOG_WRN("Failed to set LOOP mode for UART%u", uart_idx);
     }
 
     SYS_LOG_INF("UART%u configured: %lu bps, %u data, %u stop, parity=%u",
@@ -286,11 +295,11 @@ int ch9434_uart_read(uint8_t uart_idx, uint8_t *buf, uint16_t len)
 
     uint16_t total_read = 0;
 
-    /* 分批读取，每次最多1280字节 */
+    /* 分批读取，每次最多512字节（FIFO触发等级） */
     while (total_read < len) {
         uint16_t batch = len - total_read;
-        if (batch > CH9434_UART_FIFO_SIZE) {
-            batch = CH9434_UART_FIFO_SIZE;
+        if (batch > 512) {
+            batch = 512;
         }
 
         int ret = ch9434_reg_burst_read(uart_idx, CH9434_REG_RBR, buf + total_read, (uint8_t)batch);
@@ -362,8 +371,10 @@ int ch9434_uart_set_fifo_mode(uint8_t uart_idx, ch9434_fifo_mode_t mode)
         return CH9434_ERR_INVALID_ARG;
     }
 
-    /* FCR: FIFO使能 + DMA模式 + FIFO深度 */
-    uint8_t fcr = CH9434_FCR_BIT_FIFO_EN | CH9434_FCR_BIT_DMA_MODE | CH9434_FCR_TRIGGER(mode);
+    /* FCR: FIFO使能 + DMA模式 + FIFO深度
+     * 限制最大FIFO深度为512，防止单次burst_read过大导致WDT风险 */
+    ch9434_fifo_mode_t safe_mode = (mode > CH9434_FIFO_MODE_512) ? CH9434_FIFO_MODE_512 : mode;
+    uint8_t fcr = CH9434_FCR_BIT_FIFO_EN | CH9434_FCR_BIT_DMA_MODE | CH9434_FCR_TRIGGER(safe_mode);
     return ch9434_reg_write(uart_idx, CH9434_REG_FCR, fcr);
 }
 

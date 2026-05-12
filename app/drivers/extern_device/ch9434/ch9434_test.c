@@ -8,6 +8,7 @@
 #include "sys_log.h"
 #include "os/os.h"
 #include "shell/sh.h"
+#include <stdlib.h>
 
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 #undef SYS_LOG_DOMAIN
@@ -41,20 +42,22 @@ static bool _test_uart_loopback(uint8_t uart_idx, uint32_t baud)
     /* 构造测试数据 */
     uint8_t tx_byte = 0x5A;
 
-    /* 诊断: 读取FCR确认FIFO状态 */
-    uint8_t fcr;
-    int r = ch9434_reg_read(uart_idx, CH9434_REG_FCR, &fcr);
-    SYS_LOG_INF("  UART%u FCR (0x02): 0x%02X ret=%d", uart_idx, fcr, r);
-
-    /* 清空接收FIFO */
+    /* 清空接收FIFO - 使用LSR的DR位判断，不依赖FIFO_CTRL(读FCR有副作用) */
     uint8_t dummy_buf[64];
     int cleared = 0;
-    while (ch9434_uart_rx_len(uart_idx) > 0) {
+    for (int loop = 0; loop < 50; loop++) {  /* 最多50次，每次读64字节 */
+        uint8_t lsr;
+        int ret = ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
+        if (ret != CH9434_OK) break;
+        if ((lsr & CH9434_LSR_BIT_DR) == 0) break;  /* DR=0 表示无数据 */
+
         int n = ch9434_uart_read(uart_idx, dummy_buf, sizeof(dummy_buf));
+        if (n <= 0) break;
         cleared += n;
-        if (cleared > 1000) break;  /* safety */
     }
-    SYS_LOG_INF("  UART%u: cleared %d bytes from RX FIFO", uart_idx, cleared);
+    if (cleared > 0) {
+        SYS_LOG_INF("  UART%u: cleared %d bytes from RX FIFO", uart_idx, cleared);
+    }
 
     /* 诊断: 读取LSR确认TX状态 */
     uint8_t lsr_before;
@@ -74,22 +77,31 @@ static bool _test_uart_loopback(uint8_t uart_idx, uint32_t baud)
     ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr_after);
     SYS_LOG_INF("  UART%u LSR after TX: 0x%02X (bit5=THRE, bit6=TEMT)", uart_idx, lsr_after);
 
-    /* 等待数据从TX到RX(需要硬件回环) */
-    SYS_LOG_INF("  UART%u: waiting 100ms for loopback...", uart_idx);
-    os_work_sleep(100);
+    /* 等待数据从TX到RX(需要硬件回环) - 115200下1字节约87us，10ms足够 */
+    SYS_LOG_INF("  UART%u: waiting for loopback...", uart_idx);
+    os_work_sleep(10);
 
-    /* 诊断: 检查RX FIFO长度 */
-    uint16_t rx_len = ch9434_uart_rx_len(uart_idx);
-    SYS_LOG_INF("  UART%u RX FIFO length: %u bytes", uart_idx, rx_len);
+    /* 检查LSR的DR位，判断是否有数据到达 */
+    uint8_t lsr;
+    int retries = 0;
+    while (retries < 50) {
+        ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
+        if (lsr & CH9434_LSR_BIT_DR) break;
+        os_work_sleep(1);
+        retries++;
+    }
+    SYS_LOG_INF("  UART%u: DR set after %d retries, LSR=0x%02X", uart_idx, retries, lsr);
 
-    /* 读取返回的数据 */
+    /* 读取返回的数据 - 使用单字节读RBR，不要用burst_read(会读512字节覆盖数据) */
     uint8_t rx_byte = 0;
-    ch9434_uart_read(uart_idx, &rx_byte, 1);
-    SYS_LOG_INF("  UART%u: read back 0x%02X (expect 0x%02X)", uart_idx, rx_byte, tx_byte);
+    int n = ch9434_reg_read(uart_idx, CH9434_REG_RBR, &rx_byte);
+    if (n == CH9434_OK) n = 1; else n = 0;
+    SYS_LOG_INF("  UART%u: read back 0x%02X (expect 0x%02X), n=%d", uart_idx, rx_byte, tx_byte, n);
 
     /* 比较结果 */
-    if (rx_byte != tx_byte) {
-        SYS_LOG_WRN("UART%u: data mismatch, expected 0x%02X, got 0x%02X", uart_idx, tx_byte, rx_byte);
+    if (n <= 0 || rx_byte != tx_byte) {
+        SYS_LOG_WRN("UART%u: data mismatch, expected 0x%02X, got 0x%02X n=%d",
+                    uart_idx, tx_byte, rx_byte, n);
         return false;
     }
 
@@ -181,19 +193,16 @@ static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
     (void)sh_hdl;
     uint32_t baud = 115200;
 
-    if (argc > 1) {
-        /* 解析波特率参数 */
+    if (argc > 2) {
+        /* 解析波特率参数 (argv[1]=子命令名"test", argv[2]=第一个参数) */
         if (strcmp(argv[1], "all") == 0) {
             /* 测试所有UART */
             _test_all_uarts(baud);
             return CH9434_OK;
         }
-        baud = atoi(argv[1]);
-    }
-
-    if (argc > 2) {
-        /* 指定UART索引 */
-        uint8_t uart_idx = atoi(argv[2]);
+        /* argv[1] = baud, argv[2] = uart_idx */
+        baud = (uint32_t)strtoul(argv[1], NULL, 10);
+        uint8_t uart_idx = (uint8_t)strtoul(argv[2], NULL, 10);
         if (uart_idx >= CH9434_UART_MAX_NUM) {
             SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
             return CH9434_ERR_INVALID_ARG;
@@ -220,11 +229,11 @@ static int _sh_cmd_config(sh_t *sh_hdl, int argc, const char *argv[])
         return CH9434_ERR_INVALID_ARG;
     }
 
-    uint8_t uart_idx = atoi(argv[1]);
-    uint32_t baud = atoi(argv[2]);
-    uint8_t data_bits = atoi(argv[3]);
-    uint8_t stop_bits = atoi(argv[4]);
-    uint8_t parity = (argc > 5) ? atoi(argv[5]) : 0;
+    uint8_t uart_idx = (uint8_t)strtoul(argv[1], NULL, 10);
+    uint32_t baud = (uint32_t)strtoul(argv[2], NULL, 10);
+    uint8_t data_bits = (uint8_t)strtoul(argv[3], NULL, 10);
+    uint8_t stop_bits = (uint8_t)strtoul(argv[4], NULL, 10);
+    uint8_t parity = (argc > 5) ? (uint8_t)strtoul(argv[5], NULL, 10) : 0;
 
     if (uart_idx >= CH9434_UART_MAX_NUM) {
         SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
