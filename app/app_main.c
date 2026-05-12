@@ -27,6 +27,7 @@
 #include "drivers/key_sys/key_sys_shell.h"
 #include "drivers/extern_device/fz235/fz235_shell.h"
 #include "drivers/extern_device/ads/ads1115_shell.h"
+#include "drivers/extern_device/ch9434/ch9434.h"
 #include "drivers/wotest/wotest.h"
 #include "drivers/wotest/wotest_shell.h"
 /* 通用模块 */
@@ -42,6 +43,7 @@
 #include "shell/sh_vset.h"
 
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
+#undef SYS_LOG_DOMAIN
 #define SYS_LOG_DOMAIN "MAIN"
 #include "sys_log.h"
 
@@ -86,12 +88,12 @@ void work_app_main(void *arg)
     /* WOTEST 工厂测试模块 */
     // wotest_init();
     // wotest_shell_register();
-    wotest_init();
+    // wotest_init();
 
     fz235_shell_register();
     ads1115_shell_register();
     filter_shell_register();
-    
+
 #else
 if(!Verify_mac_data()){
         sertrf_init();
@@ -105,6 +107,13 @@ if(!Verify_mac_data()){
         os_thread_sleep(100);
         shell_start(_vset_cb);
     }
+
+    /* CH9434 shell命令注册 */
+    ch9434_shell_register();
+
+    /* CH9434 初始化自动测试 - 通过shell命令调用 ch9434 auto */
+    /* ch9434_test_run_auto(); */
+
     SYS_LOG_DBG("app start");
 }
 
