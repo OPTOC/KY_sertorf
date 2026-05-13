@@ -9,6 +9,7 @@
 #include "os/os.h"
 #include "shell/sh.h"
 #include <stdlib.h>
+#include <string.h>
 
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 #undef SYS_LOG_DOMAIN
@@ -186,34 +187,219 @@ static int _sh_cmd_status(sh_t *sh_hdl, int argc, const char *argv[])
 }
 
 /**
+ * @brief 解析hex字符串为字节数组
+ * @param hex_str  hex字符串（如 "5AA5C3" 或 "5A A5 C3" 带空格也支持）
+ * @param out_buf  输出缓冲区
+ * @param max_len  最大输出长度
+ * @return 实际解析的字节数，负值=失败
+ */
+static int _parse_hex_str(const char *hex_str, uint8_t *out_buf, int max_len)
+{
+    int buf_idx = 0;
+    const char *p = hex_str;
+
+    while (*p) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\0') break;
+
+        char c = *p++;
+        uint8_t nibble;
+        if (c >= '0' && c <= '9') nibble = (c - '0') << 4;
+        else if (c >= 'a' && c <= 'f') nibble = (c - 'a' + 10) << 4;
+        else if (c >= 'A' && c <= 'F') nibble = (c - 'A' + 10) << 4;
+        else return -1;
+
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\0') return -1;
+
+        c = *p++;
+        if (c >= '0' && c <= '9') nibble |= (c - '0');
+        else if (c >= 'a' && c <= 'f') nibble |= (c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') nibble |= (c - 'A' + 10);
+        else return -1;
+
+        if (buf_idx >= max_len) return -1;
+        out_buf[buf_idx++] = nibble;
+    }
+    return buf_idx;
+}
+
+/**
+ * @brief 执行UART回环测试(自定义数据)
+ * @param uart_idx UART索引
+ * @param baud 波特率
+ * @param tx_data 发送数据
+ * @param tx_len 发送数据长度
+ * @param is_string true=字符串模式，false=hex模式
+ * @return true=通过，false=失败
+ */
+static bool _test_uart_loopback_ex(uint8_t uart_idx, uint32_t baud, const uint8_t *tx_data, uint16_t tx_len, bool is_string)
+{
+    /* 清空接收FIFO */
+    uint8_t dummy_buf[64];
+    int cleared = 0;
+    for (int loop = 0; loop < 50; loop++) {
+        uint8_t lsr;
+        int ret = ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
+        if (ret != CH9434_OK) break;
+        if ((lsr & CH9434_LSR_BIT_DR) == 0) break;
+        int n = ch9434_uart_read(uart_idx, dummy_buf, sizeof(dummy_buf));
+        if (n <= 0) break;
+        cleared += n;
+    }
+    if (cleared > 0) {
+        SYS_LOG_INF("  UART%u: cleared %d bytes from RX FIFO", uart_idx, cleared);
+    }
+
+    /* 发送自定义测试数据 */
+    int written = ch9434_uart_write(uart_idx, tx_data, tx_len);
+    if (written != (int)tx_len) {
+        SYS_LOG_WRN("UART%u: write failed, wrote %d expected %d", uart_idx, written, tx_len);
+        return false;
+    }
+    SYS_LOG_INF("  UART%u: wrote %d bytes to TX", uart_idx, written);
+
+    /* 打印发送的数据 */
+    if (is_string) {
+        SYS_LOG_INF("  TX string: \"%s\" (%d bytes)", (char *)tx_data, tx_len);
+    } else {
+        SYS_LOG_INF("  TX hex data:");
+        for (int i = 0; i < tx_len; i++) {
+            SYS_LOG_INF("    [%d] 0x%02X '%c'", i, tx_data[i],
+                        (tx_data[i] >= 0x20 && tx_data[i] <= 0x7E) ? tx_data[i] : '.');
+        }
+    }
+
+    /* 等待数据从TX到RX */
+    os_work_sleep(10);
+
+    /* 检查是否有数据到达 */
+    uint8_t lsr;
+    int retries = 0;
+    while (retries < 50) {
+        ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
+        if (lsr & CH9434_LSR_BIT_DR) break;
+        os_work_sleep(1);
+        retries++;
+    }
+    SYS_LOG_INF("  UART%u: DR set after %d retries, LSR=0x%02X", uart_idx, retries, lsr);
+
+    /* 读取返回的数据 - 使用单字节RBR读取，逐个读取到能读到的数据 */
+    uint8_t rx_buf[256];
+    int rx_len = 0;
+    int max_read = (int)tx_len + 64;
+    while (rx_len < max_read) {
+        uint8_t lsr;
+        int ret = ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
+        if (ret != CH9434_OK) break;
+        if ((lsr & CH9434_LSR_BIT_DR) == 0) break;
+        if (rx_len >= (int)sizeof(rx_buf)) break;
+
+        uint8_t byte;
+        ret = ch9434_reg_read(uart_idx, CH9434_REG_RBR, &byte);
+        if (ret != CH9434_OK) break;
+        rx_buf[rx_len++] = byte;
+    }
+    SYS_LOG_INF("  UART%u: read back %d bytes (expect %d)", uart_idx, rx_len, tx_len);
+
+    /* 打印接收到的数据 */
+    if (rx_len > 0) {
+        if (is_string) {
+            rx_buf[rx_len] = '\0';
+            SYS_LOG_INF("  RX string: \"%s\" (%d bytes)", (char *)rx_buf, rx_len);
+        } else {
+            SYS_LOG_INF("  RX hex data:");
+            for (int i = 0; i < rx_len; i++) {
+                SYS_LOG_INF("    [%d] 0x%02X '%c'", i, rx_buf[i],
+                            (rx_buf[i] >= 0x20 && rx_buf[i] <= 0x7E) ? rx_buf[i] : '.');
+            }
+        }
+    }
+
+    /* 比较结果 */
+    if (rx_len != (int)tx_len) {
+        SYS_LOG_WRN("UART%u: length mismatch, expected %d, got %d", uart_idx, tx_len, rx_len);
+        return false;
+    }
+    for (int i = 0; i < tx_len; i++) {
+        if (rx_buf[i] != tx_data[i]) {
+            SYS_LOG_WRN("UART%u: data mismatch at byte[%d]: expected 0x%02X, got 0x%02X",
+                        uart_idx, i, tx_data[i], rx_buf[i]);
+            return false;
+        }
+    }
+
+    SYS_LOG_INF("UART%u loopback test OK (%lu baud, %d bytes)", uart_idx, (unsigned long)baud, tx_len);
+    return true;
+}
+
+/**
  * @brief CH9434测试命令
+ * 用法:
+ *   ch9434 test              - 测试所有UART，使用默认模式
+ *   ch9434 test all          - 测试所有UART
+ *   ch9434 test <baud> <idx> - 测试指定UART，使用默认单字节模式
+ *   ch9434 test <baud> <idx> 0x<hex> - 测试指定UART，使用hex数据 (例如 0x5AA5C3)
+ *   ch9434 test <baud> <idx> <string> - 测试指定UART，发送字符串 (例如 hello)
+ *   例如: ch9434 test 115200 0 5AA5C3
+ *         ch9434 test 115200 0 hello
  */
 static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
     uint32_t baud = 115200;
-    
+
     if (argc >= 2) {
-        /* 解析波特率参数 (argv[1]=子命令名"test", argv[2]=第一个参数) */
         if (strcmp(argv[0], "all") == 0) {
-            /* 测试所有UART */
             _test_all_uarts(baud);
             return CH9434_OK;
         }
-        /* argv[1] = baud, argv[2] = uart_idx */
         baud = (uint32_t)strtoul(argv[0], NULL, 10);
         uint8_t uart_idx = (uint8_t)strtoul(argv[1], NULL, 10);
         if (uart_idx >= CH9434_UART_MAX_NUM) {
             SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
             return CH9434_ERR_INVALID_ARG;
         }
-    
+
         ch9434_uart_config(uart_idx, baud, CH9434_DATA_8BIT, CH9434_STOP_1BIT, CH9434_PAR_NONE);
+
+        if (argc >= 3) {
+            const char *data_arg = argv[2];
+            uint8_t tx_buf[256];
+            int tx_len;
+            bool is_string;
+
+            if (data_arg[0] == '0' && (data_arg[1] == 'x' || data_arg[1] == 'X')) {
+                /* hex模式 */
+                tx_len = _parse_hex_str(data_arg + 2, tx_buf, sizeof(tx_buf));
+                is_string = false;
+            } else {
+                /* 字符串模式 */
+                tx_len = strlen(data_arg);
+                if (tx_len > (int)sizeof(tx_buf)) {
+                    SYS_LOG_WRN("String too long: %d bytes", tx_len);
+                    return CH9434_ERR_INVALID_ARG;
+                }
+                memcpy(tx_buf, data_arg, tx_len);
+                is_string = true;
+            }
+
+            if (tx_len <= 0) {
+                SYS_LOG_WRN("Invalid data: %s", data_arg);
+                return CH9434_ERR_INVALID_ARG;
+            }
+            SYS_LOG_INF("Testing UART%u with %s (%d bytes) at %lu baud",
+                        uart_idx, is_string ? "string" : "hex data",
+                        tx_len, (unsigned long)baud);
+            bool ok = _test_uart_loopback_ex(uart_idx, baud, tx_buf, (uint16_t)tx_len, is_string);
+            return ok ? CH9434_OK : CH9434_ERR_REG;
+        }
+
+        /* 默认单字节模式 */
         bool ok = _test_uart_loopback(uart_idx, baud);
         return ok ? CH9434_OK : CH9434_ERR_REG;
     }
 
-    /* 测试所有UART */
     _test_all_uarts(baud);
     return CH9434_OK;
 }
