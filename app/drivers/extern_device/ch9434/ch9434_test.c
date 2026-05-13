@@ -193,21 +193,21 @@ static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
     (void)sh_hdl;
     uint32_t baud = 115200;
 
-    if (argc > 2) {
+    if (argc >= 2) {
         /* 解析波特率参数 (argv[1]=子命令名"test", argv[2]=第一个参数) */
-        if (strcmp(argv[1], "all") == 0) {
+        if (strcmp(argv[0], "all") == 0) {
             /* 测试所有UART */
             _test_all_uarts(baud);
             return CH9434_OK;
         }
         /* argv[1] = baud, argv[2] = uart_idx */
-        baud = (uint32_t)strtoul(argv[1], NULL, 10);
-        uint8_t uart_idx = (uint8_t)strtoul(argv[2], NULL, 10);
+        baud = (uint32_t)strtoul(argv[0], NULL, 10);
+        uint8_t uart_idx = (uint8_t)strtoul(argv[1], NULL, 10);
         if (uart_idx >= CH9434_UART_MAX_NUM) {
             SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
             return CH9434_ERR_INVALID_ARG;
         }
-
+    
         ch9434_uart_config(uart_idx, baud, CH9434_DATA_8BIT, CH9434_STOP_1BIT, CH9434_PAR_NONE);
         bool ok = _test_uart_loopback(uart_idx, baud);
         return ok ? CH9434_OK : CH9434_ERR_REG;
