@@ -542,6 +542,9 @@ int wotest_init(void)
     // 开启RGB灯
     rgb_led_word_start();
     rf_rgb_color_change(0,RGB_COLOR_GREEN);
+
+    // 按键初始化
+    sertrf_key_init();
 #if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC
     /* 初始化 FZ235 管理器 */
     fz235_manager_init();
@@ -559,7 +562,7 @@ int wotest_init(void)
     };
     ret = fz235_manager_register_device(&servo_config);
     if (ret < 0) {
-        SYS_LOG_ERR("Failed to register servo FZ235: %d", ret);
+        SYS_LOG_WRN("Failed to register servo FZ235: %d", ret);
         return WOTEST_ERR_NO_DEVICE;
     }
     s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
@@ -585,7 +588,7 @@ int wotest_init(void)
     };
     ret = fz235_manager_register_device(&fc_config);
     if (ret < 0) {
-        SYS_LOG_ERR("Failed to register FC FZ235: %d", ret);
+        SYS_LOG_WRN("Failed to register FC FZ235: %d", ret);
         return WOTEST_ERR_NO_DEVICE;
     }
     s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
@@ -615,7 +618,7 @@ int wotest_init(void)
     };
     ret = ads1115_manager_register_device(&ads_config);
     if (ret < 0) {
-        SYS_LOG_ERR("Failed to register ADS1115: %d", ret);
+        SYS_LOG_WRN("Failed to register ADS1115: %d", ret);
         return WOTEST_ERR_NO_DEVICE;
     }
     s_ads1115 = ads1115_manager_get_device(WOTEST_ADS1115_ID);
@@ -632,7 +635,7 @@ int wotest_init(void)
     ret = os_thread_create(&s_ads_thread, "ads_poll", _ads1115_poll_thread,
                           NULL, 4096, OS_PRIORITY_NORMAL);
     if (ret != OS_OK) {
-        SYS_LOG_ERR("Failed to create ADS1115 poll thread");
+        SYS_LOG_WRN("Failed to create ADS1115 poll thread");
         return WOTEST_ERR_COMM_FAIL;
     }
 
@@ -654,7 +657,7 @@ int wotest_init(void)
     ret = os_thread_create(&s_screen_thread, "screen_poll", _screen_poll_thread,
                           NULL, 4096, OS_PRIORITY_NORMAL);
     if (ret != OS_OK) {
-        SYS_LOG_ERR("Failed to create screen poll thread");
+        SYS_LOG_WRN("Failed to create screen poll thread");
         return WOTEST_ERR_COMM_FAIL;
     }
 
@@ -714,14 +717,14 @@ int wotest_load_start(void)
 #if WOTEST_ENABLE_FZ235_SERVO
     ret = fz235_start(s_fz235_servo);
     if (ret != FZ235_OK) {
-        SYS_LOG_ERR("Failed to start servo load: %d", ret);
+        SYS_LOG_WRN("Failed to start servo load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
 #endif
 #if WOTEST_ENABLE_FZ235_FC
     ret = fz235_start(s_fz235_fc);
     if (ret != FZ235_OK) {
-        SYS_LOG_ERR("Failed to start FC load: %d", ret);
+        SYS_LOG_WRN("Failed to start FC load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
 #endif
@@ -738,7 +741,7 @@ int wotest_load_on(void)
 #if WOTEST_ENABLE_FZ235_SERVO
     ret = fz235_load_on(s_fz235_servo);
     if (ret != FZ235_OK) {
-        SYS_LOG_ERR("Failed to turn on servo load: %d", ret);
+        SYS_LOG_WRN("Failed to turn on servo load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
 #endif
@@ -746,7 +749,7 @@ int wotest_load_on(void)
 #if WOTEST_ENABLE_FZ235_FC
     ret = fz235_load_on(s_fz235_fc);
     if (ret != FZ235_OK) {
-        SYS_LOG_ERR("Failed to turn on FC load: %d", ret);
+        SYS_LOG_WRN("Failed to turn on FC load: %d", ret);
         return WOTEST_ERR_COMM_FAIL;
     }
 #endif

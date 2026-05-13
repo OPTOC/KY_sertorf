@@ -33,8 +33,8 @@ static cfg_board_t const s_cfg_board_default = {
         .rgb_one_pin_count = 1,
     },
 
-    .key_mode_switch = {.pin  = 35,.en_lev = 1},
-    .fc_boot = {.pin = 6, .en_lev = 0},  
+    .key_mode_switch = {.pin  = 47,.en_lev = 1},
+    .fc_boot = {.pin = 4, .en_lev = 1},  
     .fc_reset = {.pin = ~0, .en_lev = 0}, 
     .usb_switch = {.pin = 18, .en_lev = 1},
 

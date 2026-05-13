@@ -192,7 +192,7 @@ static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
     uint32_t baud = 115200;
-
+    
     if (argc >= 2) {
         /* 解析波特率参数 (argv[1]=子命令名"test", argv[2]=第一个参数) */
         if (strcmp(argv[0], "all") == 0) {
