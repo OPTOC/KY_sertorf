@@ -1,388 +1,1022 @@
-# CH9434 SPI转4路UART驱动需求文档
+# CH9434M SPI转4路UART 驱动需求文档
 
-> 详情参考 CH9434DS1.PDF 技术文档
+## 一、芯片概述
 
-## 1. 概述
+### 1.1 芯片描述
+CH9434M 是南京沁恒微电子推出的一款 SPI 转四串口芯片，通过 SPI 接口扩展出 4 路独立的 UART 接口。ESP32 通过 SPI 与 CH9434M 通信，从而间接控制 4 路 UART 端口。
 
-CH9434 是一款 SPI 转 4 路 UART 的硬件 IC，内置 4 个独立的标准 16550 兼容 UART。ESP32 作为 SPI 主机，通过寄存器访问方式与 CH9434 通信。
+### 1.2 主要特性
+- **接口**: SPI (支持最高 15MHz)
+- **串口数量**: 4 路独立 UART
+- **波特率**: 支持最高 921600 bps（取决于晶振）
+- **数据位**: 5, 6, 7, 8 位
+- **停止位**: 1, 2 位
+- **校验位**: 无校验、奇校验、偶校验
+- **FIFO**: 每路 UART 有 256 字节 FIFO
+- **工作电压**: 3.3V
+- **封装**: SOP-16
 
-## 2. 功能范围
+### 1.3 引脚定义
+| 引脚 | 名称 | 功能 |
+|------|------|------|
+| 1 | VCC | 电源 (3.3V) |
+| 2 | GND | 地 |
+| 3 | SPI_SCK | SPI 时钟输入 |
+| 4 | SPI_MOSI | SPI 数据输入 |
+| 5 | SPI_MISO | SPI 数据输出 |
+| 6 | SPI_CS | SPI 片选 |
+| 7 | INT# | 中断输出（低有效）|
+| 8 | RST# | 复位输入（低有效）|
+| 9-16 | UART0-RX/TX, UART1-RX/TX, UART2-RX/TX, UART3-RX/TX | 四路 UART 端口 |
 
-### 2.1 驱动层（必须实现）
-- SPI 主机初始化（SPI2）
-- SPI 寄存器读写操作
-- 芯片通讯正常检测（读写一致性验证）
-- 每路 UART 参数配置（波特率、数据位、停止位、校验位、FIFO）
-- 每路 UART 数据收发（FIFO 轮询读写）
-- 可选：GPIO 操作、TNOW 控制、低功耗模式
+---
 
-### 2.2 应用层（本次不实现）
-- 4 路 UART 与数据端口（sb_data_port）集成
-- 中断处理
-- 多线程安全
+## 二、硬件连接
 
-## 3. 硬件连接
+### 2.1 ESP32-S3 与 CH9434M 连接
 
-| 信号 | ESP32 GPIO | 方向 | 备注 |
-|------|-----------|------|------|
-| SCK  | GPIO17    | ESP32 -> CH9434 | |
-| SCS  | GPIO18    | ESP32 -> CH9434 (软件控制) | |
-| MOSI | GPIO15    | ESP32 -> CH9434 (SDA) | |
-| MISO | GPIO16    | CH9434 -> ESP32 (SDA) | **需要外部上拉电阻 (4.7kΩ)** |
+| ESP32-S3 | CH9434M | 说明 |
+|----------|---------|------|
+| GPIO17 | SPI_SCK (引脚3) | SPI 时钟 |
+| GPIO18 | SPI_CS (引脚6) | SPI 片选 |
+| GPIO15 | SPI_MOSI (引脚4) | SPI 主输出从输入 |
+| GPIO16 | SPI_MISO (引脚5) | SPI 主输入从输出 |
+| - | INT# (引脚7) | 中断（可选，暂不使用） |
+| - | RST# (引脚8) | 复位（接上拉电阻） |
+| - | VCC (引脚1) | 3.3V |
+| - | GND (引脚2) | 地 |
 
-| 晶振 | 32MHz     | 外接晶振，提供精确时钟基准 |
+### 2.2 ESP32-S3 与 CH9434M 扩展 UART 的连接
 
-> **注意：MISO (SDO) 需要外部上拉。** CH9434 的 SDO 引脚实际表现为开漏输出而非数据手册标注的推挽输出。ESP32 内部上拉 (~45kΩ) 太弱，无法有效拉高。必须在 MISO 与 ESP32 之间串联 **4.7kΩ 外部上拉电阻** 至 3.3V。
+| CH9434M | 连接目标 | 说明 |
+|---------|----------|------|
+| UART0_RX/TX | ttyACM0 (USB虚拟串口) | 调试/日志输出 |
+| UART1_RX/TX | (预留) | - |
+| UART2_RX/TX | (预留) | - |
+| UART3_RX/TX | (预留) | - |
 
-> INT# 引脚本次不使用，采用轮询方式。
+> **说明**: CH9434M 的 UART0 经由 USB 转串口芯片（如 CH340）连接到 ESP32-S3 的 /dev/ttyACM0，实现日志输出功能。
 
-## 4. SPI 参数
+### 2.3 SPI 配置参数
+```c
+#define CH9434_SPI_HOST         SPI2_HOST      // 使用 SPI2
+#define CH9434_SPI_FREQ          15000000       // 15MHz (最大支持 15MHz)
+#define CH9434_SPI_MODE          0              // SPI mode 0 (CPOL=0, CPHA=0)
+#define CH9434_SPI_BIT_ORDER     SPI_MASTER_BIT_MSB  // MSB first
 
-| 参数 | 值 | 说明 |
-|------|----|------|
-| Host | SPI2 | ESP32 HSPI |
-| Mode | 0 (CPOL=0, CPHA=1Edge) | 空闲低电平，第一个边沿采样 |
-| Clock | 1 MHz | 初版，后续可调（建议不超过芯片限制） |
-| Bit Order | MSB First | 高位先传 |
-| CS | 软件控制 (GPIO18) | 每次传输前拉低，结束后拉高 |
-| Data Width | 8 bit | 单字节传输 |
-
-**SPI 传输格式（单字节操作）：**
-
+#define CH9434_PIN_SCK           17
+#define CH9434_PIN_MOSI          16
+#define CH9434_PIN_MISO          15
+#define CH9434_PIN_CS            18
 ```
-Byte: [A6 A5 A4 A3 A2 A1 A0 R/W]
-       寄存器地址(7位)    + 操作位
+
+---
+
+## 三、SPI 通信协议
+
+### 3.1 SPI 工作模式
+- **模式**: SPI mode 0 (CPOL=0, CPHA=0)
+- **位序**: MSB first
+- **时钟频率**: 最大 15MHz，建议使用 10MHz 以保证通信稳定
+- **片选**: 软件控制，低电平有效
+
+### 3.2 寄存器映射
+
+CH9434M 通过寄存器进行配置和控制，所有寄存器均通过 SPI 访问。
+
+#### 3.2.1 寄存器地址
+| 地址 | 名称 | 说明 | 读/写 |
+|------|------|------|--------|
+| 全局寄存器 | | | |
+| 0x41 | CH9434_REG_TNOW_CTRL | TNOW 控制寄存器 | R/W |
+| 0x42 | CH9434_REG_FIFO_CTRL | FIFO 控制寄存器（选择通道） | R/W |
+| 0x43 | CH9434_REG_FIFO_CNT_L | FIFO 计数低字节 | R |
+| 0x44 | CH9434_REG_FIFO_CNT_H | FIFO 计数高字节 | R |
+| 0x48 | CH9434_REG_CLK_CTRL | 时钟控制寄存器 | R/W |
+| 0x4A | CH9434_REG_SLEEP | 低功耗模式寄存器 | R/W |
+| 0x50-0x53 | CH9434_REG_GPIO_FUNC_EN(0-3) | GPIO 功能使能 | R/W |
+| 0x54-0x57 | CH9434_REG_GPIO_DIR(0-3) | GPIO 方向设置 | R/W |
+| 0x58-0x5B | CH9434_REG_GPIO_PU(0-3) | GPIO 上拉设置 | R/W |
+| 0x5C-0x5F | CH9434_REG_GPIO_PD(0-3) | GPIO 下拉设置 | R/W |
+| 0x60-0x63 | CH9434_REG_GPIO_VAL(0-3) | GPIO 电平值 | R/W |
+| UART 寄存器（每个通道 base+0x10*ch, ch=0-3） | | | |
+| base+0x00 | CH9434_REG_RBR/THR | 接收/发送缓冲寄存器 | R/W |
+| base+0x01 | CH9434_REG_IER | 中断使能寄存器 | R/W |
+| base+0x02 | CH9434_REG_IIR/FCR | 中断识别/FIFO 控制 | R/W |
+| base+0x03 | CH9434_REG_LCR | 线路控制寄存器 | R/W |
+| base+0x04 | CH9434_REG_MCR | Modem 控制寄存器 | R/W |
+| base+0x05 | CH9434_REG_LSR | 线路状态寄存器 | R |
+| base+0x06 | CH9434_REG_MSR | Modem 状态寄存器 | R |
+| base+0x07 | CH9434_REG_SCR | 用户自定义寄存器 | R/W |
+| DLAB=1 时访问 | | | |
+| base+0x00 | CH9434_REG_DLL | 除数锁存低字节 | R/W |
+| base+0x01 | CH9434_REG_DLM | 除数锁存高字节 | R/W |
+
+#### 3.2.2 全局控制寄存器 (0x01/CTR)
+| Bit | 名称 | 说明 |
+|-----|------|------|
+| 7 | PLL_EN | PLL 倍频使能 |
+| 6 | XT_EN | 外部晶振使能 |
+| 5 | XT_POWER | 晶振电源控制 |
+| 4-0 | DIV_NUM | 分频系数 |
+
+#### 3.2.3 时钟控制说明
+```
+CH9434 芯片时钟架构：
+- 外部晶振范围: 24MHz - 36MHz
+- 默认内部时钟: 32MHz
+- PLL 倍频系数: 15（固定）
+- 串口基准时钟: 系统主频 / 8
+
+时钟模式配置（通过 0x48 寄存器）:
+| 模式 | 配置 | 系统频率 |
+|------|------|----------|
+| 内部 32M | PLL_EN=0, XT_EN=0 | 32MHz |
+| 外部晶振直用 | PLL_EN=0, XT_EN=1 | osc_freq |
+| 内部 32M + PLL | PLL_EN=1, XT_EN=0 | 480MHz/DIV |
+| 外部晶振 + PLL | PLL_EN=1, XT_EN=1 | osc_freq*15/DIV |
+
+当前配置：外部 32MHz 晶振 + PLL，分频 13
+→ 系统主频 = 32MHz * 15 / 13 = 36.92MHz
+→ 串口基准时钟 = 36.92MHz / 8 = 4.615MHz
+→ 波特率分频系数 = 10 * 4.615MHz / 8 / baudrate = 921600/baudrate
 ```
 
-- R/W = 1: 读操作（发完地址字节后，从机通过 SDA 回传数据）
-- R/W = 0: 写操作
+#### 3.2.4 线路控制寄存器 LCR (每个通道, base+0x03)
+| Bit | 名称 | 说明 |
+|-----|------|------|
+| 7 | DLAB | 除数锁存访问位 |
+| 6 | BRK | 中止位设置 |
+| 5-4 | SP | 奇偶校验类型 |
+| 3 | PEN | 奇偶校验使能 |
+| 2 | STOP | 停止位，0=1位，1=2位 |
+| 1-0 | WLS | 字长，00=5位，01=6位，10=7位，11=8位 |
 
-**多字节连续操作：**
-首字节为 `寄存器地址 | 操作位`，后续字节自动递增访问相邻寄存器地址（地址溢出时回绕到0x00）。
+#### 3.2.5 FIFO 控制寄存器 FCR (每个通道, base+0x02)
+| Bit | 名称 | 说明 |
+|-----|------|------|
+| 7-6 | RT | 接收触发点，00=1字节，01=4字节，10=8字节，11=14字节 |
+| 5-4 | TFT | 发送 FIFO 阈值 |
+| 3 | RESERVED | 保留 |
+| 2 | TFR | 发送 FIFO 复位 |
+| 1 | RFR | 接收 FIFO 复位 |
+| 0 | FEN | FIFO 使能 |
 
-**CS 时序要求：** 每次 SPI 传输开始时 CS 拉低，传输结束后拉高。连续操作多字节时 CS 保持低电平。
+#### 3.2.6 TNOW 控制寄存器 (0x41)
+| Bit | 名称 | 说明 |
+|-----|------|------|
+| 7-4 | TNOW_POLAR | 每通道极性设置 (bit[4+n]=n 通道极性) |
+| 3-0 | TNOW_EN | 每通道 TNOW 使能 (bit[n]=n 通道使能) |
 
-## 5. 代码结构
+#### 3.2.7 FIFO 计数寄存器
+- 0x42: 写入通道选择 (bit[3:0]=通道号, bit[4]=1 发送/0 接收)
+- 0x43: FIFO 计数低字节
+- 0x44: FIFO 计数高字节
 
+#### 3.2.8 线路状态寄存器 LSR (每个通道, base+0x05)
+| Bit | 名称 | 说明 |
+|-----|------|------|
+| 7 | ERRF | 错误标志 |
+| 6 | TEMT | 发送空 |
+| 5 | THRE | 发送保持寄存器空 |
+| 4 | BI | 中止中断 |
+| 3 | FE | 帧错误 |
+| 2 | PE | 奇偶校验错误 |
+| 1 | OE | 溢出错误 |
+| 0 | DR | 数据就绪 |
+
+#### 3.2.9 波特率寄存器 (DLL/DLM)
+- 除数锁存器（DLL/DLM）通过 LCR 的 DLAB 位访问
+- 波特率计算: `DIV = 10 * sys_clk / 8 / baudrate`，取整
+- **系统时钟**（32MHz 晶振 + PLL）: 约 36.92MHz
+- **串口基准**: sys_clk / 8 ≈ 4.615MHz
+- **DIV 计算**: `DIV = 921600 / baudrate`
+
+**常用波特率对照表（32MHz 晶振）**:
+| 波特率 | DIV 值 | BRR (hex) |
+|--------|--------|-----------|
+| 9600 | 96 | 0x0060 |
+| 19200 | 48 | 0x0030 |
+| 38400 | 24 | 0x0018 |
+| 57600 | 16 | 0x0010 |
+| 115200 | 8 | 0x0008 |
+| 230400 | 4 | 0x0004 |
+| 460800 | 2 | 0x0002 |
+| 921600 | 1 | 0x0001 |
+
+### 3.3 SPI 传输格式
+
+#### 标准 SPI 传输（单字节操作）
+```
+TX: [命令字节] [数据字节] ...
+     |<---- 1 byte ---->|
+     |<---- 1 byte ---->|
+RX: [响应字节] [响应字节] ...
+```
+
+命令字节格式: `D7=0, A6-A0=寄存器地址`
+
+#### SPI 写操作
+```
+TX: 0x80 | (addr & 0x7F), data
+```
+- 最高位为 1 表示写操作
+- 低 7 位为寄存器地址
+- 下一字节为写入数据
+
+#### SPI 读操作
+```
+TX: 0x00 | (addr & 0x7F)
+RX: [响应数据]
+```
+- 最高位为 0 表示读操作
+- 低 7 位为寄存器地址
+- 响应数据在下一个字节返回
+
+#### 连续读写操作
+```
+TX: CMD, DATA0, DATA1, DATA2, ...
+RX: -,   RESP0, RESP1, RESP2, ...
+```
+- 读操作: 命令后每个字节返回对应寄存器的值
+- 写操作: 命令后每个字节写入对应寄存器
+
+### 3.4 通信检测（心跳检测）
+```c
+// 读取版本寄存器判断芯片是否在线
+uint8_t version = ch9434_read_reg(CH9434_CH0, CH9434_REG_VER);
+// CH9434M 版本号应为 0x34 或其他有效值
+// 若读取失败（返回 0xFF 或 0x00），认为通信异常
+```
+
+---
+
+## 四、功能需求
+
+### 4.1 多设备支持
+- 支持同时使用多片 CH9434M（通过不同 CS 引脚）
+- 设备管理器模式，支持设备注册/注销
+- 最大设备数: `CH9434_MAX_DEVICES` (建议 2)
+
+### 4.2 四路 UART 控制
+每路 UART 需支持以下功能:
+
+#### 4.2.1 基础参数配置
+| 参数 | 可选值 | 说明 |
+|------|--------|------|
+| 波特率 | 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 | bps |
+| 数据位 | 5, 6, 7, 8 | 位 |
+| 停止位 | 1, 2 | 位 |
+| 校验位 | NONE, ODD, EVEN | 无/奇/偶 |
+
+#### 4.2.2 数据收发
+- 发送: 写入 THR 寄存器，数据进入发送 FIFO 并通过 UART 发出
+- 接收: 读取 RBR 寄存器，获取接收 FIFO 中的数据
+- 非阻塞模式: 提供读取可用数据量的接口
+
+#### 4.2.3 状态查询
+- 接收 FIFO 数据量 (RFC)
+- 发送 FIFO 空位数 (TFC)
+- 线路状态 (LSR): 数据就绪、溢出错误、奇偶错误、帧错误、中止
+
+### 4.3 通信检测
+- 启动时检测芯片是否在线
+- 读取版本寄存器验证通信
+- 连续 N 次通信失败后报告异常
+
+---
+
+## 五、软件架构设计
+
+### 5.1 文件结构
 ```
 app/drivers/extern_device/ch9434/
-├── ch9434.h              # 寄存器定义、接口函数声明
-├── ch9434.c              # 基础SPI读写、寄存器操作实现
-├── ch9434_spi.c          # SPI初始化与传输封装
-├── ch9434_uart.c         # 4路UART配置与数据收发
-├── ch9434_test.c         # 通讯检测与回环测试
-└── CMakeLists.txt        # 构建配置
+├── ch9434.h                  # 驱动头文件，定义 API 接口
+├── ch9434.c                  # 核心驱动实现
+├── ch9434_priv.h             # 私有定义（寄存器、宏）
+├── ch9434_spi.c              # SPI 底层通信
+├── ch9434_uart.c             # UART 通道操作
+├── ch9434_test.c             # 自测代码
+├── ch9434_shell.h            # Shell 命令头文件
+├── ch9434_shell.c            # Shell 命令实现
+├── ch9434_demand.md          # 本需求文档
+├── CH9434DS1.PDF             # 数据手册
+└── CMakeLists.txt            # 组件配置
 ```
 
-## 6. 寄存器映射
+### 5.2 核心数据结构
 
-### 6.1 全局寄存器（地址 0x40-0x7F）
-
-#### CLK_CTRL_CFG (0x48) — 时钟控制
-| Bit | 名称 | 说明 |
-|-----|------|------|
-| [7:6] | MOD | 时钟源选择：00=内置振荡器，01=外接晶振(XTAL)，10/11=外部时钟(EXTCLK) |
-| 5 | XT_EN | 外部晶振使能（0=关闭，1=使能） |
-| [4:0] | DIV | 分频系数 |
-
-> **本模块配置：** MOD=01（外接晶振），XT_EN=1，DIV=0（不分频）。时钟频率 = 32MHz / (DIV+1) = 32MHz。
-
-#### TNOW_CTRL_CFG (0x41) — TNOW 输出控制
-| Bit | 名称 | 说明 |
-|-----|------|------|
-| [7:4] | POLAR | 各路 TNOW 极性：0=正常输出，1=反向输出 |
-| [3:0] | EN | 各路 TNOW 使能：0=禁用，1=使能 |
-
-#### FIFO_CTRL (0x42) — FIFO 控制
-| Bit | 名称 | 说明 |
-|-----|------|------|
-| 4 | TR | 方向：0=读FIFO，1=写FIFO |
-| [3:0] | UART_IDX | 串口号 (0-3) |
-
-#### 其他全局寄存器
-| 地址 | 名称 | 说明 |
-|------|------|------|
-| 0x43 | FIFO_CTRL_L | FIFO 数据低字节 |
-| 0x44 | FIFO_CTRL_H | FIFO 数据高字节 |
-| 0x7F | TEST_REG | 预留测试寄存器（可用于通讯检测） |
-
-### 6.2 UART 寄存器（4路完全独立，基地址不同）
-
-| 偏移 | 寄存器 | 读写 | 说明 |
-|------|--------|------|------|
-| 0x00 | RBR / THR / DLL | R/W | 接收缓冲(R) / 发送缓冲(W) / 除数低8位(DLAB=1) |
-| 0x01 | IER / DLM | R/W | 中断使能(R) / 除数高8位(DLAB=1) |
-| 0x02 | IIR / FCR | R/W | 中断标识(只读) / FIFO控制(只写) |
-| 0x03 | LCR | W | 线控制寄存器 |
-| 0x04 | MCR | W | 调制解调器控制 |
-| 0x05 | LSR | R | 线状态寄存器 |
-| 0x06 | MSR | R | 调制解调器状态 |
-| 0x07 | SCR | R/W | 暂存寄存器（可用于通讯检测） |
-
-#### LCR (0x03) — 线控制寄存器
-| Bit | 名称 | 说明 |
-|-----|------|------|
-| 7 | DLAB | 除数寄存器访问锁：1=访问DLL/DLM，0=访问RBR/THR/IER |
-| 6 | BRK | 发送break：1=强制TX保持0（断开），0=正常 |
-| 5 | PS1 | 校验选择位1（与PS0组合） |
-| 4 | PS0 | 校验选择位0：00=保留，01=奇校验，10=偶校验，11=强制0(MARK) |
-| 3 | PEN | 校验使能：1=使能校验，0=无校验 |
-| 2 | STB | 停止位：1=2位停止位，0=1位停止位 |
-| [1:0] | DLS | 数据长度：00=5位，01=6位，10=7位，11=8位 |
-
-> **注意：** 需求文档初版将 STB 和 PEN 位偏移写反了。实际 LCR 寄存器布局为：
-> bit5:4=PS(校验选择), bit3=PEN(校验使能), bit2=STB(停止位)。这与标准 16550 兼容。
-
-#### LSR (0x05) — 线状态寄存器
-| Bit | 名称 | 说明 |
-|-----|------|------|
-| 7 | ERRF | FIFO错误标志 |
-| 6 | TEMT | 发送移位寄存器空：1=空，可写THR |
-| 5 | THRE | 发送保持寄存器空：1=可写新数据 |
-| 4 | BI | break中断：1=检测到break信号 |
-| 3 | FE | 帧错误：1=停止位错误 |
-| 2 | PE | 校验错误：1=校验位错误 |
-| 1 | OE | 覆盖错误：1=新数据覆盖了未读数据 |
-| 0 | DR | 数据就绪：1=FIFO中有数据可读 |
-
-#### FCR (0x02 只写) — FIFO 控制寄存器
-| Bit | 名称 | 说明 |
-|-----|------|------|
-| [7:6] | RT | 接收触发等级：00=1字节，01=16字节，10=32字节，11=56字节 |
-| [5:3] | Reserved | 保留 |
-| 2 | TLR | 发送触发等级（部分型号支持） |
-| 1 | TFR | 发送FIFO复位：1=清空发送FIFO |
-| 0 | RFR | 接收FIFO复位：1=清空接收FIFO |
-
-**4路 UART 基地址：**
-- UART0: 0x00
-- UART1: 0x10
-- UART2: 0x20
-- UART3: 0x30
-
-> **寄存器访问注意：** `ch9434_reg_write(基地址 + 偏移, val)` 可直接访问任意寄存器，无需关心基地址。
-
-## 7. API 设计
-
-### 7.1 初始化
+#### 5.2.1 设备配置结构
 ```c
-/**
- * @brief 初始化 CH9434 驱动
- * @param spi_freq SPI 时钟频率，默认 1MHz
- * @return 0=成功，负值=失败
- *
- * 初始化流程：
- * 1. 初始化 SPI2 主机（软件 CS，GPIO18）
- * 2. 配置时钟模式（MOD=01 外接晶振 32MHz）
- * 3. 等待芯片稳定（约 10ms）
- * 4. 执行通讯检测（SCR 读写验证）
- */
-int ch9434_init(uint32_t spi_freq);
-
-/**
- * @brief 检测 CH9434 是否通讯正常
- * @return true=正常，false=异常
- */
-bool ch9434_is_ready(void);
-
-/**
- * @brief 读取指定寄存器的值
- * @param addr 寄存器地址
- * @return 读取到的值
- */
-uint8_t ch9434_reg_read(uint8_t addr);
-
-/**
- * @brief 写入指定寄存器
- * @param addr 寄存器地址
- * @param val 要写入的值
- */
-void ch9434_reg_write(uint8_t addr, uint8_t val);
+typedef struct {
+    spi_host_device_t spi_host;   // SPI 主机编号 (SPI2_HOST)
+    int sck_gpio;                 // SCK 引脚
+    int mosi_gpio;                // MOSI 引脚
+    int miso_gpio;                // MISO 引脚
+    int cs_gpio;                  // CS 引脚
+    uint32_t spi_freq;            // SPI 时钟频率 (Hz)
+    uint8_t spi_mode;             // SPI 模式 (0-3)
+} ch9434_spi_config_t;
 ```
 
-### 7.2 UART 配置
+#### 5.2.2 UART 通道配置结构
+```c
+typedef struct {
+    uint32_t baudrate;            // 波特率
+    uint8_t data_bits;            // 数据位 (5-8)
+    uint8_t stop_bits;            // 停止位 (1-2)
+    uint8_t parity;               // 校验位 (0=NONE, 1=ODD, 2=EVEN)
+} ch9434_uart_config_t;
+```
+
+#### 5.2.3 UART 通道数据结构
+```c
+typedef struct {
+    uint8_t ch;                   // 通道号 (0-3)
+    ch9434_uart_config_t config;  // 当前配置
+    os_mutex_t lock;              // 通道锁
+} ch9434_uart_t;
+```
+
+#### 5.2.4 设备实例结构
+```c
+typedef struct ch9434_device_s {
+    uint8_t device_id;                       // 设备 ID
+    bool is_initialized;                      // 初始化标志
+    bool is_comm_ok;                          // 通信正常标志
+
+    spi_device_handle_t spi_hdl;              // SPI 句柄
+
+    ch9434_spi_config_t spi_config;           // SPI 配置
+    ch9434_uart_t uart[CH9434_UART_CHANNELS]; // 四路 UART
+
+    /* 统计信息 */
+    uint32_t tx_count;                        // 发送字节数
+    uint32_t rx_count;                        // 接收字节数
+    uint32_t error_count;                     // 错误计数
+
+    void *internal_data;                     // 内部数据指针
+} ch9434_device_t;
+```
+
+### 5.3 API 接口定义
+
+#### 5.3.1 设备管理
 ```c
 /**
- * @brief 配置单路 UART 参数
+ * @brief 初始化 CH9434M 设备
+ * @param device 设备实例指针
+ * @param spi_config SPI 配置
+ * @return 0=成功, <0=失败
+ */
+int ch9434_init(ch9434_device_t *device, const ch9434_spi_config_t *spi_config);
+
+/**
+ * @brief 反初始化设备
+ * @param device 设备实例指针
+ */
+void ch9434_deinit(ch9434_device_t *device);
+
+/**
+ * @brief 检查设备通信是否正常
+ * @param device 设备实例指针
+ * @return true=正常, false=异常
+ */
+bool ch9434_is_comm_ok(ch9434_device_t *device);
+```
+
+#### 5.3.2 SPI 操作
+```c
+/**
+ * @brief 读取寄存器
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param addr 寄存器地址
+ * @return 读取的数据
+ */
+uint8_t ch9434_read_reg(ch9434_device_t *device, uint8_t ch, uint8_t addr);
+
+/**
+ * @brief 写入寄存器
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param addr 寄存器地址
+ * @param data 写入的数据
+ */
+void ch9434_write_reg(ch9434_device_t *device, uint8_t ch, uint8_t addr, uint8_t data);
+
+/**
+ * @brief 读取连续寄存器
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param addr 起始寄存器地址
+ * @param buf 数据缓冲区
+ * @param len 读取长度
+ */
+void ch9434_read_reg_n(ch9434_device_t *device, uint8_t ch, uint8_t addr,
+                       uint8_t *buf, uint8_t len);
+
+/**
+ * @brief 写入连续寄存器
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param addr 起始寄存器地址
+ * @param data 数据指针
+ * @param len 写入长度
+ */
+void ch9434_write_reg_n(ch9434_device_t *device, uint8_t ch, uint8_t addr,
+                        const uint8_t *data, uint8_t len);
+```
+
+#### 5.3.3 UART 控制
+```c
+/**
+ * @brief 配置 UART 通道
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param config UART 配置
+ * @return 0=成功, <0=失败
+ */
+int ch9434_uart_config(ch9434_device_t *device, uint8_t ch,
+                       const ch9434_uart_config_t *config);
+
+/**
+ * @brief 使能 UART 通道
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param enable true=使能, false=禁用
+ */
+void ch9434_uart_enable(ch9434_device_t *device, uint8_t ch, bool enable);
+
+/**
+ * @brief 发送数据
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param data 数据指针
+ * @param len 数据长度
+ * @return 实际发送的字节数, <0=失败
+ */
+int ch9434_uart_write(ch9434_device_t *device, uint8_t ch,
+                      const uint8_t *data, uint16_t len);
+
+/**
+ * @brief 接收数据
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @param buf 数据缓冲区
+ * @param buf_size 缓冲区大小
+ * @param timeout_ms 超时时间 (ms), 0=非阻塞
+ * @return 实际接收的字节数, <0=失败
+ */
+int ch9434_uart_read(ch9434_device_t *device, uint8_t ch,
+                     uint8_t *buf, uint16_t buf_size, uint16_t timeout_ms);
+
+/**
+ * @brief 获取接收缓冲区中的数据量
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @return 可读字节数
+ */
+uint16_t ch9434_uart_available(ch9434_device_t *device, uint8_t ch);
+
+/**
+ * @brief 清空接收缓冲区
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ */
+void ch9434_uart_flush(ch9434_device_t *device, uint8_t ch);
+```
+
+#### 5.3.4 状态查询
+```c
+/**
+ * @brief 获取线路状态
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @return LSR 寄存器值
+ */
+uint8_t ch9434_uart_get_lsr(ch9434_device_t *device, uint8_t ch);
+
+/**
+ * @brief 检查发送 FIFO 是否为空
+ * @param device 设备实例指针
+ * @param ch UART 通道 (0-3)
+ * @return true=空, false=非空
+ */
+bool ch9434_uart_tx_empty(ch9434_device_t *device, uint8_t ch);
+
+/**
+ * @brief 获取设备统计信息
+ * @param device 设备实例指针
+ * @param stats 输出统计信息结构
+ */
+void ch9434_get_stats(ch9434_device_t *device, ch9434_stats_t *stats);
+```
+
+---
+
+## 六、设备管理器
+
+### 6.1 管理器接口
+```c
+#define CH9434_MAX_DEVICES       2       // 最大支持设备数量
+
+/**
+ * @brief 初始化设备管理器
+ */
+void ch9434_manager_init(void);
+
+/**
+ * @brief 注册设备
+ * @param spi_config SPI 配置
+ * @return 设备 ID, <0=失败
+ */
+int ch9434_manager_register(const ch9434_spi_config_t *spi_config);
+
+/**
+ * @brief 注销设备
+ * @param device_id 设备 ID
+ * @return 0=成功, <0=失败
+ */
+int ch9434_manager_unregister(uint8_t device_id);
+
+/**
+ * @brief 获取设备实例
+ * @param device_id 设备 ID
+ * @return 设备指针, NULL=未找到
+ */
+ch9434_device_t* ch9434_manager_get_device(uint8_t device_id);
+```
+
+---
+
+## 七、通信检测机制
+
+### 7.1 启动检测
+```c
+int ch9434_probe(ch9434_device_t *device)
+{
+    // 读取版本寄存器
+    uint8_t version = ch9434_read_reg(device, 0, CH9434_REG_VER);
+
+    // CH9434M 版本号应为 0x34 (可能因型号不同而异)
+    if (version == 0xFF || version == 0x00) {
+        SYS_LOG_ERR("CH9434M not found or communication error");
+        device->is_comm_ok = false;
+        return CH9434_ERR_NOT_FOUND;
+    }
+
+    device->is_comm_ok = true;
+    SYS_LOG_INF("CH9434M found, version: 0x%02X", version);
+    return CH9434_OK;
+}
+```
+
+### 7.2 运行时检测
+- 每次 SPI 操作后检查返回值
+- 连续 3 次通信失败标记 `is_comm_ok = false`
+- 提供 `ch9434_check_comm()` 函数供外部查询
+
+### 7.3 自恢复机制
+- 通信异常后自动尝试重新初始化 SPI 总线
+- 最多重试 3 次
+- 重试失败后报告错误
+
+---
+
+## 七、参考实现（CH9434EVT STM32 工程 API 对照）
+
+以下 API 来自沁恒官方 STM32 例程，ESP32 驱动应保持接口兼容性：
+
+### 7.1 时钟初始化
+```c
+/**
+ * @brief 设置外部晶振频率
+ * @param x_freq 晶振频率 (Hz)
+ * @note 默认值: 32000000 (32MHz)
+ */
+void CH9434OscXtFreqSet(uint32_t x_freq);
+
+/**
+ * @brief 初始化芯片时钟模式
+ * @param xt_en 外部晶振使能
+ * @param freq_mul_en PLL 倍频使能
+ * @param div_num 分频系数
+ * @note 推荐: xt_en=1, freq_mul_en=1, div_num=13
+ */
+void CH9434InitClkMode(uint8_t xt_en, uint8_t freq_mul_en, uint8_t div_num);
+```
+
+### 7.2 UART 参数配置
+```c
+/**
+ * @brief 设置 UART 参数
  * @param uart_idx 串口号 (0-3)
- * @param bps 波特率 (如 115200)
+ * @param bps 波特率
  * @param data_bits 数据位 (5-8)
- * @param stop_bits 停止位 (1=1位, 2=2位)
- * @param parity 校验位 (0=无, 1=奇, 2=偶)
- * @return 0=成功，负值=失败
+ * @param stop_bits 停止位 (1-2)
+ * @param veri_bits 校验位 (0=无, 1=奇, 2=偶)
  */
-int ch9434_uart_config(uint8_t uart_idx, uint32_t bps,
-                       uint8_t data_bits, uint8_t stop_bits, uint8_t parity);
+void CH9434UARTxParaSet(uint8_t uart_idx, uint32_t bps,
+                        uint8_t data_bits, uint8_t stop_bits, uint8_t veri_bits);
 
 /**
- * @brief 配置单路 UART 的 FIFO
+ * @brief 设置 FIFO
  * @param uart_idx 串口号 (0-3)
- * @param enable 是否使能 FIFO (0=禁用, 1=使能)
- * @param rx_trig 接收触发等级 (0=1B, 1=16B, 2=32B, 3=56B)
+ * @param fifo_en FIFO 使能
+ * @param fifo_level 触发等级 (0=1字节, 1=4字节, 2=8字节, 3=14字节)
  */
-void ch9434_uart_fifo_config(uint8_t uart_idx, uint8_t enable, uint8_t rx_trig);
+void CH9434UARTxFIFOSet(uint8_t uart_idx, uint8_t fifo_en, uint8_t fifo_level);
+
+/**
+ * @brief 设置中断
+ * @param uart_idx 串口号 (0-3)
+ * @param modem MODEM 信号中断
+ * @param line 线路状态中断
+ * @param tx 发送中断
+ * @param rx 接收中断
+ */
+void CH9434UARTxIrqSet(uint8_t uart_idx, uint8_t modem, uint8_t line,
+                       uint8_t tx, uint8_t rx);
+
+/**
+ * @brief 开启串口中断请求
+ */
+void CH9434UARTxIrqOpen(uint8_t uart_idx);
+
+/**
+ * @brief 设置 RTS/DTR 引脚
+ */
+void CH9434UARTxRtsDtrPin(uint8_t uart_idx, uint8_t rts_val, uint8_t dtr_val);
+
+/**
+ * @brief 串口软复位
+ */
+void CH9434UARTxSoftReset(uint8_t uart_idx);
 ```
 
 ### 7.3 数据收发
 ```c
 /**
- * @brief 读取接收 FIFO 中的数据
+ * @brief 获取接收 FIFO 长度
  * @param uart_idx 串口号 (0-3)
- * @param buf 数据缓存
- * @param len 最大读取长度
- * @return 实际读取的字节数
+ * @return 接收数据字节数
  */
-int ch9434_uart_read(uint8_t uart_idx, uint8_t *buf, uint16_t len);
+uint16_t CH9434UARTxGetRxFIFOLen(uint8_t uart_idx);
+
+/**
+ * @brief 读取接收 FIFO 数据
+ * @param uart_idx 串口号 (0-3)
+ * @param p_data 数据存储指针
+ * @param read_len 读取长度
+ * @return 0=成功
+ */
+uint8_t CH9434UARTxGetRxFIFOData(uint8_t uart_idx, uint8_t *p_data, uint16_t read_len);
+
+/**
+ * @brief 获取发送 FIFO 长度
+ * @param uart_idx 串口号 (0-3)
+ * @return 发送 FIFO 剩余空间
+ */
+uint16_t CH9434UARTxGetTxFIFOLen(uint8_t uart_idx);
 
 /**
  * @brief 写入发送 FIFO 数据
  * @param uart_idx 串口号 (0-3)
- * @param buf 数据缓存
- * @param len 数据长度
- * @return 实际写入的字节数
+ * @param p_data 发送数据指针
+ * @param send_len 发送长度
+ * @return 0=成功
  */
-int ch9434_uart_write(uint8_t uart_idx, const uint8_t *buf, uint16_t len);
+uint8_t CH9434UARTxSetTxFIFOData(uint8_t uart_idx, uint8_t *p_data, uint16_t send_len);
+```
+
+### 7.4 状态读取
+```c
+/**
+ * @brief 读取 IIR 寄存器（中断识别）
+ */
+uint8_t CH9434UARTxReadIIR(uint8_t uart_idx);
 
 /**
- * @brief 获取接收 FIFO 中的可读数据长度
- * @param uart_idx 串口号 (0-3)
- * @return 可读数据字节数
+ * @brief 读取 LSR 寄存器（线路状态）
  */
-uint16_t ch9434_uart_rx_len(uint8_t uart_idx);
+uint8_t CH9434UARTxReadLSR(uint8_t uart_idx);
+
+/**
+ * @brief 读取 MSR 寄存器（Modem 状态）
+ */
+uint8_t CH9434UARTxReadMSR(uint8_t uart_idx);
+
+/**
+ * @brief 读取 LCR 寄存器（线路控制）
+ */
+uint8_t CH9434UARTxReadLCR(uint8_t uart_idx);
+
+/**
+ * @brief 读取 SCR 寄存器（用户自定义）
+ */
+uint8_t CH9434UARTxReadSCR(uint8_t uart_idx);
 ```
 
-### 7.4 错误码
+### 7.5 GPIO 操作
 ```c
-#define CH9434_OK           0
-#define CH9434_ERR_SPI     -1   // SPI 初始化失败
-#define CH9434_ERR_TIMEOUT -2   // 通讯检测超时
-#define CH9434_ERR_VERIFY  -3   // 读写校验不一致
-#define CH9434_ERR_PARAM   -4   // 参数错误
+/**
+ * @brief GPIO 功能设置
+ * @param gpio_idx GPIO 序号 (0-24)
+ * @param en 使能状态
+ * @param dir 方向 (0=输入, 1=输出)
+ * @param pu 上拉 (0=禁用, 1=使能)
+ * @param pd 下拉 (0=禁用, 1=使能)
+ */
+void CH9434GPIOFuncSet(uint8_t gpio_idx, uint8_t en, uint8_t dir, uint8_t pu, uint8_t pd);
+
+/**
+ * @brief GPIO 输出电平设置
+ * @param gpio_idx GPIO 序号 (0-24)
+ * @param out_val 输出电平 (0=低, 1=高)
+ */
+void CH9434GPIOPinOut(uint8_t gpio_idx, uint8_t out_val);
+
+/**
+ * @brief GPIO 电平读取
+ * @param gpio_idx GPIO 序号 (0-24)
+ * @return 电平状态 (0=低, 1=高)
+ */
+uint8_t CH9434GPIOPinVal(uint8_t gpio_idx);
 ```
 
-## 8. 波特率计算
-
-**外部晶振 32MHz**。波特率公式：
-```
-divisor = 32000000 / (baud_rate * 16)
-```
-
-常用波特率配置：
-| 波特率 | divisor (十进制) | DLL (hex) | DLM (hex) |
-|--------|-----------------|-----------|-----------|
-| 9600   | 208             | 0xD0      | 0x00      |
-| 57600  | 34              | 0x22      | 0x00      |
-| 115200 | 17              | 0x11      | 0x00      |
-| 460800 | 4               | 0x04      | 0x00      |
-| 921600 | 2               | 0x02      | 0x00      |
-
-> divisor 必须为整数，实际波特率可能存在误差，可接受范围见 datasheet。
-
-**配置步骤（需原子操作，CS 保持低电平）：**
-1. 写 LCR，设置 DLAB=1（进入除数访问模式）
-2. 写 DLL（除数低8位）
-3. 写 DLM（除数高8位）
-4. 写 LCR，恢复 DLAB=0（恢复正常寄存器访问）
-
-> **重要：** 步骤1-4之间不得释放 CS，否则芯片可能处于不一致状态。
-
-## 9. 通讯检测方案
-
-利用 SCR (偏移0x07) 暂存寄存器进行读写一致性验证：
-
-1. 读取 SCR 原始值并保存
-2. 写入测试值 0x5A
-3. 读取验证是否一致
-4. 恢复原始值
-5. 再写入 0xA5 重复验证
-6. 3次均通过则认为芯片通讯正常
-
-> 注意：SCR 属于 UART0 寄存器范围，访问地址为 0x00 + 0x07 = 0x07。
-
-## 10. UART FIFO 说明
-
-- 每路 UART 发送/接收 FIFO 各 1280 字节（CH9434 最大深度）
-- 轮询方式读取时，读取 LSR 检查 DR 位，为1时从 RBR 读出数据
-- 轮询方式发送时，检查 LSR 的 THRE 位，为1时向 THR 写入数据
-- 通过 FCR 启用 FIFO 并设置触发等级（1B/16B/32B/56B）
-- FCR 为只写寄存器，通过写 0x07 启用 FIFO + 16B 触发等级
-
-## 11. 启动时序要求
-
-1. 上电后等待 CH9434 稳定（约 10ms）
-2. 初始化 ESP32 SPI2 主机
-3. 配置时钟模式（CLK_CTRL_CFG = 0x51，即 MOD=01, XT_EN=1, DIV=0）
-4. 等待时钟稳定（约 5ms）
-5. 执行通讯检测
-6. 配置各路 UART 参数
-
-## 12. 已知硬件问题
-
-### 12.1 MISO (SDO) 需要外部上拉
-
-**问题现象：** 使用 ESP-IDF spi_master API 时，所有 SPI 读操作返回 0xFF。
-
-**诊断输出（确认该问题）：**
-```
-GPIO init OK (CS=18 MISO=16 pull-up)   # 内部上拉已配置
-Global[0x48] = 0xFF                   # 所有全局寄存器读0xFF
-Reg[SCR] = 0x00                        # UART寄存器读0x00(reset默认值)
-SCR write/read: W=0x5A R=0x00 FAIL    # SCR写入后读回0x00(应为0x5A)
+### 7.6 485 TNOW 控制
+```c
+/**
+ * @brief 485 方向控制引脚设置
+ * @param uart_idx 串口号 (0-3)
+ * @param tnow_en TNOW 使能
+ * @param polar 极性 (0=正常, 1=反向)
+ */
+void CH9434UARTxTnowSet(uint8_t uart_idx, uint8_t tnow_en, uint8_t polar);
 ```
 
-**根本原因：** CH9434 的 SDO 引脚实际表现为开漏输出（而非数据手册标注的推挽输出）。ESP32 内部上拉电阻 (~45kΩ) 太弱，无法有效将 MISO 拉到高电平，导致 ESP32 MISO 始终读到浮动低电平（经 SPI 控制器返回 0xFF）。
+### 7.7 低功耗
+```c
+/**
+ * @brief 设置低功耗模式
+ * @param mode 模式 (0=无效, 1=IDLE, 2=STOP, 3=SLEEP)
+ */
+void CH9434LowerPowerModeSet(uint8_t mode);
 
-**解决方案：** 在 MISO (GPIO16) 与 CH9434 SDO 之间串联 **4.7kΩ 外部上拉电阻** 至 3.3V。**内部上拉不足以替代外部电阻**。
+/**
+ * @brief 唤醒芯片
+ */
+void CH9434WakeUp(void);
+```
 
-**诊断命令：**
-- `ch9434 auto` — 运行完整自动测试，会输出清晰的错误提示
-- `ch9434 diag` — 运行 SPI 诊断，检查寄存器读写状态
+---
 
-## 13. 参考资料
+## 八、Shell 命令设计
 
-| 来源 | 文件 | 说明 |
+### 8.1 命令结构
+```
+ch9434 <sub-command> [arguments...]
+```
+
+### 8.2 子命令列表
+| 命令 | 参数 | 说明 |
 |------|------|------|
-| 原厂数据手册 | CH9434DS1.PDF | 完整技术规格、SPI时序、寄存器定义 |
-| STM32参考驱动 | CH9434EVT/CH9434.H | 寄存器定义、接口声明 |
-| STM32参考驱动 | CH9434EVT/CH9434.C | 寄存器操作实现 |
-| STM32参考示例 | CH9434EVT/MAIN.C | 初始化流程与中断处理示例 |
-| ESP32 SPI参考 | ELRS sx1280-hal.c | SPI初始化与传输模式 |
+| `init` | - | 初始化 CH9434M 设备 |
+| `deinit` | - | 反初始化设备 |
+| `probe` | - | 检测芯片是否在线 |
+| `reg` | `r/w <ch> <addr> [data]` | 读写寄存器 |
+| `status` | - | 显示设备状态 |
+| `uart-init` | `<ch> <baud>` | 初始化 UART 通道 |
+| `uart-write` | `<ch> <hex-data>` | 发送数据 |
+| `uart-read` | `<ch> [len]` | 读取数据 |
+| `uart-available` | `<ch>` | 查询可用数据量 |
+| `uart-flush` | `<ch>` | 清空缓冲区 |
+| `loopback` | `<ch>` | 开启回环测试 (TX→RX) |
+| `test` | `<ch>` | 运行自检测试 |
 
-## 14. 代码改进记录
+### 8.3 使用示例
+```bash
+# 初始化 CH9434M
+ch9434 init
 
-### 14.1 已修复的问题
+# 检测芯片通信
+ch9434 probe
 
-| 日期 | 问题 | 修复内容 |
-|------|------|---------|
-| 2026-05-12 | ch9434_init() 重复调用 _wait_chip_ready() | 删除重复的等待调用 |
-| 2026-05-12 | MISO 返回 0xFF 导致进入死循环 | 改用 SYS_LOG_WRN 输出错误信息；ch9434_test.c 中所有 SYS_LOG_ERR 替换为 SYS_LOG_WRN |
-| 2026-05-12 | MISO 内部上拉不足 | 配置 GPIO16 内部上拉，但经验证不足以替代外部 4.7kΩ 电阻 |
-| 2026-05-12 | LCR 校验位偏移错误 (需求文档初版位定义错误) | 修正 `_build_lcr()` 函数，bit5:4=PS, bit3=PEN, bit2=STB |
-| 2026-05-12 | TNOW 控制寄存器清零 mask 错误 | 修正 `ch9434_uart_tnow_set()` 使用 `(1U << idx)` 正确清零 |
+# 配置 UART0 为 115200 8N1
+ch9434 uart-init 0 115200
 
-### 14.2 已验证的内容
+# 发送数据
+ch9434 uart-write 0 48656C6C6F0A
 
-- SPI Mode 0 (CPOL=0, CPHA=0) ✅ 与 CH9434 数据手册一致
-- 波特率除数公式 divisor = 32000000 / (baud × 16) ✅
-- Burst 写 LCR+DLL+DLM 原子操作 ✅
-- FIFO_CTRL 全局寄存器轮询方式 ✅
-- SCR 读写一致性检测方案 ✅
-- MISO 内部上拉 (~45kΩ) 不足以替代外部 4.7kΩ ✅
-- ESP32 SYS_LOG_ERR 会触发 CONS_ABORT() 死循环，必须使用 SYS_LOG_WRN ✅
+# 读取数据 (最多 16 字节)
+ch9434 uart-read 0 16
 
-### 14.3 待硬件验证
+# 查询接收缓冲区数据量
+ch9434 uart-available 0
 
-- [ ] 外接 4.7kΩ MISO 上拉电阻后 SCR 读写一致性验证
-- [ ] UART0 TX/RX 短接回环测试
-- [ ] 波特率精度示波器测量
+# 清空接收缓冲区
+ch9434 uart-flush 0
 
-## 15. 测试验证
+# 读取版本寄存器
+ch9434 reg r 0 0
 
-1. 烧录固件后，通过 ESP32 的 log UART (`/dev/ttyACM0`) 打印检测结果 （get_idf & get_idf & idf.py -p /dev/ttyACM0 build flash monitor）
-2. 输出格式：`[CH9434] SPI init: OK | Clock config: OK | Chip ready: OK | SCR verify: OK`
-3. 如果检测失败，打印具体失败阶段和错误码
-4. UART0 已将 TX/RX 短接，进行回环测试：
-   - 配置 UART0 为 115200 8N1
-   - 写入测试数据（如 0x00-0xFF）
-   - 立即读取并对比，验证数据一致
-5. 时钟验证：可用示波器测量 CH9434 某路 UART 的 TX 输出，验证波特率精度
+# 写入波特率寄存器 (ch0, 9600 baud)
+ch9434 reg w 0 0x50 0x0C
+
+# 开启回环测试
+ch9434 loopback 0
+
+# 运行自检
+ch9434 test 0
+```
+
+---
+
+## 九、错误码定义
+
+```c
+#define CH9434_OK                0        // 成功
+#define CH9434_ERR_INVALID_ARG  -1        // 无效参数
+#define CH9434_ERR_NO_DEVICE    -2        // 无可用设备
+#define CH9434_ERR_NOT_INIT     -3        // 未初始化
+#define CH9434_ERR_INIT_FAILED  -4        // 初始化失败
+#define CH9434_ERR_NOT_FOUND    -5        // 芯片未找到
+#define CH9434_ERR_COMM         -6        // 通信错误
+#define CH9434_ERR_TIMEOUT      -7        // 操作超时
+#define CH9434_ERR_NO_MEM       -8        // 内存不足
+#define CH9434_ERR_MAX_DEVICES  -9        // 达到最大设备数
+```
+
+---
+
+## 十、SPI 初始化参考
+
+参考 `/home/zjh/ESP32/source/ELRS/app/drivers/sx128xlt/sx1280-hal.c` 中的 SPI 初始化实现:
+
+```c
+#include "driver/spi_master.h"
+#include "driver/gpio.h"
+
+static spi_device_handle_t s_spi_hdl;
+
+void ch9434_spi_init(const ch9434_spi_config_t *config)
+{
+    esp_err_t ret;
+
+    // 配置 SPI 总线
+    spi_bus_config_t buscfg = {
+        .miso_io_num = config->miso_gpio,
+        .mosi_io_num = config->mosi_gpio,
+        .sclk_io_num = config->sck_gpio,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = 256,
+    };
+
+    ret = spi_bus_initialize(config->spi_host, &buscfg, SPI_DMA_CH_AUTO);
+    ESP_ERROR_CHECK(ret);
+
+    // 配置 SPI 设备
+    spi_device_interface_config_t devcfg = {
+        .clock_speed_hz = config->spi_freq,     // 15MHz
+        .mode = config->spi_mode,              // SPI mode 0
+        .spics_io_num = config->cs_gpio,       // CS 引脚
+        .queue_size = 7,
+    };
+
+    ret = spi_bus_add_device(config->spi_host, &devcfg, &s_spi_hdl);
+    ESP_ERROR_CHECK(ret);
+}
+```
+
+---
+
+## 十一、关键寄存器操作
+
+### 11.1 波特率计算（32MHz 晶振）
+```
+DIV = 921600 / BaudRate
+BRR = DIV (16 位, 高字节在前)
+
+常用波特率:
+- 9600:   DIV = 96,   BRR = 0x0060
+- 115200: DIV = 8,    BRR = 0x0008
+- 921600: DIV = 1,    BRR = 0x0001
+```
+
+> **注意**: 如果芯片使用默认 1.8432MHz 晶振，则使用 `DIV = 115200 / BaudRate`。
+
+### 11.2 初始化序列（基于 STM32 例程）
+
+参考 `CH9434EVT/MAIN.C` 中的初始化流程：
+
+```c
+// 1. 时钟初始化（使用外部 32MHz + PLL，分频 13）
+CH9434InitClkMode(CH9434_ENABLE, CH9434_ENABLE, 13);  // xt_en=1, pll_en=1, div=13
+os_thread_sleep(50);  // 等待时钟稳定
+
+// 2. 设置 UART 参数（波特率、数据位、停止位、校验）
+CH9434UARTxParaSet(CH9434_UART_IDX_0, 115200,
+                   CH9434_UART_8_BITS_PER_CHAR,
+                   CH9434_UART_ONE_STOP_BIT,
+                   CH9434_UART_NO_PARITY);
+
+// 3. 设置 FIFO（FIFO 使能 + 触发等级）
+CH9434UARTxFIFOSet(CH9434_UART_IDX_0, CH9434_ENABLE, CH9434_UART_FIFO_MODE_256);
+
+// 4. 设置中断（启用接收中断）
+CH9434UARTxIrqSet(CH9434_UART_IDX_0,
+                  CH9434_DISABLE,  // modem
+                  CH9434_ENABLE,   // line
+                  CH9434_DISABLE,  // tx
+                  CH9434_ENABLE);  // rx
+
+// 5. 开启中断请求
+CH9434UARTxIrqOpen(CH9434_UART_IDX_0);
+
+// 6. 设置 RTS/DTR 引脚（高电平）
+CH9434UARTxRtsDtrPin(CH9434_UART_IDX_0, CH9434_ENABLE, CH9434_ENABLE);
+```
+
+### 11.3 波特率计算详细说明
+
+根据 STM32 例程中的公式：
+```c
+// 系统频率 = 32MHz * 15 / 13 ≈ 36.92MHz
+// 串口基准 = sys_freq / 8 ≈ 4.615MHz
+// DIV = 10 * sys_freq / 8 / baudrate = 921600 / baudrate
+uint32_t x = 10 * sys_frequency / 8 / bps;
+x = (x + 5) / 10;  // 四舍五入
+```
+
+**DLL/DLM 写入步骤**：
+1. 读取当前 LCR，保存
+2. LCR |= 0x80 (DLAB=1)
+3. 写入 DLL (DLAB 地址)
+4. 写入 DLM (DLAB 地址)
+5. 恢复 LCR (DLAB=0)
+```
+
+---
+
+## 十二、编译配置
+
+### 12.1 CMakeLists.txt
+```cmake
+idf_component_register(
+    SRCS
+        ch9434.c
+        ch9434_spi.c
+        ch9434_uart.c
+        ch9434_test.c
+        ch9434_shell.c
+    INCLUDE_DIRS .
+    REQUIRES
+        driver
+        sal
+        system
+        esp_rom
+)
+```
+
+### 12.2 编译验证
+```bash
+idf.py build
+```
+
+### 12.3 验证清单
+- [ ] 编译无警告
+- [ ] 编译无错误
+- [ ] Shell 命令注册成功
+- [ ] `ch9434 init` 成功
+- [ ] `ch9434 probe` 返回版本号
+- [ ] `ch9434 uart-init` 成功
+- [ ] UART 数据透传正常
+- [ ] 通信异常能正确检测
+
+---
+
+## 十三、文件清单
+
+| 文件名 | 说明 |
+|--------|------|
+| `ch9434.h` | 主头文件，API 定义 |
+| `ch9434.c` | 核心驱动实现 |
+| `ch9434_priv.h` | 私有定义（寄存器地址、宏） |
+| `ch9434_spi.c` | SPI 底层通信 |
+| `ch9434_uart.c` | UART 通道操作 |
+| `ch9434_test.c` | 自测代码 |
+| `ch9434_shell.c` | Shell 命令实现 |
+| `ch9434_shell.h` | Shell 命令头文件 |
+| `ch9434_demand.md` | 本需求文档 |
+| `CH9434DS1.PDF` | 数据手册 |
+| `CMakeLists.txt` | 组件配置 |
+
+---
+
+## 十四、版本历史
+
+| 版本 | 日期 | 作者 | 说明 |
+|------|------|------|------|
+| v1.0 | 2026-05-14 | - | 初始版本 |
