@@ -14,6 +14,7 @@
 #include "shell/sh.h"
 #include "sh_vset.h"
 #include "sys_log.h"
+#include "drivers/data_port/ch9434/ch9434_port.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +35,9 @@ static uint8_t s_uart_ch = 0;
 
 /** @brief 当前波特率 */
 static uint32_t s_baudrate = 115200;
+
+/** @brief 当前 sb_data_port 指针 */
+static sb_data_port_t *s_port = NULL;
 
 /** @brief 解析用的数值变量 */
 static uint32_t s_value = 0;
@@ -63,6 +67,15 @@ SH_CMD_FN(cmd_uart_flush);    /* 清空接收缓冲区 */
 SH_CMD_FN(cmd_loopback); /* 开启回环测试 */
 SH_CMD_FN(cmd_test);     /* 运行自检测试 */
 
+/* sb_data_port 测试命令 */
+SH_CMD_FN(cmd_port_bind);    /* 绑定端口到 sb_data_port */
+SH_CMD_FN(cmd_port_unbind);  /* 解绑端口 */
+SH_CMD_FN(cmd_port_start);   /* 启动端口 */
+SH_CMD_FN(cmd_port_stop);    /* 停止端口 */
+SH_CMD_FN(cmd_port_write);   /* 通过 sb_data_port 发送数据 */
+SH_CMD_FN(cmd_port_read);    /* 通过 sb_data_port 读取数据 */
+SH_CMD_FN(cmd_port_status);  /* 显示端口状态 */
+
 /* ============================================================================
  * 子命令定义
  * ============================================================================ */
@@ -83,6 +96,14 @@ SH_DEF_SUB_CMD(
     SH_SETUP_CMD("uart-flush", "清空接收缓冲区 <ch>", cmd_uart_flush, NULL),
     SH_SETUP_CMD("loopback",   "开启回环测试 <ch>", cmd_loopback, NULL),
     SH_SETUP_CMD("test",       "运行自检测试 <ch>", cmd_test, NULL),
+    /* sb_data_port 端口测试命令 */
+    SH_SETUP_CMD("port-bind",   "绑定端口 <ch> <baud> [buffer_size=1024] [frame_ms=0]", cmd_port_bind, NULL),
+    SH_SETUP_CMD("port-unbind", "解绑端口", cmd_port_unbind, NULL),
+    SH_SETUP_CMD("port-start",  "启动端口", cmd_port_start, NULL),
+    SH_SETUP_CMD("port-stop",   "停止端口", cmd_port_stop, NULL),
+    SH_SETUP_CMD("port-write",  "通过端口发送 <hex-data>", cmd_port_write, NULL),
+    SH_SETUP_CMD("port-read",   "通过端口读取 [len=16]", cmd_port_read, NULL),
+    SH_SETUP_CMD("port-status", "显示端口状态", cmd_port_status, NULL),
 );
 
 /* 主命令定义 */
@@ -596,6 +617,223 @@ SH_CMD_FN(cmd_test)
     }
 
     return ret;
+}
+
+/* ============================================================================
+ * sb_data_port 端口测试命令
+ * ============================================================================ */
+
+/* port-bind <ch> <baud> [buffer_size=1024] [frame_ms=0] */
+SH_CMD_FN(cmd_port_bind)
+{
+    ch9434_device_t *device = _get_device();
+    if (!device || !device->is_initialized) {
+        sh_echo(sh_hdl, "Device not initialized, run 'ch9434 init' first\r\n");
+        return CH9434_ERR_NOT_INIT;
+    }
+
+    /* 解析参数 */
+    uint8_t ch = 0;
+    uint32_t baud = 115200;
+    uint16_t buffer_size = 1024;
+    uint8_t frame_ms = 0;
+
+    if (argc >= 1) {
+        if (_parse_value(&argv[0]) == 0) ch = s_value & 0x03;
+    }
+    if (argc >= 2) {
+        if (_parse_value(&argv[1]) == 0) baud = s_value;
+    }
+    if (argc >= 3) {
+        if (_parse_value(&argv[2]) == 0) buffer_size = s_value & 0xFFFF;
+    }
+    if (argc >= 4) {
+        if (_parse_value(&argv[3]) == 0) frame_ms = s_value & 0xFF;
+    }
+
+    /* 如果已绑定，先解绑 */
+    if (s_port != NULL) {
+        sb_ch9434_port_unbind(s_port);
+        s_port = NULL;
+    }
+
+    /* 初始化端口层 */
+    sb_ch9434_port_init();
+
+    /* 绑定端口 */
+    s_port = sb_ch9434_port_bind(device, ch, baud, buffer_size, frame_ms, NULL);
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "Port bind failed\r\n");
+        return -1;
+    }
+
+    s_uart_ch = ch;
+    s_baudrate = baud;
+    sh_echo(sh_hdl, "Port bound: ch=%d, baud=%lu, buffer=%d, frame_ms=%d\r\n",
+            ch, (unsigned long)baud, buffer_size, frame_ms);
+
+    return 0;
+}
+
+/* port-unbind */
+SH_CMD_FN(cmd_port_unbind)
+{
+    (void)argc;
+    (void)argv;
+
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "No port bound\r\n");
+        return 0;
+    }
+
+    sb_ch9434_port_unbind(s_port);
+    s_port = NULL;
+    sh_echo(sh_hdl, "Port unbound\r\n");
+
+    return 0;
+}
+
+/* port-start */
+SH_CMD_FN(cmd_port_start)
+{
+    (void)argc;
+    (void)argv;
+
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "No port bound, run 'ch9434 port-bind' first\r\n");
+        return -1;
+    }
+
+    int ret = sb_data_port_start(s_port);
+    if (ret == 0) {
+        sh_echo(sh_hdl, "Port started\r\n");
+    } else {
+        sh_echo(sh_hdl, "Port start failed: %d\r\n", ret);
+    }
+
+    return ret;
+}
+
+/* port-stop */
+SH_CMD_FN(cmd_port_stop)
+{
+    (void)argc;
+    (void)argv;
+
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "No port bound\r\n");
+        return 0;
+    }
+
+    int ret = sb_data_port_stop(s_port);
+    if (ret == 0) {
+        sh_echo(sh_hdl, "Port stopped\r\n");
+    } else {
+        sh_echo(sh_hdl, "Port stop failed: %d\r\n", ret);
+    }
+
+    return ret;
+}
+
+/* port-write <hex-data> */
+SH_CMD_FN(cmd_port_write)
+{
+    if (argc < 1) {
+        sh_echo(sh_hdl, "Usage: port-write <hex-data>\r\n");
+        return -1;
+    }
+
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "No port bound\r\n");
+        return -1;
+    }
+
+    /* 解析十六进制数据 */
+    const char *hex_str = argv[0];
+    uint8_t data[256] = {0};
+    int data_len = 0;
+
+    size_t hex_len = strlen(hex_str);
+    for (size_t i = 0; i + 1 < hex_len && data_len < (int)sizeof(data); i += 2) {
+        char byte_str[3] = {hex_str[i], hex_str[i + 1], '\0'};
+        data[data_len++] = (uint8_t)strtol(byte_str, NULL, 16);
+    }
+
+    int ret = sb_data_port_write(s_port, data, data_len, 100);
+    if (ret >= 0) {
+        sh_echo(sh_hdl, "Port wrote %d bytes\r\n", ret);
+    } else {
+        sh_echo(sh_hdl, "Port write failed: %d\r\n", ret);
+    }
+
+    return ret >= 0 ? 0 : ret;
+}
+
+/* port-read [len=16] */
+SH_CMD_FN(cmd_port_read)
+{
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "No port bound\r\n");
+        return -1;
+    }
+
+    /* 解析读取长度 */
+    uint32_t read_len = 16;
+    if (argc >= 1) {
+        if (_parse_value(&argv[0]) == 0) read_len = s_value & 0xFF;
+    }
+
+    /* 检查可用数据量 */
+    uint32_t available = sb_data_port_get_rx_length(s_port);
+    if (available == 0) {
+        sh_echo(sh_hdl, "No data available\r\n");
+        return 0;
+    }
+
+    /* 限制读取长度 */
+    if (read_len > available) {
+        read_len = available;
+    }
+
+    /* 读取数据 */
+    uint8_t buf[256] = {0};
+    int ret = sb_data_port_read(s_port, buf, read_len, 100);
+
+    if (ret > 0) {
+        sh_echo(sh_hdl, "Port read %d bytes: ", ret);
+        for (int i = 0; i < ret; i++) {
+            sh_echo(sh_hdl, "%02X ", buf[i]);
+        }
+        sh_echo(sh_hdl, "\r\n");
+    } else {
+        sh_echo(sh_hdl, "Port read failed: %d\r\n", ret);
+    }
+
+    return ret >= 0 ? 0 : ret;
+}
+
+/* port-status */
+SH_CMD_FN(cmd_port_status)
+{
+    (void)argc;
+    (void)argv;
+
+    if (s_port == NULL) {
+        sh_echo(sh_hdl, "No port bound\r\n");
+        return 0;
+    }
+
+    bool started = sb_data_port_is_started(s_port);
+    uint32_t rx_len = sb_data_port_get_rx_length(s_port);
+
+    sh_echo(sh_hdl, "+--- CH9434 Port Status ---\r\n");
+    sh_echo(sh_hdl, "| Started:      %s\r\n", started ? "Yes" : "No");
+    sh_echo(sh_hdl, "| UART channel: %d\r\n", s_uart_ch);
+    sh_echo(sh_hdl, "| Baudrate:     %lu\r\n", (unsigned long)s_baudrate);
+    sh_echo(sh_hdl, "| RX available: %lu\r\n", (unsigned long)rx_len);
+    sh_echo(sh_hdl, "+----------------------\r\n");
+
+    return 0;
 }
 
 /* ============================================================================

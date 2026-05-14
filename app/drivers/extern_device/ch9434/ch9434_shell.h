@@ -7,7 +7,7 @@
 
 #pragma once
 
-/* ch9434.h 包含 extern "C" 可能导致 shell 宏在 C++ 环境下解析问题 */
+#include "ch9434.h"
 
 /**
  * @brief 注册 CH9434 Shell 命令

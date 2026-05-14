@@ -782,18 +782,31 @@ ch9434 <sub-command> [arguments...]
 ### 8.2 子命令列表
 | 命令 | 参数 | 说明 |
 |------|------|------|
+| 设备管理 | | |
 | `init` | - | 初始化 CH9434M 设备 |
 | `deinit` | - | 反初始化设备 |
 | `probe` | - | 检测芯片是否在线 |
-| `reg` | `r/w <ch> <addr> [data]` | 读写寄存器 |
+| 寄存器操作 | | |
+| `reg-r` | `<ch> <addr>` | 读取寄存器 |
+| `reg-w` | `<ch> <addr> <data>` | 写入寄存器 |
 | `status` | - | 显示设备状态 |
+| UART 操作 | | |
 | `uart-init` | `<ch> <baud>` | 初始化 UART 通道 |
 | `uart-write` | `<ch> <hex-data>` | 发送数据 |
 | `uart-read` | `<ch> [len]` | 读取数据 |
-| `uart-available` | `<ch>` | 查询可用数据量 |
+| `uart-avail` | `<ch>` | 查询可用数据量 |
 | `uart-flush` | `<ch>` | 清空缓冲区 |
+| 测试命令 | | |
 | `loopback` | `<ch>` | 开启回环测试 (TX→RX) |
 | `test` | `<ch>` | 运行自检测试 |
+| sb_data_port 端口测试 | | |
+| `port-bind` | `<ch> <baud> [buffer_size] [frame_ms]` | 绑定端口到 sb_data_port |
+| `port-unbind` | - | 解绑端口 |
+| `port-start` | - | 启动端口 |
+| `port-stop` | - | 停止端口 |
+| `port-write` | `<hex-data>` | 通过端口发送数据 |
+| `port-read` | `[len]` | 通过端口读取数据 |
+| `port-status` | - | 显示端口状态 |
 
 ### 8.3 使用示例
 ```bash
@@ -829,6 +842,16 @@ ch9434 loopback 0
 
 # 运行自检
 ch9434 test 0
+
+# sb_data_port 端口测试流程
+ch9434 init                         # 初始化设备
+ch9434 port-bind 0 115200 1024 0    # 绑定 UART0 (115200, 1KB buffer, 流模式)
+ch9434 port-start                  # 启动端口
+ch9434 port-write 48656C6C6F0A      # 通过端口发送数据
+ch9434 port-read 16                # 通过端口读取数据 (最多16字节)
+ch9434 port-status                  # 查看端口状态
+ch9434 port-stop                   # 停止端口
+ch9434 port-unbind                  # 解绑端口
 ```
 
 ---
@@ -997,6 +1020,345 @@ idf.py build
 
 ---
 
+## 十四、sb_data_port 接口适配
+
+### 14.1 概述
+在 `app/drivers/data_port/ch9434/` 目录下实现 `sb_data_port.c` 接口适配，使 CH9434 UART 通道可以无缝接入系统的统一数据端口框架。
+
+参考 `app/drivers/data_port/uart/uart_port.c` 的实现模式。
+
+### 14.2 文件结构
+```
+app/drivers/data_port/
+├── ch9434/
+│   ├── ch9434_port.h           # 端口头文件
+│   └── ch9434_port.c           # 端口实现
+└── ...
+
+各子目录 CMakeLists.txt 需添加:
+    ch9434_port.c
+```
+
+### 14.3 接口定义
+
+#### 14.3.1 端口配置结构
+```c
+typedef struct {
+    ch9434_device_t *device;      // CH9434 设备指针
+    uint8_t uart_ch;             // UART 通道号 (0-3)
+    uint32_t baudrate;           // 波特率
+    uint8_t data_bits;           // 数据位
+    uint8_t stop_bits;           // 停止位
+    uint8_t parity;              // 校验位
+    uint16_t buffer_size;        // 接收缓冲区大小
+    uint8_t frame_ms;            // 帧超时 (0=流模式)
+    os_work_t *rx_resume_work;  // 接收唤醒工作项
+} ch9434_port_config_t;
+```
+
+#### 14.3.2 端口数据结构
+```c
+typedef struct {
+    /* 基础端口 */
+    sb_data_port_t port;
+
+    /* CH9434 相关 */
+    ch9434_device_t *device;    // CH9434 设备指针
+    uint8_t uart_ch;             // UART 通道号
+
+    /* 配置 */
+    ch9434_port_config_t config;
+
+    /* 接收相关 */
+    os_thread_t rx_thread;      // 接收线程
+    bool rx_thread_running;     // 线程运行标志
+    union {
+        os_pipe_t rx_pipe;       // 流模式管道
+        os_fifo_t rx_fifo;      // 帧模式 FIFO
+    };
+    uint16_t buffer_size;
+    uint16_t buffer_used;
+    uint8_t frame_ms;
+
+    /* 同步 */
+    os_work_t *rx_resume_work;  // 接收唤醒工作项
+} ch9434_port_data_t;
+```
+
+### 14.4 vtable 接口实现
+
+参考 `uart_port.c` 实现以下接口:
+
+#### 14.4.1 start - 启动端口
+```c
+static int _ch9434_port_start(sb_data_port_t *port)
+{
+    ch9434_port_data_t *port_data = port->data;
+
+    // 1. 初始化 CH9434 设备（如未初始化）
+    if (!ch9434_is_initialized(port_data->device)) {
+        // 初始化 SPI 总线和设备
+    }
+
+    // 2. 配置 UART 参数
+    ch9434_uart_config(port_data->device, port_data->uart_ch,
+                       &port_data->config.uart_config);
+
+    // 3. 创建接收缓冲区
+    if (port_data->frame_ms == 0) {
+        os_pipe_create(&port_data->rx_pipe, port_data->buffer_size);
+        os_pipe_regist(&port_data->rx_pipe, port_data->rx_resume_work, 0);
+    } else {
+        os_fifo_q_create(&port_data->rx_fifo);
+        os_fifo_q_regist(&port_data->rx_fifo, port_data->rx_resume_work, 0);
+    }
+
+    // 4. 启动接收线程
+    os_thread_create(&port_data->rx_thread, "ch9434_rx",
+                     _ch9434_rx_thread, port, 4096, OS_PRIORITY_NORMAL);
+
+    return 0;
+}
+```
+
+#### 14.4.2 stop - 停止端口
+```c
+static int _ch9434_port_stop(sb_data_port_t *port)
+{
+    ch9434_port_data_t *port_data = port->data;
+
+    // 1. 停止接收线程
+    if (os_thread_is_valid(&port_data->rx_thread)) {
+        port_data->rx_thread_running = false;
+        os_thread_delete(&port_data->rx_thread);
+    }
+
+    // 2. 释放接收缓冲区
+    if (port_data->frame_ms == 0) {
+        os_pipe_delete(&port_data->rx_pipe);
+    } else {
+        os_fifo_q_delete(&port_data->rx_fifo);
+    }
+
+    // 3. 禁用 UART 通道
+    ch9434_uart_enable(port_data->device, port_data->uart_ch, false);
+
+    return 0;
+}
+```
+
+#### 14.4.3 write - 发送数据
+```c
+static int _ch9434_port_write(sb_data_port_t *port, const void *data, uint32_t size)
+{
+    ch9434_port_data_t *port_data = port->data;
+
+    // 调用 CH9434 UART 发送接口
+    return ch9434_uart_write(port_data->device, port_data->uart_ch,
+                              (const uint8_t *)data, size);
+}
+```
+
+#### 14.4.4 read - 接收数据
+```c
+static int _ch9434_port_read(sb_data_port_t *port, void *buffer, uint32_t length)
+{
+    ch9434_port_data_t *port_data = port->data;
+
+    if (port_data->frame_ms == 0) {
+        // 流模式：从管道读取
+        return os_pipe_fifo_read(&port_data->rx_pipe, buffer, length);
+    } else {
+        // 帧模式：从 FIFO 取出一帧
+        __fifo_data_t *fifo_data = os_fifo_take(&port_data->rx_fifo, 0);
+        if (fifo_data) {
+            uint32_t copy_len = length < fifo_data->size ? length : fifo_data->size;
+            memcpy(buffer, fifo_data->data, copy_len);
+            os_fifo_free(fifo_data);
+
+            os_scheduler_suspend();
+            port_data->buffer_used -= (copy_len + sizeof(__fifo_data_t->size));
+            os_scheduler_resume();
+
+            return copy_len;
+        }
+        return 0;
+    }
+}
+```
+
+#### 14.4.5 is_started - 检查端口状态
+```c
+static bool _ch9434_port_is_start(sb_data_port_t *port)
+{
+    ch9434_port_data_t *port_data = port->data;
+
+    if (port_data->frame_ms == 0) {
+        return os_pipe_is_valid(&port_data->rx_pipe);
+    } else {
+        return os_fifo_q_is_valid(&port_data->rx_fifo);
+    }
+}
+```
+
+#### 14.4.6 get_rx_length - 获取接收长度
+```c
+static uint32_t _ch9434_port_get_rx_length(sb_data_port_t *port)
+{
+    ch9434_port_data_t *port_data = port->data;
+
+    if (port_data->frame_ms == 0) {
+        return os_pipe_get_valid_size(&port_data->rx_pipe);
+    } else {
+        __fifo_data_t *fifo_data = os_fifo_peek_head(&port_data->rx_fifo);
+        if (fifo_data) {
+            return fifo_data->size;
+        }
+        return 0;
+    }
+}
+```
+
+### 14.5 接收线程实现
+
+```c
+static void _ch9434_rx_thread(void *params)
+{
+    sb_data_port_t *port = (sb_data_port_t *)params;
+    ch9434_port_data_t *port_data = port->data;
+
+    uint8_t tmp_buffer[256];
+    uint16_t recv_total = 0;
+    os_time_t rx_time = 0;
+
+    while (port_data->rx_thread_running) {
+        // 1. 查询接收 FIFO 长度
+        uint16_t rx_len = ch9434_uart_get_rx_fifo_len(
+            port_data->device, port_data->uart_ch);
+
+        if (rx_len > 0) {
+            // 2. 读取数据
+            uint16_t to_read = rx_len > sizeof(tmp_buffer) ?
+                               sizeof(tmp_buffer) : rx_len;
+
+            int ret = ch9434_uart_get_rx_fifo_data(
+                port_data->device, port_data->uart_ch,
+                tmp_buffer, to_read);
+
+            if (ret == 0 && to_read > 0) {
+                if (port_data->frame_ms == 0) {
+                    // 流模式：写入管道
+                    os_pipe_fifo_fill(&port_data->rx_pipe, tmp_buffer, to_read);
+                } else {
+                    // 帧模式：累积到临时缓冲区
+                    memcpy(&tmp_buffer[recv_total], tmp_buffer, to_read);
+                    recv_total += to_read;
+                    rx_time = os_get_sys_time();
+                }
+            }
+        }
+
+        // 3. 帧模式超时检测
+        if (port_data->frame_ms > 0 && recv_total > 0) {
+            if (os_get_sys_time() - rx_time >= port_data->frame_ms) {
+                // 封装一帧并放入 FIFO
+                __fifo_data_t *fifo_data = os_fifo_alloc(
+                    sizeof(__fifo_data_t) + recv_total);
+                if (fifo_data) {
+                    fifo_data->size = recv_total;
+                    memcpy(fifo_data->data, tmp_buffer, recv_total);
+                    os_fifo_put(&port_data->rx_fifo, fifo_data);
+
+                    os_scheduler_suspend();
+                    port_data->buffer_used +=
+                        recv_total + sizeof(__fifo_data_t->size);
+                    os_scheduler_resume();
+                }
+                recv_total = 0;
+            }
+        }
+
+        os_thread_sleep(1);
+    }
+}
+```
+
+### 14.6 绑定/解绑接口
+
+```c
+/**
+ * @brief 绑定 CH9434 端口到 sb_data_port
+ * @param device CH9434 设备指针
+ * @param uart_ch UART 通道号 (0-3)
+ * @param baudrate 波特率
+ * @param buffer_size 接收缓冲区大小
+ * @param frame_ms 帧超时 (0=流模式)
+ * @param rx_resume_work 接收唤醒工作项
+ * @return sb_data_port_t 指针
+ */
+sb_data_port_t* sb_ch9434_port_bind(ch9434_device_t *device,
+                                     uint8_t uart_ch,
+                                     uint32_t baudrate,
+                                     uint16_t buffer_size,
+                                     uint8_t frame_ms,
+                                     os_work_t *rx_resume_work);
+
+/**
+ * @brief 解绑 CH9434 端口
+ * @param port sb_data_port 指针
+ */
+void sb_ch9434_port_unbind(sb_data_port_t *port);
+```
+
+### 14.7 使用示例
+
+```c
+// 1. 初始化 CH9434
+ch9434_device_t *device = ch9434_manager_get_device(0);
+ch9434_init(device, &spi_config);
+ch9434_probe(device);
+
+// 2. 绑定 UART0 到 sb_data_port
+sb_data_port_t *port = sb_ch9434_port_bind(device, 0, 115200,
+                                            1024, 0, NULL);
+
+// 3. 启动端口
+sb_data_port_start(port);
+
+// 4. 使用统一接口发送/接收
+sb_data_port_write(port, data, size, 100);
+sb_data_port_read(port, buffer, sizeof(buffer), 100);
+
+// 5. 停止并解绑
+sb_data_port_stop(port);
+sb_ch9434_port_unbind(port);
+```
+
+### 14.8 vtable 定义
+
+```c
+static sb_data_port_vtable_t const s_ch9434_port_vtable = {
+    .start = _ch9434_port_start,
+    .stop = _ch9434_port_stop,
+    .write = _ch9434_port_write,
+    .read = _ch9434_port_read,
+    .is_started = _ch9434_port_is_start,
+    .get_rx_length = _ch9434_port_get_rx_length,
+};
+```
+
+### 14.9 与 UART 端口的对比
+
+| 功能 | UART 端口 | CH9434 端口 |
+|------|-----------|-------------|
+| 底层驱动 | ESP32 UART 硬件 | CH9434 SPI+UART |
+| 设备发现 | 自动安装驱动 | ch9434_probe() |
+| 数据获取 | UART 中断 | 轮询接收 FIFO |
+| 配置方式 | uart_port_initialize() | ch9434_uart_config() |
+| 端口数 | 3 | 每设备 4 路（多设备可扩展）|
+
+---
+
 ## 十三、文件清单
 
 | 文件名 | 说明 |
@@ -1013,10 +1375,32 @@ idf.py build
 | `CH9434DS1.PDF` | 数据手册 |
 | `CMakeLists.txt` | 组件配置 |
 
+**sb_data_port 适配层** (位于 `app/drivers/data_port/ch9434/`):
+| 文件名 | 说明 |
+|--------|------|
+| `ch9434_port.h` | 端口头文件 |
+| `ch9434_port.c` | 端口实现（实现 sb_data_port 接口） |
+
 ---
 
-## 十四、版本历史
+## 十五、版本历史
 
 | 版本 | 日期 | 作者 | 说明 |
 |------|------|------|------|
-| v1.0 | 2026-05-14 | - | 初始版本 |
+| v1.0 | 2026-05-14 | - | 初始版本 (V1.0 代码已完成: ch9434.h/c/priv.h/spi.c/uart.c/test.c/shell.c/shell.h) |
+| v1.1 | 2026-05-14 | - | 添加 sb_data_port 接口适配 (V1.1 代码已完成: ch9434_port.h/c) |
+
+### V1.0 代码完成清单
+- [x] `ch9434.h` - 主头文件，API 定义
+- [x] `ch9434.c` - 核心驱动实现 (设备管理器、寄存器读写、时钟初始化、统计信息)
+- [x] `ch9434_priv.h` - 私有定义 (寄存器地址、宏)
+- [x] `ch9434_spi.c` - SPI 底层通信
+- [x] `ch9434_uart.c` - UART 通道操作
+- [x] `ch9434_test.c` - 自测代码
+- [x] `ch9434_shell.c` - Shell 命令实现
+- [x] `ch9434_shell.h` - Shell 命令头文件
+- [x] `CMakeLists.txt` - 组件配置
+
+### V1.1 代码完成清单
+- [x] `ch9434_port.h` - 端口头文件
+- [x] `ch9434_port.c` - 端口实现 (实现 sb_data_port vtable 接口)

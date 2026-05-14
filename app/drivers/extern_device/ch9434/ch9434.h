@@ -466,6 +466,11 @@ void ch9434_inc_tx_count(ch9434_device_t *device, uint32_t count);
 void ch9434_reset_error_count(ch9434_device_t *device);
 
 /**
+ * @brief 增加错误计数 (内部使用)
+ */
+void ch9434_inc_error_count(ch9434_device_t *device);
+
+/**
  * @brief 寄存器读取 (内部使用)
  * @param device 设备实例
  * @param addr 寄存器地址
@@ -480,6 +485,24 @@ uint8_t ch9434_reg_read(ch9434_device_t *device, uint8_t addr);
  * @param data 写入的数据
  */
 void ch9434_reg_write(ch9434_device_t *device, uint8_t addr, uint8_t data);
+
+/**
+ * @brief 读取连续寄存器 (内部使用)
+ * @param device 设备实例
+ * @param addr 起始寄存器地址
+ * @param buf 数据缓冲区
+ * @param len 读取长度
+ */
+void ch9434_reg_read_n(ch9434_device_t *device, uint8_t addr, uint8_t *buf, uint16_t len);
+
+/**
+ * @brief 写入连续寄存器 (内部使用)
+ * @param device 设备实例
+ * @param addr 起始寄存器地址
+ * @param data 数据指针
+ * @param len 写入长度
+ */
+void ch9434_reg_write_n(ch9434_device_t *device, uint8_t addr, const uint8_t *data, uint16_t len);
 
 /* ============================================================================
  * 测试接口
