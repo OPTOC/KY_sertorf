@@ -28,6 +28,7 @@
 #include "drivers/extern_device/fz235/fz235_shell.h"
 #include "drivers/extern_device/ads/ads1115_shell.h"
 #include "drivers/extern_device/ch9434/ch9434.h"
+#include "drivers/extern_device/ch9434/ch9434_shell.h"
 #include "drivers/wotest/wotest.h"
 #include "drivers/wotest/wotest_shell.h"
 /* 通用模块 */

@@ -39,8 +39,8 @@ CH9434M 是南京沁恒微电子推出的一款 SPI 转四串口芯片，通过 
 |----------|---------|------|
 | GPIO17 | SPI_SCK (引脚3) | SPI 时钟 |
 | GPIO18 | SPI_CS (引脚6) | SPI 片选 |
-| GPIO15 | SPI_MOSI (引脚4) | SPI 主输出从输入 |
-| GPIO16 | SPI_MISO (引脚5) | SPI 主输入从输出 |
+| GPIO16 | SPI_MOSI (引脚4) | SPI 主输出从输入 |
+| GPIO15 | SPI_MISO (引脚5) | SPI 主输入从输出 |
 | - | INT# (引脚7) | 中断（可选，暂不使用） |
 | - | RST# (引脚8) | 复位（接上拉电阻） |
 | - | VCC (引脚1) | 3.3V |
@@ -60,7 +60,7 @@ CH9434M 是南京沁恒微电子推出的一款 SPI 转四串口芯片，通过 
 ### 2.3 SPI 配置参数
 ```c
 #define CH9434_SPI_HOST         SPI2_HOST      // 使用 SPI2
-#define CH9434_SPI_FREQ          15000000       // 15MHz (最大支持 15MHz)
+#define CH9434_SPI_FREQ          10000000       // 10MHZ   （太高会导致模块识别不到）
 #define CH9434_SPI_MODE          0              // SPI mode 0 (CPOL=0, CPHA=0)
 #define CH9434_SPI_BIT_ORDER     SPI_MASTER_BIT_MSB  // MSB first
 
@@ -961,7 +961,7 @@ x = (x + 5) / 10;  // 四舍五入
 ---
 
 ## 十二、编译配置
-
+    ***(详细模块代码实现参考CH9434EVT)
 ### 12.1 CMakeLists.txt
 ```cmake
 idf_component_register(
