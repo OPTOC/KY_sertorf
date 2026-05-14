@@ -42,7 +42,7 @@ static spi_device_interface_config_t s_spi_dev_cfg = {
     .clock_speed_hz = CH9434_DEFAULT_SPI_FREQ,
     .mode = CH9434_DEFAULT_SPI_MODE,
     .spics_io_num = -1,  /* CS 由软件控制 */
-    .queue_size = 7,
+    .queue_size = 20,
     .flags = SPI_DEVICE_NO_DUMMY,
 };
 
@@ -54,6 +54,9 @@ static bool s_spi_bus_initialized = false;
 
 /** @brief 当前设备的 CS GPIO 引脚 */
 static int s_cs_gpio = -1;
+
+/** @brief SPI 传输锁 (保护 spi_device_transmit) */
+static os_mutex_t s_spi_lock;
 
 /* ============================================================================
  * 内部函数声明
@@ -111,6 +114,8 @@ uint8_t ch9434_spi_transfer_byte(uint8_t tx_data)
         return 0xFF;
     }
 
+    os_mutex_lock(&s_spi_lock, OS_WAIT_FOREVER);
+
     spi_transaction_t t = {
         .flags = 0,
         .cmd = 0,
@@ -125,6 +130,8 @@ uint8_t ch9434_spi_transfer_byte(uint8_t tx_data)
 
     /* 参考 CH9434.C，在每个字节传输后插入 US 延时 */
     ch9434_us_delay();
+
+    os_mutex_unlock(&s_spi_lock);
 
     return tx_data;
 }
@@ -141,6 +148,7 @@ void ch9434_manager_init(void)
 
     memset(&s_manager, 0, sizeof(s_manager));
     os_mutex_create(&s_manager.lock);
+    os_mutex_create(&s_spi_lock);
     s_manager.sys_frequency = CH9434_SYS_FREQUENCY;
     s_manager.osc_xt_frequency = CH9434_DEFAULT_XT_FREQ;
     s_manager.is_initialized = true;
@@ -341,7 +349,7 @@ int ch9434_init(ch9434_device_t *device, const ch9434_spi_config_t *spi_config)
         .clock_speed_hz = spi_config->spi_freq ? spi_config->spi_freq : CH9434_DEFAULT_SPI_FREQ,
         .mode = spi_config->spi_mode < 4 ? spi_config->spi_mode : CH9434_DEFAULT_SPI_MODE,
         .spics_io_num = -1,  /* CS 由软件控制 */
-        .queue_size = 7,
+        .queue_size = 20,
         .flags = SPI_DEVICE_NO_DUMMY,
     };
 

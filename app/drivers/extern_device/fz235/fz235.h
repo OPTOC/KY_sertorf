@@ -87,12 +87,11 @@ typedef struct {
  * @brief 设备配置结构
  */
 typedef struct {
-    uint8_t uart_num;       /* UART端口号 (1, 2) */
-    uint32_t baudrate;      /* 波特率 */
-    int tx_pin;             /* 发送引脚 */
-    int rx_pin;             /* 接收引脚 */
-    uint16_t buffer_size;   /* 接收缓冲区大小 */
-    uint8_t frame_timeout_ms; /* 帧超时时间 */
+    uint8_t ch9434_device_id;       /* CH9434 设备 ID (0-1) */
+    uint8_t uart_ch;                 /* CH9434 UART 通道号 (0-3) */
+    uint32_t baudrate;               /* 波特率 (默认 9600) */
+    uint16_t buffer_size;            /* 接收缓冲区大小 */
+    uint8_t frame_timeout_ms;        /* 帧超时时间 (0=流模式) */
 } fz235_config_t;
 
 /* 前向声明 */

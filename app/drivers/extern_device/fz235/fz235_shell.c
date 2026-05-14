@@ -71,34 +71,40 @@ static fz235_device_t* _get_device_by_id(const char *id_str, sh_t *sh_hdl)
 
 /**
  * @brief 初始化设备
- * 用法: fz235 init <uart_num> <tx_pin> <rx_pin>
+ * 用法: fz235 init <ch9434_dev_id> <uart_ch> [baudrate]
  */
 SH_CMD_FN(_cmd_init)
 {
-    if (argc < 3) {
-        sh_echo(sh_hdl, "Usage: fz235 init <uart_num> <tx_pin> <rx_pin>\r\n");
-        sh_echo(sh_hdl, "Example: fz235 init 1 17 18\r\n");
+    if (argc < 2) {
+        sh_echo(sh_hdl, "Usage: fz235 init <ch9434_dev_id> <uart_ch> [baudrate]\r\n");
+        sh_echo(sh_hdl, "Example: fz235 init 0 0        (CH9434#0, UART CH0, 9600 baud)\r\n");
+        sh_echo(sh_hdl, "Example: fz235 init 0 1 115200  (CH9434#0, UART CH1, 115200 baud)\r\n");
         return -1;
     }
 
-    sh_parse_t pv_uart = sh_parse_value(argv[0]);
-    sh_parse_t pv_tx = sh_parse_value(argv[1]);
-    sh_parse_t pv_rx = sh_parse_value(argv[2]);
+    sh_parse_t pv_dev_id = sh_parse_value(argv[0]);
+    sh_parse_t pv_uart_ch = sh_parse_value(argv[1]);
 
-    if (pv_uart.type != _PARSE_TYPE_UNSIGNED ||
-        pv_tx.type != _PARSE_TYPE_UNSIGNED ||
-        pv_rx.type != _PARSE_TYPE_UNSIGNED) {
+    if (pv_dev_id.type != _PARSE_TYPE_UNSIGNED ||
+        pv_uart_ch.type != _PARSE_TYPE_UNSIGNED) {
         sh_echo(sh_hdl, "Invalid parameters\r\n");
         return -1;
     }
 
+    uint32_t baudrate = FZ235_DEFAULT_BAUDRATE;
+    if (argc >= 3) {
+        sh_parse_t pv_baud = sh_parse_value(argv[2]);
+        if (pv_baud.type == _PARSE_TYPE_UNSIGNED) {
+            baudrate = pv_baud.value.val_unsigned;
+        }
+    }
+
     fz235_config_t config = {
-        .uart_num = (uint8_t)pv_uart.value.val_unsigned,
-        .baudrate = FZ235_DEFAULT_BAUDRATE,
-        .tx_pin = (int)pv_tx.value.val_unsigned,
-        .rx_pin = (int)pv_rx.value.val_unsigned,
+        .ch9434_device_id = (uint8_t)pv_dev_id.value.val_unsigned,
+        .uart_ch = (uint8_t)pv_uart_ch.value.val_unsigned,
+        .baudrate = baudrate,
         .buffer_size = FZ235_DEFAULT_BUFFER_SIZE,
-        .frame_timeout_ms = FZ353_DEFAULT_FRAME_MS,
+        .frame_timeout_ms = 0,
     };
 
     int device_id = fz235_manager_register_device(&config);
@@ -107,7 +113,8 @@ SH_CMD_FN(_cmd_init)
         return -1;
     }
 
-    sh_echo(sh_hdl, "Device %d initialized\r\n", device_id);
+    sh_echo(sh_hdl, "Device %d initialized (CH9434#%d, CH%d, %lu baud)\r\n",
+            device_id, config.ch9434_device_id, config.uart_ch, (unsigned long)config.baudrate);
     return 0;
 }
 
@@ -598,7 +605,7 @@ SH_CMD_FN(_cmd_list)
 /* 子命令定义 */
 SH_DEF_SUB_CMD(
     sub_fz235,
-    SH_SETUP_CMD("init", "初始化设备 <uart> <tx> <rx>", _cmd_init, NULL),
+    SH_SETUP_CMD("init", "初始化设备 <ch9434_dev_id> <uart_ch> [baudrate]", _cmd_init, NULL),
     SH_SETUP_CMD("deinit", "反初始化设备 <id>", _cmd_deinit, NULL),
     SH_SETUP_CMD("start", "启动设备/开启上传 <id>", _cmd_start, NULL),
     SH_SETUP_CMD("stop", "停止设备/关闭上传 <id>", _cmd_stop, NULL),

@@ -7,7 +7,8 @@
 
 #include "fz235.h"
 #include "drivers/data_port/sb_data_port.h"
-#include "drivers/data_port/uart/uart_port.h"
+#include "drivers/data_port/ch9434/ch9434_port.h"
+#include "drivers/extern_device/ch9434/ch9434.h"
 #include "os/os.h"
 #include "sys_log.h"
 #include <string.h>
@@ -332,15 +333,21 @@ int fz235_init(fz235_device_t *device, const fz235_config_t *config)
         return FZ235_ERR_NO_MEMORY;
     }
 
-    /* 绑定UART端口 */
-    internal->data_port = sb_uart_port_bind(
-        config->uart_num,
+    /* 绑定 CH9434 端口 */
+    ch9434_device_t *ch9434_dev = ch9434_manager_get_device(config->ch9434_device_id);
+    if (!ch9434_dev || !ch9434_dev->is_initialized) {
+        SYS_LOG_WRN("CH9434 device %d not initialized", config->ch9434_device_id);
+        os_mutex_delete(&internal->lock);
+        free(internal);
+        return FZ235_ERR_DEVICE_NOT_FOUND;
+    }
+
+    internal->data_port = sb_ch9434_port_bind(
+        ch9434_dev,
+        config->uart_ch,
         config->baudrate > 0 ? config->baudrate : FZ235_DEFAULT_BAUDRATE,
-        config->tx_pin,
-        config->rx_pin,
-        OS_PRIORITY_NORMAL,
         config->buffer_size > 0 ? config->buffer_size : FZ235_DEFAULT_BUFFER_SIZE,
-        config->frame_timeout_ms > 0 ? config->frame_timeout_ms : FZ353_DEFAULT_FRAME_MS,
+        config->frame_timeout_ms,
         NULL
     );
 
@@ -354,7 +361,7 @@ int fz235_init(fz235_device_t *device, const fz235_config_t *config)
     /* 启动数据端口 */
     if (sb_data_port_start(internal->data_port) != 0) {
         SYS_LOG_WRN("Failed to start data port");
-        sb_uart_port_unbind(internal->data_port);
+        sb_ch9434_port_unbind(internal->data_port);
         os_mutex_delete(&internal->lock);
         free(internal);
         return FZ235_ERR_COMM_FAIL;
@@ -374,7 +381,7 @@ int fz235_init(fz235_device_t *device, const fz235_config_t *config)
                          device, 4096, OS_PRIORITY_NORMAL) != OS_OK) {
         SYS_LOG_WRN("Failed to create RX thread");
         sb_data_port_stop(internal->data_port);
-        sb_uart_port_unbind(internal->data_port);
+        sb_ch9434_port_unbind(internal->data_port);
         os_mutex_delete(&internal->lock);
         free(internal);
         return FZ235_ERR_NO_MEMORY;
@@ -389,8 +396,8 @@ int fz235_init(fz235_device_t *device, const fz235_config_t *config)
     device->protection.ohp_hour = 10;
     device->protection.ohp_min = 0;
 
-    SYS_LOG_INF("Device initialized (UART%d, TX=%d, RX=%d)",
-                config->uart_num, config->tx_pin, config->rx_pin);
+    SYS_LOG_INF("Device initialized (CH9434%d, CH%d, %lu baud)",
+                config->ch9434_device_id, config->uart_ch, (unsigned long)config->baudrate);
 
     return FZ235_OK;
 }
@@ -425,7 +432,7 @@ void fz235_deinit(fz235_device_t *device)
         /* 停止数据端口 */
         if (internal->data_port) {
             sb_data_port_stop(internal->data_port);
-            sb_uart_port_unbind(internal->data_port);
+            sb_ch9434_port_unbind(internal->data_port);
         }
 
         /* 删除互斥锁 */

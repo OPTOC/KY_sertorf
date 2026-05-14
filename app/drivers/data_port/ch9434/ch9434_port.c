@@ -158,7 +158,7 @@ static void _ch9434_rx_thread(void *params)
             }
         }
 
-        os_thread_sleep(1);
+        os_thread_sleep(5);
     }
 }
 

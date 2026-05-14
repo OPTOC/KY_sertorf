@@ -10,8 +10,11 @@
 #include "wotest.h"
 #include "wotest_factory.h"
 #include "drivers/extern_device/fz235/fz235.h"
+#include "drivers/extern_device/ch9434/ch9434.h"
+#include "drivers/data_port/ch9434/ch9434_port.h"
 #include "drivers/extern_device/ads/ads1115.h"
 #include "drivers/led_strip/led_strip.h"
+#include "hal/spi_types.h"
 #include "utils/filter/filter.h"
 #include "uart_screen/uart_screen.h"
 #include "volt_curr_converter.h"
@@ -546,17 +549,47 @@ int wotest_init(void)
     // 按键初始化
     sertrf_key_init();
 #if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC
+    /* 初始化 CH9434 设备管理器 */
+    ch9434_manager_init();
+
+    /* 注册 CH9434 SPI 设备 */
+    ch9434_spi_config_t ch9434_config = {
+        .spi_host = SPI2_HOST,
+        .sck_gpio = 17,
+        .mosi_gpio = 16,
+        .miso_gpio = 15,
+        .cs_gpio = 18,
+        .spi_freq = CH9434_DEFAULT_SPI_FREQ,
+        .spi_mode = CH9434_DEFAULT_SPI_MODE,
+    };
+    ret = ch9434_manager_register(&ch9434_config);
+    if (ret < 0) {
+        SYS_LOG_WRN("Failed to register CH9434: %d", ret);
+        return WOTEST_ERR_NO_DEVICE;
+    }
+
+    /* 初始化 CH9434 时钟模式 */
+    ch9434_init_clk_mode(CH9434_ENABLE, CH9434_ENABLE, 13);
+
+    /* 探测 CH9434 芯片 */
+    ch9434_device_t *ch9434_dev = ch9434_manager_get_device(0);
+    if (ch9434_dev && ch9434_probe(ch9434_dev) != CH9434_OK) {
+        SYS_LOG_WRN("CH9434 probe failed");
+    }
+
+    /* 初始化 sb_ch9434_port 端口层 */
+    sb_ch9434_port_init();
+
     /* 初始化 FZ235 管理器 */
     fz235_manager_init();
 #endif
 
 #if WOTEST_ENABLE_FZ235_SERVO
-    /* 注册舵机供电 FZ235 (UART0, TX=9, RX=10) */
+    /* 注册舵机供电 FZ235 (CH9434 #0, CH0) */
     fz235_config_t servo_config = {
-        .uart_num = 0,
+        .ch9434_device_id = 0,
+        .uart_ch = 0,
         .baudrate = 9600,
-        .tx_pin = 9,
-        .rx_pin = 10,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
     };
@@ -577,12 +610,11 @@ int wotest_init(void)
 #endif
 
 #if WOTEST_ENABLE_FZ235_FC
-    /* 注册飞控供电 FZ235 (UART1, TX=11, RX=12) */
+    /* 注册飞控供电 FZ235 (CH9434 #0, CH1) */
     fz235_config_t fc_config = {
-        .uart_num = 1,
+        .ch9434_device_id = 0,
+        .uart_ch = 1,
         .baudrate = 9600,
-        .tx_pin = 11,
-        .rx_pin = 12,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
     };

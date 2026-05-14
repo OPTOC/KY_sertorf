@@ -3,7 +3,7 @@
 ## 一、产品概述
 
 ### 1.1 设备描述
-FZ235 是一款基于串口通信的可编程直流电子负载仪，用于电池放电测试、电源测试等场景。设备通过 UART 接收控制命令，并定时回传实时测试数据。
+FZ235 是一款基于串口通信的可编程直流电子负载仪，用于电池放电测试、电源测试等场景。设备通过 UART 接收控制命令，并定时回传实时测试数据。ESP32 与 FZ235 之间通过 CH9434 SPI 转 UART 芯片进行通信。
 
 ### 1.2 核心功能
 - **负载控制**：开启/关闭负载功能
@@ -71,6 +71,15 @@ app/drivers/extern_device/
 │   ├── fz235.c                  # 驱动实现
 │   ├── fz235_shell.h            # Shell命令头文件
 │   └── fz235_shell.c            # Shell命令实现
+├── ch9434/                      # CH9434 芯片驱动（已在 data_port/ch9434 中实现）
+│   ├── ch9434.h                 # CH9434 主驱动头文件
+│   ├── ch9434.c                 # CH9434 主驱动实现
+│   ├── ch9434_spi.c             # SPI 通信实现
+│   └── ch9434_uart.c            # UART 配置实现
+├── data_port/
+│   └── ch9434/
+│       ├── ch9434_port.h        # CH9434 sb_data_port 适配层头文件
+│       └── ch9434_port.c        # CH9434 sb_data_port 适配层实现
 └── FZ235_device_demand.md       # 本需求文档
 ```
 
@@ -122,10 +131,9 @@ struct fz235_device_s {
 #### 3.2.2 配置结构
 ```c
 typedef struct {
-    uint8_t uart_num;                       // UART端口号 (1, 2)
-    uint32_t baudrate;                      // 波特率
-    int tx_pin;                             // 发送引脚
-    int rx_pin;                             // 接收引脚
+    ch9434_device_t *ch9434_dev;          // CH9434 设备指针
+    uint8_t uart_ch;                       // CH9434 UART 通道号 (0-3)
+    uint32_t baudrate;                      // 波特率 (默认 9600)
     uint16_t buffer_size;                   // 接收缓冲区大小
     uint8_t frame_timeout_ms;               // 帧超时时间
 } fz235_config_t;
@@ -321,7 +329,7 @@ fz235 <sub-command> [arguments...]
 
 | 命令 | 参数 | 说明 |
 |------|------|------|
-| `init <uart> <tx> <rx>` | UART号, TX引脚, RX引脚 | 初始化设备 |
+| `init <device_id> <uart_ch> <baudrate>` | CH9434设备ID, UART通道号, 波特率 | 初始化设备 |
 | `deinit <id>` | 设备ID | 反初始化设备 |
 | `start <id>` | 设备ID | 启动设备（开启上传） |
 | `stop <id>` | 设备ID | 停止设备（关闭上传） |
@@ -340,8 +348,8 @@ fz235 <sub-command> [arguments...]
 
 ### 4.3 使用示例
 ```shell
-# 初始化设备0，使用UART1，TX=GPIO17, RX=GPIO18
-fz235 init 0 17 18
+# 初始化设备0，使用CH9434设备0，UART通道0，波特率9600
+fz235 init 0 0 9600
 
 # 启动设备0
 fz235 start 0
@@ -462,33 +470,123 @@ idf.py build
 
 1. `app/drivers/key_sys/key_sys_shell.c` - Shell命令实现参考
 2. `app/drivers/data_port/ble_spp/ble_spp_server_shell.c` - 数据端口使用参考
-3. `app/drivers/data_port/uart/uart_port.h` - UART数据端口接口
+3. `app/drivers/data_port/ch9434/ch9434_port.h` - CH9434 sb_data_port 适配层接口
 4. `app/drivers/data_port/sb_data_port.h` - 统一数据端口抽象
+5. `app/drivers/extern_device/ch9434/ch9434.h` - CH9434 芯片驱动头文件
+6. `app/drivers/extern_device/ch9434/ch9434_demand.md` - CH9434 驱动需求文档
 
 ## 九、版本历史
 
 | 版本 | 日期 | 作者 | 说明 |
 |------|------|------|------|
 | v1.0 | 2026-03-30 | - | 初始版本 |
+| v1.1 | 2026-05-14 | - | 数据端口从 UART 改为 CH9434 SPI转UART |
+
+## 十、需求变更记录
+
+### 变更时间
+2026-05-14
+
+### 变更内容
+**变更前**：FZ235 设备通过 ESP32 内部 UART 直连通信
+**变更后**：FZ235 设备通过 CH9434 SPI 转 UART 芯片通信
+
+### 变更原因
+原需求文档定义使用 ESP32 内置 UART 接口，现改为通过 CH9434 芯片转接，以满足以下需求：
+1. ESP32 内部 UART 资源有限，需保留给其他用途
+2. CH9434 提供多路 UART 通道，可同时管理多个 FZ235 设备
+3. CH9434 通过 SPI 与 ESP32 通信，节省 GPIO 引脚资源
+4. 统一使用 `sb_data_port` 抽象层，与现有 `ch9434_port.c` 适配层兼容
+
+### 涉及的代码变更
+1. 配置文件 `fz235_config_t` 结构变更：
+   - 移除：`uart_num`, `tx_pin`, `rx_pin`
+   - 新增：`ch9434_dev`, `uart_ch`
+2. Shell 命令 `init` 参数变更：
+   - 原：`init <uart> <tx> <rx>`
+   - 新：`init <device_id> <uart_ch> <baudrate>`
+3. 依赖的 sb_data_port 接口从 `uart_port` 改为 `ch9434_port`
 
 ## 十、附录
 
 ### 10.1 硬件连接示例
+
+#### 10.1.1 ESP32-S3 与 CH9434M 连接
+
+| ESP32-S3 | CH9434M | 说明 |
+|----------|---------|------|
+| GPIO17 | SPI_SCK (引脚3) | SPI 时钟 |
+| GPIO18 | SPI_CS (引脚6) | SPI 片选 |
+| GPIO16 | SPI_MOSI (引脚4) | SPI 主输出从输入 |
+| GPIO15 | SPI_MISO (引脚5) | SPI 主输入从输出 |
+| - | INT# (引脚7) | 中断（可选，暂不使用） |
+| - | RST# (引脚8) | 复位（接上拉电阻） |
+| - | VCC (引脚1) | 3.3V |
+| - | GND (引脚2) | 地 |
+
+#### 10.1.2 ESP32-S3 与 CH9434M 扩展 UART 的连接
+
+| CH9434M | 连接目标 | 说明 |
+|---------|----------|------|
+| UART0_RX/TX | (预留) | - |
+| UART1_RX/TX | FZ235 电子负载 | 通信控制 |
+| UART2_RX/TX | (预留) | - |
+| UART3_RX/TX | (预留) | - |
+
+#### 10.1.3 完整连接框图
+
 ```
-ESP32          FZ235
-------         ------
-GPIO17 (TX) --> RX
-GPIO18 (RX) <-- TX
-GND      ---> GND
+ESP32-S3          CH9434M           FZ235
+--------          -------           ----
+GPIO17 (SCK)  -->  SPI_SCK
+GPIO16 (MOSI) -->  SPI_MOSI
+GPIO15 (MISO) <--  SPI_MISO
+GPIO18 (CS)   -->  SPI_CS
+
+                        CH9434 UART1
+                        TX  --------->  RX (FZ235)
+                        RX  <---------  TX (FZ235)
+                        GND --------->  GND
 ```
 
-### 10.2 典型应用流程
+#### 10.1.4 SPI 配置参数
+```c
+#define CH9434_SPI_HOST         SPI2_HOST      // 使用 SPI2
+#define CH9434_SPI_FREQ         10000000         // 10MHz
+#define CH9434_SPI_MODE         0               // SPI mode 0 (CPOL=0, CPHA=0)
+
+#define CH9434_PIN_SCK          17
+#define CH9434_PIN_MOSI         16
+#define CH9434_PIN_MISO         15
+#define CH9434_PIN_CS           18
 ```
-1. 上电初始化：fz235_init()
-2. 配置保护参数：fz235_set_lvp/ovp/ocp/opp/oah/ohp()
-3. 设置负载电流：fz235_set_current()
-4. 开启数据上传：fz235_cmd_start()
-5. 开启负载：fz235_cmd_on()
-6. 监控实时数据：通过回调函数获取
-7. 结束测试：fz235_cmd_off() -> fz235_cmd_stop()
+
+### 10.2 CH9434 配置示例
+```c
+// 1. 初始化 CH9434 SPI 接口
+ch9434_device_t *ch9434_dev = ch9434_spi_init(SPI_HOST, GPIO_CS, 1000000);
+
+// 2. 绑定 CH9434 UART 到 sb_data_port
+sb_data_port_t *data_port = sb_ch9434_port_bind(ch9434_dev, 0, 9600, 256, 50, NULL);
+
+// 3. 配置 FZ235 设备
+fz235_config_t config = {
+    .ch9434_dev = ch9434_dev,
+    .uart_ch = 0,
+    .baudrate = 9600,
+    .buffer_size = 256,
+    .frame_timeout_ms = 50,
+};
+```
+
+### 10.3 典型应用流程
+```
+1. 上电初始化：ch9434_spi_init() -> sb_ch9434_port_bind()
+2. 配置 FZ235：fz235_init()
+3. 配置保护参数：fz235_set_lvp/ovp/ocp/opp/oah/ohp()
+4. 设置负载电流：fz235_set_current()
+5. 开启数据上传：fz235_cmd_start()
+6. 开启负载：fz235_cmd_on()
+7. 监控实时数据：通过回调函数获取
+8. 结束测试：fz235_cmd_off() -> fz235_cmd_stop()
 ```
