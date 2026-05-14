@@ -30,7 +30,7 @@ static void _wait_chip_ready(void)
     /* CH9434上电需要稳定时间，但不能用阻塞delay，否则WDT超时 */
     /* 使用多次短yield代替 */
     for (int i = 0; i < 5; i++) {
-        os_work_sleep(10);  /* 5ms总延迟，每次yield让WDT有机会喂狗 */
+        os_thread_sleep(10);  /* 5ms总延迟，每次yield让WDT有机会喂狗 */
     }
 }
 
@@ -114,7 +114,7 @@ static bool _check_chip_communication(void)
 
 /**
  * @brief 配置芯片时钟模式
- * @note 使用外部晶振32MHz配置，CLK_CTRL = 0x51 (MOD=01外部晶振, XT_EN=1, DIV=0)
+ * @note 使用外部晶振32MHz配置，CLK_CTRL = 0xCD (MOD=01外部晶振, XT_EN=1, DIV=0)
  *      时钟频率 = 32MHz / (DIV+1) = 32MHz
  *      波特率除数: divisor = 32000000 / (baud * 16)
  *      例如 115200: divisor = 32000000 / 1843200 ≈ 17
@@ -126,8 +126,8 @@ static int _init_clk_mode(void)
      * 本驱动先使用内部振荡器，确保芯片能正常通讯
      *
      * CLK_CTRL (0x48) 寄存器:
-     *   bit7:6 = MOD: 00=内部振荡器(默认), 01=外部晶振, 10/11=外部时钟
-     *   bit5 = XT_EN: 外部晶振使能
+     *   bit7 = 是否启用倍频率
+     *   bit6 = XT_EN: 外部晶振使能
      *   bit4:0 = DIV: 分频系数
      *
      * 上电默认: MOD=00(内部振荡器, ~48MHz), DIV=0
@@ -147,7 +147,7 @@ static int _init_clk_mode(void)
     SYS_LOG_INF("Clock mode: 0x%02X (default internal oscillator)", clk_val);
 
     /* 等待芯片内部时钟稳定 */
-    os_work_sleep(10);
+    os_thread_sleep(10);
 
     return CH9434_OK;
 }
@@ -171,12 +171,16 @@ int ch9434_init(uint32_t spi_freq)
     /* 等待芯片稳定 */
     _wait_chip_ready();
 
-    /* 初始化时钟模式 (默认使用内部振荡器) */
+    // /* 初始化时钟模式 (默认使用内部振荡器) */
+    // ret = _init_clk_mode();
+    // if (ret != CH9434_OK) {
+    //     SYS_LOG_WRN("Clock mode init warning: %d", ret);
+    // }
+    /* 初始化时钟模式 （开启外部晶振）*/
     ret = _init_clk_mode();
     if (ret != CH9434_OK) {
         SYS_LOG_WRN("Clock mode init warning: %d", ret);
     }
-
     /* 检测芯片通讯 */
     s_is_ready = _check_chip_communication();
     if (!s_is_ready) {

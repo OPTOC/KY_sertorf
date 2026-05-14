@@ -132,6 +132,10 @@ list(APPEND srcs "drivers/extern_device/ch9434/ch9434_spi.c")
 list(APPEND srcs "drivers/extern_device/ch9434/ch9434_uart.c")
 list(APPEND srcs "drivers/extern_device/ch9434/ch9434_test.c")
 
+# CH9434 data port
+list(APPEND incs "drivers/data_port/ch9434")
+list(APPEND srcs "drivers/data_port/ch9434/ch9434_port.c")
+
 # WOTEST 工厂测试模块
 list(APPEND incs "drivers/wotest")
 list(APPEND incs "drivers/wotest/uart_screen")

@@ -177,9 +177,8 @@ typedef enum {
 /** @brief CLK_CTRL位定义 */
 #define CH9434_CLK_MOD_MASK      0xC0       /* bit7:6 = 时钟源选择 */
 #define CH9434_CLK_MOD_INT_OSC   0x00        /* MOD=00: 内部振荡器 (默认) */
-#define CH9434_CLK_MOD_EXT_CRYSTAL 0x40      /* MOD=01: 外部晶振 (本模块使用) */
-#define CH9434_CLK_MOD_EXT_CLK   0x80        /* MOD=10: 外部时钟 */
-#define CH9434_CLK_XT_EN         (1 << 5)    /* 外部晶振/时钟使能 */
+#define CH9434_CLK_MOD_EXT_CRYSTAL 0x80      /* MOD=01: 外部晶振 (本模块使用) */
+#define CH9434_CLK_XT_EN         (1 << 6)    /* 外部晶振/时钟使能 */
 #define CH9434_CLK_DIV_MASK      0x1F        /* bit4:0 = 分频系数 */
 
 

@@ -203,13 +203,21 @@ int ch9434_uart_config(uint8_t uart_idx, uint32_t bps,
         return ret;
     }
 
-    /* 使能内部回环模式(MCR LOOP=1)
-     * 在LOOP模式下，TX发送的数据会在内部直接路由到RX
-     * 无需外部TX/RX短接即可测试 */
-    ret = ch9434_reg_write(uart_idx, CH9434_REG_MCR, 0x10);  /* LOOP=1 */
-    if (ret != CH9434_OK) {
-        SYS_LOG_WRN("Failed to set LOOP mode for UART%u", uart_idx);
-    }
+    // /* 使能内部回环模式(MCR LOOP=1)
+    // * 在LOOP模式下，TX发送的数据会在内部直接路由到RX
+    //  * 无需外部TX/RX短接即可测试 */
+    // ret = ch9434_reg_write(uart_idx, CH9434_REG_MCR, 0x10);  /* LOOP=1 */
+    // if (ret != CH9434_OK) {
+    //     SYS_LOG_WRN("Failed to set LOOP mode for UART%u", uart_idx);
+    // }
+    /* 正常模式下MCR不需要设置，保持默认值即可
+     * 注意: 不要启用LOOP模式(0x10)，否则TX数据会路由到内部RX而不是外部引脚 */
+
+    /* 显式清除MCR，确保LOOP位(bit2)=0，TX数据输出到外部引脚 */
+    ret = ch9434_reg_write(uart_idx, CH9434_REG_MCR, 0x00);
+    uint8_t mcr_verify = 0xFF;
+    ch9434_reg_read(uart_idx, CH9434_REG_MCR, &mcr_verify);
+    SYS_LOG_INF("MCR verify: 0x%02X (expect 0x00)", mcr_verify);
 
     SYS_LOG_INF("UART%u configured: %lu bps, %u data, %u stop, parity=%u",
                 uart_idx, (unsigned long)bps, data_bits, stop_bits, parity);
@@ -331,11 +339,28 @@ int ch9434_uart_write(uint8_t uart_idx, const uint8_t *buf, uint16_t len)
         return CH9434_ERR_INVALID_ARG;
     }
 
+    /* 等待TX FIFO有足够空间 */
+    uint16_t free = ch9434_uart_tx_free(uart_idx);
+    if (free < len) {
+        SYS_LOG_INF("TX FIFO free=%u < len=%u, waiting...", free, len);
+        for (int retry = 0; retry < 100; retry++) {
+            free = ch9434_uart_tx_free(uart_idx);
+            if (free >= len) break;
+            os_thread_sleep(1);
+        }
+    }
+    SYS_LOG_INF("TX write: free=%u len=%u", free, len);
+
     /* 使用burst写入到THR寄存器 */
     int ret = ch9434_reg_burst_write(uart_idx, CH9434_REG_THR, buf, len);
     if (ret != CH9434_OK) {
+        SYS_LOG_WRN("TX burst_write failed: %d", ret);
         return ret;
     }
+
+    /* 验证TX FIFO剩余空间 */
+    uint16_t free_after = ch9434_uart_tx_free(uart_idx);
+    SYS_LOG_INF("TX write done: wrote=%u free_before=%u free_after=%u", len, free, free_after);
 
     return len;
 }
@@ -359,7 +384,7 @@ int ch9434_uart_flush(uint8_t uart_idx)
             return CH9434_OK;
         }
 
-        os_work_sleep(1);
+        os_thread_sleep(1);
     }
 
     return CH9434_ERR_TIMEOUT;
@@ -385,7 +410,7 @@ int ch9434_init_clk_mode(bool xt_en, bool freq_mul_en, uint8_t div_num)
     uint8_t val = 0;
     /* bit7:6 = MOD: 01=外部晶振, 00=内部振荡器 */
     if (xt_en) {
-        val |= CH9434_CLK_MOD_EXT_CRYSTAL;  /* MOD=01 */
+        val |= CH9434_CLK_MOD_EXT_CRYSTAL;  /* MOD=1 */
     }
     /* bit5 = XT_EN: 外部晶振使能 */
     val |= CH9434_CLK_XT_EN;

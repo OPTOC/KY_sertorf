@@ -9,4 +9,5 @@ idf_component_register(
         driver
         sal
         system
+        esp_rom
 )

@@ -12,6 +12,7 @@
 #include "os/os_mutex.h"
 
 #include "driver/gpio.h"
+#include "esp_rom_sys.h"  /* esp_rom_delay_us */
 
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 #undef SYS_LOG_DOMAIN
@@ -209,8 +210,8 @@ static int _spi_transfer(const uint8_t *tx_buf, uint8_t *rx_buf, size_t len)
 
         rx_buf[b] = rx_byte;
 
-        /* 每字节后yield一次，防止WDT超时 */
-        os_work_sleep(1);
+        /* 每字节后微秒级延时，让WDT有机会喂狗（不触发任务调度，避免调度器状态被频繁切换破坏） */
+        os_thread_sleep(1);
     }
 
     /* 拉高CS，结束传输 */

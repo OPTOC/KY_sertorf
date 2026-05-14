@@ -5,6 +5,8 @@
 
 #include "ch9434.h"
 #include "ch9434_priv.h"
+#include "drivers/data_port/ch9434/ch9434_port.h"
+#include "drivers/data_port/sb_data_port.h"
 #include "sys_log.h"
 #include "os/os.h"
 #include "shell/sh.h"
@@ -80,7 +82,7 @@ static bool _test_uart_loopback(uint8_t uart_idx, uint32_t baud)
 
     /* 等待数据从TX到RX(需要硬件回环) - 115200下1字节约87us，10ms足够 */
     SYS_LOG_INF("  UART%u: waiting for loopback...", uart_idx);
-    os_work_sleep(10);
+    os_thread_sleep(10);
 
     /* 检查LSR的DR位，判断是否有数据到达 */
     uint8_t lsr;
@@ -88,7 +90,7 @@ static bool _test_uart_loopback(uint8_t uart_idx, uint32_t baud)
     while (retries < 50) {
         ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
         if (lsr & CH9434_LSR_BIT_DR) break;
-        os_work_sleep(1);
+        os_thread_sleep(1);
         retries++;
     }
     SYS_LOG_INF("  UART%u: DR set after %d retries, LSR=0x%02X", uart_idx, retries, lsr);
@@ -155,7 +157,7 @@ static int _sh_cmd_init(sh_t *sh_hdl, int argc, const char *argv[])
 
     uint32_t freq = CH9434_SPI_DEFAULT_FREQ;
     if (argc > 1) {
-        freq = atoi(argv[1]);
+        freq = atoi(argv[1]);  /* argv[1]=freq 是第二个参数 */
     }
 
     int ret = ch9434_init(freq);
@@ -271,7 +273,7 @@ static bool _test_uart_loopback_ex(uint8_t uart_idx, uint32_t baud, const uint8_
     }
 
     /* 等待数据从TX到RX */
-    os_work_sleep(10);
+    os_thread_sleep(10);
 
     /* 检查是否有数据到达 */
     uint8_t lsr;
@@ -279,7 +281,7 @@ static bool _test_uart_loopback_ex(uint8_t uart_idx, uint32_t baud, const uint8_
     while (retries < 50) {
         ch9434_reg_read(uart_idx, CH9434_REG_LSR, &lsr);
         if (lsr & CH9434_LSR_BIT_DR) break;
-        os_work_sleep(1);
+        os_thread_sleep(1);
         retries++;
     }
     SYS_LOG_INF("  UART%u: DR set after %d retries, LSR=0x%02X", uart_idx, retries, lsr);
@@ -338,11 +340,11 @@ static bool _test_uart_loopback_ex(uint8_t uart_idx, uint32_t baud, const uint8_
  * 用法:
  *   ch9434 test              - 测试所有UART，使用默认模式
  *   ch9434 test all          - 测试所有UART
- *   ch9434 test <baud> <idx> - 测试指定UART，使用默认单字节模式
- *   ch9434 test <baud> <idx> 0x<hex> - 测试指定UART，使用hex数据 (例如 0x5AA5C3)
- *   ch9434 test <baud> <idx> <string> - 测试指定UART，发送字符串 (例如 hello)
- *   例如: ch9434 test 115200 0 5AA5C3
- *         ch9434 test 115200 0 hello
+ *   ch9434 test <uart> <baud>         - 测试指定UART，使用默认单字节模式
+ *   ch9434 test <uart> <baud> 0x<hex> - 测试指定UART，使用hex数据 (例如 0x5AA5C3)
+ *   ch9434 test <uart> <baud> <string> - 测试指定UART，发送字符串 (例如 hello)
+ *   例如: ch9434 test 0 115200 5AA5C3
+ *         ch9434 test 0 115200 hello
  */
 static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
 {
@@ -354,8 +356,8 @@ static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
             _test_all_uarts(baud);
             return CH9434_OK;
         }
-        baud = (uint32_t)strtoul(argv[0], NULL, 10);
-        uint8_t uart_idx = (uint8_t)strtoul(argv[1], NULL, 10);
+        uint8_t uart_idx = (uint8_t)strtoul(argv[0], NULL, 10);
+        baud = (uint32_t)strtoul(argv[1], NULL, 10);
         if (uart_idx >= CH9434_UART_MAX_NUM) {
             SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
             return CH9434_ERR_INVALID_ARG;
@@ -410,16 +412,16 @@ static int _sh_cmd_test(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_config(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 5) {
+    if (argc < 4) {
         SYS_LOG_INF("Usage: ch9434 config <uart> <baud> <data> <stop> [parity]");
         return CH9434_ERR_INVALID_ARG;
     }
 
-    uint8_t uart_idx = (uint8_t)strtoul(argv[1], NULL, 10);
-    uint32_t baud = (uint32_t)strtoul(argv[2], NULL, 10);
-    uint8_t data_bits = (uint8_t)strtoul(argv[3], NULL, 10);
-    uint8_t stop_bits = (uint8_t)strtoul(argv[4], NULL, 10);
-    uint8_t parity = (argc > 5) ? (uint8_t)strtoul(argv[5], NULL, 10) : 0;
+    uint8_t uart_idx = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint32_t baud = (uint32_t)strtoul(argv[1], NULL, 10);
+    uint8_t data_bits = (uint8_t)strtoul(argv[2], NULL, 10);
+    uint8_t stop_bits = (uint8_t)strtoul(argv[3], NULL, 10);
+    uint8_t parity = (argc > 4) ? (uint8_t)strtoul(argv[4], NULL, 10) : 0;
 
     if (uart_idx >= CH9434_UART_MAX_NUM) {
         SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
@@ -449,24 +451,24 @@ static int _sh_cmd_config(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_greg(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 2) {
+    if (argc < 1) {
         SYS_LOG_INF("Usage: ch9434 greg <addr> [write_val]");
         return CH9434_ERR_INVALID_ARG;
     }
 
-    uint8_t addr = (uint8_t)atoi(argv[1]);
+    uint8_t addr = (uint8_t)strtoul(argv[0], NULL, 0);
 
-    if (argc >= 3) {
-        uint8_t val = (uint8_t)atoi(argv[2]);
+    if (argc >= 2) {
+        uint8_t val = (uint8_t)strtoul(argv[1], NULL, 0);
         int wret = ch9434_global_reg_write(addr, val);
         uint8_t rv = 0;
         int rret = ch9434_global_reg_read(addr, &rv);
-        SYS_LOG_INF("greg: wret=%d rret=%d addr=%d wrote=0x%02X read=0x%02X",
+        SYS_LOG_INF("greg: wret=%d rret=%d addr=0x%02X wrote=0x%02X read=0x%02X",
                     wret, rret, addr, val, rv);
     } else {
         uint8_t val = 0;
         int rret = ch9434_global_reg_read(addr, &val);
-        SYS_LOG_INF("greg: rret=%d addr=%d read=0x%02X", rret, addr, val);
+        SYS_LOG_INF("greg: rret=%d addr=0x%02X read=0x%02X", rret, addr, val);
     }
 
     return CH9434_OK;
@@ -481,46 +483,46 @@ static int _sh_cmd_greg(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_gpio(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 2) {
+    if (argc < 1) {
         SYS_LOG_INF("Usage: ch9434 gpio <idx> [en] [dir] [pu] [pd]");
         SYS_LOG_INF("       ch9434 gpio <idx> read");
         SYS_LOG_INF("       ch9434 gpio <idx> write <val>");
         return CH9434_ERR_INVALID_ARG;
     }
 
-    uint8_t idx = (uint8_t)atoi(argv[1]);
+    uint8_t idx = (uint8_t)strtoul(argv[0], NULL, 10);
     if (idx >= 25) {
         SYS_LOG_WRN("GPIO index must be 0-24");
         return CH9434_ERR_INVALID_ARG;
     }
 
-    if (argc == 2) {
+    if (argc == 1) {
         /* 读取GPIO */
         int val = ch9434_gpio_read(idx);
         SYS_LOG_INF("GPIO%u = %d", idx, val);
         return CH9434_OK;
     }
 
-    if (strcmp(argv[2], "read") == 0) {
+    if (strcmp(argv[1], "read") == 0) {
         int val = ch9434_gpio_read(idx);
         SYS_LOG_INF("GPIO%u = %d", idx, val);
         return CH9434_OK;
     }
 
-    if (strcmp(argv[2], "write") == 0) {
-        if (argc < 4) {
+    if (strcmp(argv[1], "write") == 0) {
+        if (argc < 2) {
             SYS_LOG_WRN("Usage: ch9434 gpio <idx> write <val>");
             return CH9434_ERR_INVALID_ARG;
         }
-        uint8_t val = (uint8_t)atoi(argv[3]);
+        uint8_t val = (uint8_t)strtoul(argv[2], NULL, 10);
         return ch9434_gpio_write(idx, val);
     }
 
     /* 配置GPIO: en dir pu pd */
-    uint8_t en = (uint8_t)atoi(argv[2]);
-    uint8_t dir = (argc > 3) ? (uint8_t)atoi(argv[3]) : CH9434_GPIO_DIR_IN;
-    uint8_t pu = (argc > 4) ? (uint8_t)atoi(argv[4]) : 0;
-    uint8_t pd = (argc > 5) ? (uint8_t)atoi(argv[5]) : 0;
+    uint8_t en = (uint8_t)strtoul(argv[1], NULL, 10);
+    uint8_t dir = (argc > 2) ? (uint8_t)strtoul(argv[2], NULL, 10) : CH9434_GPIO_DIR_IN;
+    uint8_t pu = (argc > 3) ? (uint8_t)strtoul(argv[3], NULL, 10) : 0;
+    uint8_t pd = (argc > 4) ? (uint8_t)strtoul(argv[4], NULL, 10) : 0;
 
     return ch9434_gpio_set(idx, en, dir, pu, pd);
 }
@@ -532,14 +534,14 @@ static int _sh_cmd_gpio(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_tnow(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 3) {
+    if (argc < 2) {
         SYS_LOG_INF("Usage: ch9434 tnow <uart> <en> [polar]");
         return CH9434_ERR_INVALID_ARG;
     }
 
-    uint8_t uart = (uint8_t)atoi(argv[1]);
-    uint8_t en = (uint8_t)atoi(argv[2]);
-    uint8_t polar = (argc > 3) ? (uint8_t)atoi(argv[3]) : 0;
+    uint8_t uart = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint8_t en = (uint8_t)strtoul(argv[1], NULL, 10);
+    uint8_t polar = (argc > 2) ? (uint8_t)strtoul(argv[2], NULL, 10) : 0;
 
     if (uart >= CH9434_UART_MAX_NUM) {
         SYS_LOG_WRN("UART index must be 0-3");
@@ -569,12 +571,12 @@ static int _sh_cmd_auto(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_flow(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 3) {
+    if (argc < 2) {
         SYS_LOG_INF("Usage: ch9434 flow <uart> <en>");
         return CH9434_ERR_INVALID_ARG;
     }
-    uint8_t uart = (uint8_t)atoi(argv[1]);
-    uint8_t en = (uint8_t)atoi(argv[2]);
+    uint8_t uart = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint8_t en = (uint8_t)strtoul(argv[1], NULL, 10);
     return ch9434_uart_flow_set(uart, en);
 }
 
@@ -585,15 +587,15 @@ static int _sh_cmd_flow(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_irq(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 2) {
+    if (argc < 1) {
         SYS_LOG_INF("Usage: ch9434 irq <uart> [modem] [line] [tx] [rx]");
         return CH9434_ERR_INVALID_ARG;
     }
-    uint8_t uart = (uint8_t)atoi(argv[1]);
-    uint8_t m = (argc > 2) ? (uint8_t)atoi(argv[2]) : 0;
-    uint8_t l = (argc > 3) ? (uint8_t)atoi(argv[3]) : 0;
-    uint8_t t = (argc > 4) ? (uint8_t)atoi(argv[4]) : 0;
-    uint8_t r = (argc > 5) ? (uint8_t)atoi(argv[5]) : 0;
+    uint8_t uart = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint8_t m = (argc > 1) ? (uint8_t)strtoul(argv[1], NULL, 10) : 0;
+    uint8_t l = (argc > 2) ? (uint8_t)strtoul(argv[2], NULL, 10) : 0;
+    uint8_t t = (argc > 3) ? (uint8_t)strtoul(argv[3], NULL, 10) : 0;
+    uint8_t r = (argc > 4) ? (uint8_t)strtoul(argv[4], NULL, 10) : 0;
     return ch9434_uart_irq_set(uart, m, l, t, r);
 }
 
@@ -621,7 +623,7 @@ static int _sh_cmd_diag(sh_t *sh_hdl, int argc, const char *argv[])
         uint8_t orig = 0xFF;
         ch9434_reg_read(0, test_addrs[i], &orig);
         ch9434_reg_write(0, test_addrs[i], 0x5A);
-        os_work_sleep(2);
+        os_thread_sleep(2);
         uint8_t after_w = 0xFF;
         ch9434_reg_read(0, test_addrs[i], &after_w);
         ch9434_reg_write(0, test_addrs[i], orig);
@@ -650,12 +652,12 @@ static int _sh_cmd_diag(sh_t *sh_hdl, int argc, const char *argv[])
 static int _sh_cmd_reg(sh_t *sh_hdl, int argc, const char *argv[])
 {
     (void)sh_hdl;
-    if (argc < 3) {
+    if (argc < 2) {
         SYS_LOG_INF("Usage: ch9434 reg <uart> <addr> [write_val]");
         return CH9434_ERR_INVALID_ARG;
     }
-    uint8_t uart = (uint8_t)atoi(argv[1]);
-    uint8_t addr = (uint8_t)atoi(argv[2]);
+    uint8_t uart = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint8_t addr = (uint8_t)strtoul(argv[1], NULL, 10);
     uint8_t val = 0;
 
     if (uart >= CH9434_UART_MAX_NUM) {
@@ -663,8 +665,8 @@ static int _sh_cmd_reg(sh_t *sh_hdl, int argc, const char *argv[])
         return CH9434_ERR_INVALID_ARG;
     }
 
-    if (argc >= 4) {
-        val = (uint8_t)atoi(argv[3]);
+    if (argc >= 3) {
+        val = (uint8_t)strtoul(argv[2], NULL, 10);
         int ret = ch9434_reg_write(uart, addr, val);
         SYS_LOG_INF("reg w%u 0x%02X=0x%02X ret=%d", uart, addr, val, ret);
     }
@@ -672,6 +674,325 @@ static int _sh_cmd_reg(sh_t *sh_hdl, int argc, const char *argv[])
     int ret = ch9434_reg_read(uart, addr, &val);
     SYS_LOG_INF("reg r%u 0x%02X=0x%02X ret=%d", uart, addr, val, ret);
     return ret;
+}
+
+/* ============================================================================
+ * TX循环发送测试 - 每秒发送一次 "hello"
+ * ============================================================================ */
+
+/** @brief TX测试状态 */
+static struct {
+    os_thread_t thread_hdl;
+    volatile bool running;
+    uint8_t uart_idx;
+    uint32_t baudrate;
+    uint32_t interval_ms;
+} s_tx_ctx;
+
+/**
+ * @brief TX线程 - 每秒通过UART发送 "hello"
+ */
+static void _tx_thread(void *param)
+{
+    (void)param;
+    const char *msg = "hello\r\n";
+    uint16_t msg_len = (uint16_t)strlen(msg);
+    uint32_t count = 0;
+
+    SYS_LOG_INF("[CH9434_TX] Thread started, sending '%s' every %ums on UART%u at %lu baud",
+                msg, s_tx_ctx.interval_ms, s_tx_ctx.uart_idx, (unsigned long)s_tx_ctx.baudrate);
+
+    while (s_tx_ctx.running) {
+        uint16_t free_before = ch9434_uart_tx_free(s_tx_ctx.uart_idx);
+        int written = ch9434_uart_write(s_tx_ctx.uart_idx, (const uint8_t *)msg, msg_len);
+        uint16_t free_after = ch9434_uart_tx_free(s_tx_ctx.uart_idx);
+        if (written > 0) {
+            count++;
+            if (count % 10 == 0) {
+                SYS_LOG_INF("[CH9434_TX] Sent %lu times (wrote=%d free: %u->%u)",
+                            (unsigned long)count, written, free_before, free_after);
+            }
+        } else {
+            SYS_LOG_WRN("[CH9434_TX] write failed: %d (free_before=%u)", written, free_before);
+        }
+        os_thread_sleep(s_tx_ctx.interval_ms);
+    }
+
+    SYS_LOG_INF("[CH9434_TX] Thread exited, total sent: %lu", (unsigned long)count);
+}
+
+/**
+ * @brief CH9434 TX测试命令
+ * 用法:
+ *   ch9434 txhello <uart> [baud] [interval_ms] - 启动TX循环测试(默认1s间隔)
+ *   ch9434 txhello stop                        - 停止TX测试
+ *   ch9434 txhello status                      - 查看TX状态
+ */
+static int _sh_cmd_txhello(sh_t *sh_hdl, int argc, const char *argv[])
+{
+    (void)sh_hdl;
+
+    if (argc < 1) {
+        SYS_LOG_INF("Usage: ch9434 txhello <uart> [baud] [interval_ms] | stop | status");
+        return CH9434_ERR_INVALID_ARG;
+    }
+
+    /* stop 子命令 */
+    if (strcmp(argv[0], "stop") == 0) {
+        if (!s_tx_ctx.running) {
+            SYS_LOG_INF("[CH9434_TX] Not running");
+            return CH9434_OK;
+        }
+        SYS_LOG_INF("[CH9434_TX] Stopping...");
+
+        s_tx_ctx.running = false;
+        if (os_thread_is_valid(&s_tx_ctx.thread_hdl)) {
+            os_thread_delete(&s_tx_ctx.thread_hdl);
+        }
+
+        SYS_LOG_INF("[CH9434_TX] Stopped");
+        return CH9434_OK;
+    }
+
+    /* status 子命令 */
+    if (strcmp(argv[0], "status") == 0) {
+        SYS_LOG_INF("[CH9434_TX] Status:");
+        SYS_LOG_INF("  Running: %s", s_tx_ctx.running ? "YES" : "NO");
+        if (s_tx_ctx.running) {
+            SYS_LOG_INF("  UART%u @ %lu baud", s_tx_ctx.uart_idx, (unsigned long)s_tx_ctx.baudrate);
+            SYS_LOG_INF("  Interval: %ums", s_tx_ctx.interval_ms);
+        }
+        return CH9434_OK;
+    }
+
+    /* 启动 TX 测试 */
+    if (s_tx_ctx.running) {
+        SYS_LOG_WRN("[CH9434_TX] Already running, stop first with 'ch9434 txhello stop'");
+        return CH9434_ERR_INVALID_ARG;
+    }
+    
+    /* 解析参数 */
+    uint8_t uart_idx = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint32_t baudrate = 115200;
+    uint32_t interval_ms = 1000;
+
+    if (argc >= 2) {
+        baudrate = (uint32_t)strtoul(argv[1], NULL, 10);
+    }
+    if (argc >= 3) {
+        interval_ms = (uint32_t)strtoul(argv[2], NULL, 10);
+    }
+
+    if (uart_idx >= CH9434_UART_MAX_NUM) {
+        SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
+        return CH9434_ERR_INVALID_ARG;
+    }
+
+    if (interval_ms == 0) {
+        SYS_LOG_WRN("Interval must be > 0");
+        return CH9434_ERR_INVALID_ARG;
+    }
+
+    /* 配置UART */
+    int ret = ch9434_uart_config(uart_idx, baudrate, CH9434_DATA_8BIT, CH9434_STOP_1BIT, CH9434_PAR_NONE);
+    if (ret != CH9434_OK) {
+        SYS_LOG_ERR("UART%u config failed: %d", uart_idx, ret);
+        return ret;
+    }
+
+    s_tx_ctx.uart_idx = uart_idx;
+    s_tx_ctx.baudrate = baudrate;
+    s_tx_ctx.interval_ms = interval_ms;
+    s_tx_ctx.running = true;
+
+    /* 启动TX线程 */
+    ret = os_thread_create(&s_tx_ctx.thread_hdl,
+                           "ch9434_txhello",
+                           _tx_thread,
+                           NULL,
+                           4096,
+                           10);
+    if (ret != OS_OK) {
+        SYS_LOG_ERR("TX thread create failed: %d", ret);
+        s_tx_ctx.running = false;
+        return CH9434_ERR_SPI;
+    }
+
+    SYS_LOG_INF("[CH9434_TX] Started on UART%u at %lu baud, interval=%ums",
+                uart_idx, (unsigned long)baudrate, interval_ms);
+    return CH9434_OK;
+}
+
+/* ============================================================================
+ * Echo测试 - 使用sb_data_port_t接口接收外部数据并原样回传
+ * ============================================================================ */
+
+/** @brief Echo测试状态 */
+static struct {
+    os_thread_t thread_hdl;
+    volatile bool running;
+    sb_data_port_t *port;
+} s_echo_ctx;
+
+#define ECHO_POLL_MS    5
+#define ECHO_BUF_SIZE   256
+
+/**
+ * @brief Echo线程 - 通过sb_data_port_t接口接收并原样回传
+ */
+static void _echo_thread(void *param)
+{
+    sb_data_port_t *port = (sb_data_port_t *)param;
+    uint8_t rx_buf[ECHO_BUF_SIZE];
+
+    static uint32_t send_count = 0;
+    SYS_LOG_INF("[CH9434_ECHO] Thread started, using sb_data_port_t");
+
+    while (s_echo_ctx.running) {
+        send_count ++;
+        if(send_count % 100 == 0) {
+            sb_data_port_write(port, "hello\n", 7, 0);
+            SYS_LOG_INF("[CH9434_ECHO] Sent 'hello' message");
+        }
+        /* 通过统一接口读取数据（阻塞等待5ms超时） */
+        int n = sb_data_port_read(port, rx_buf, sizeof(rx_buf), ECHO_POLL_MS);
+
+        if (n > 0) {
+            /* 打印收到的数据 */
+            SYS_LOG_INF("[CH9434_ECHO] RX %d bytes:", n);
+            for (int i = 0; i < n; i++) {
+                SYS_LOG_INF("  [%d] 0x%02X '%c'", i, rx_buf[i],
+                            (rx_buf[i] >= 0x20 && rx_buf[i] <= 0x7E) ? rx_buf[i] : '.');
+            }
+
+            /* 原样回传 */
+            int written = sb_data_port_write(port, rx_buf, n, 0);
+            SYS_LOG_INF("[CH9434_ECHO] TX %d bytes (echo)", written);
+        }
+        os_thread_sleep(ECHO_POLL_MS);
+    }
+
+    SYS_LOG_INF("[CH9434_ECHO] Thread exited");
+}
+
+/**
+ * @brief CH9434 Echo测试命令
+ * 用法:
+ *   ch9434 echo <uart> [baud] - 启动Echo测试(接收并回传)
+ *   ch9434 echo stop           - 停止Echo测试
+ *   ch9434 echo status         - 查看Echo状态
+ */
+static int _sh_cmd_echo(sh_t *sh_hdl, int argc, const char *argv[])
+{
+    (void)sh_hdl;
+
+    if (argc < 1) {
+        SYS_LOG_INF("Usage: ch9434 echo <uart> [baud] | stop | status");
+        return CH9434_ERR_INVALID_ARG;
+    }
+
+    /* stop 子命令 */
+    if (strcmp(argv[0], "stop") == 0) {
+        if (!s_echo_ctx.running && s_echo_ctx.port == NULL) {
+            SYS_LOG_INF("[CH9434_ECHO] Not running");
+            return CH9434_OK;
+        }
+        SYS_LOG_INF("[CH9434_ECHO] Stopping...");
+
+        s_echo_ctx.running = false;
+        if (os_thread_is_valid(&s_echo_ctx.thread_hdl)) {
+            os_thread_delete(&s_echo_ctx.thread_hdl);
+        }
+
+        if (s_echo_ctx.port != NULL) {
+            sb_data_port_stop(s_echo_ctx.port);
+            sb_ch9434_port_unbind(s_echo_ctx.port);
+            s_echo_ctx.port = NULL;
+        }
+
+        SYS_LOG_INF("[CH9434_ECHO] Stopped");
+        return CH9434_OK;
+    }
+
+    /* status 子命令 */
+    if (strcmp(argv[0], "status") == 0) {
+        SYS_LOG_INF("[CH9434_ECHO] Status:");
+        SYS_LOG_INF("  Running: %s", s_echo_ctx.running ? "YES" : "NO");
+        if (s_echo_ctx.running && s_echo_ctx.port != NULL) {
+            bool started = sb_data_port_is_started(s_echo_ctx.port);
+            uint32_t rx_len = sb_data_port_get_rx_length(s_echo_ctx.port);
+            SYS_LOG_INF("  Port started: %s", started ? "YES" : "NO");
+            SYS_LOG_INF("  RX buffer: %u bytes", rx_len);
+        }
+        return CH9434_OK;
+    }
+
+    /* 启动 echo */
+    if (s_echo_ctx.running || s_echo_ctx.port != NULL) {
+        SYS_LOG_WRN("[CH9434_ECHO] Already running, stop first with 'ch9434 echo stop'");
+        return CH9434_ERR_INVALID_ARG;
+    }
+
+    /* 解析参数 */
+    uint8_t uart_idx = (uint8_t)strtoul(argv[0], NULL, 10);
+    uint32_t baudrate = 115200;
+    if (argc >= 2) {
+        baudrate = (uint32_t)strtoul(argv[1], NULL, 10);
+    }
+
+    if (uart_idx >= CH9434_UART_MAX_NUM) {
+        SYS_LOG_WRN("Invalid UART index: %u", uart_idx);
+        return CH9434_ERR_INVALID_ARG;
+    }
+
+    /* 初始化模块 */
+    sb_ch9434_port_init();
+
+    /* 通过sb_data_port_t接口绑定端口 */
+    sb_data_port_t *port = sb_ch9434_port_bind(
+        uart_idx,           /* uart_idx */
+        baudrate,           /* baudrate */
+        CH9434_DATA_8BIT,  /* data_bits */
+        CH9434_STOP_1BIT,  /* stop_bits */
+        CH9434_PAR_NONE,   /* parity */
+        2048,              /* buffer_size */
+        NULL                /* rx_resume_work */
+    );
+    if (port == NULL) {
+        SYS_LOG_ERR("sb_ch9434_port_bind failed for UART%u", uart_idx);
+        return CH9434_ERR_SPI;
+    }
+
+    /* 启动端口 */
+    int ret = sb_data_port_start(port);
+    if (ret != 0) {
+        SYS_LOG_ERR("sb_data_port_start failed: %d", ret);
+        sb_ch9434_port_unbind(port);
+        return CH9434_ERR_SPI;
+    }
+
+    s_echo_ctx.port = port;
+    s_echo_ctx.running = true;
+
+    /* 启动轮询线程 */
+    ret = os_thread_create(&s_echo_ctx.thread_hdl,
+                           "ch9434_echo",
+                           _echo_thread,
+                           port,
+                           4096,
+                           10);
+    if (ret != OS_OK) {
+        SYS_LOG_ERR("Echo thread create failed: %d", ret);
+        s_echo_ctx.running = false;
+        sb_data_port_stop(port);
+        sb_ch9434_port_unbind(port);
+        s_echo_ctx.port = NULL;
+        return CH9434_ERR_SPI;
+    }
+
+    SYS_LOG_INF("[CH9434_ECHO] Started on UART%u at %lu baud (via sb_data_port_t)",
+                 uart_idx, (unsigned long)baudrate);
+    return CH9434_OK;
 }
 
 /* 子命令列表 */
@@ -689,6 +1010,8 @@ SH_DEF_SUB_CMD(
     SH_SETUP_CMD("irq", "中断配置 <uart> [modem] [line] [tx] [rx]", _sh_cmd_irq, NULL),
     SH_SETUP_CMD("reg", "UART寄存器 <uart> <addr> [write_val]", _sh_cmd_reg, NULL),
     SH_SETUP_CMD("diag", "诊断SPI通讯", _sh_cmd_diag, NULL),
+    SH_SETUP_CMD("echo", "Echo测试 <uart> [baud] | stop | status", _sh_cmd_echo, NULL),
+    SH_SETUP_CMD("txhello", "TX循环发送hello <uart> [baud] [ms] | stop | status", _sh_cmd_txhello, NULL),
 );
 
 /* 主命令定义 */
@@ -818,7 +1141,7 @@ static bool _test_single_uart(uint8_t uart_idx, uint32_t baud, ch9434_test_err_t
     }
 
     /* 等待数据回环 */
-    os_work_sleep(50);
+    os_thread_sleep(50);
 
     /* 读取数据 */
     uint8_t rx_buf[TEST_PATTERN_LEN];
@@ -878,7 +1201,7 @@ void ch9434_test_run_auto(void)
     SYS_LOG_INF("[CH9434] Stage1(Simple Reg Test): Starting...");
     bool chip_ok = false;
     for (int retry = 0; retry < 3; retry++) {
-        os_work_sleep(10);  /* 让WDT有机会喂狗 */
+        os_thread_sleep(10);  /* 让WDT有机会喂狗 */
         ch9434_test_err_t err = TEST_OK;
         chip_ok = _test_chip_communication(&err);
         if (chip_ok) {
