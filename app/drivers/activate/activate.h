@@ -11,17 +11,53 @@
 #include "../led_strip/led_strip.h"
 #include "../data_port/espnow/espnow_onetomany_slave.h"
 #include "../data_port/espnow/espnow_onetomany_master.h"
-#include "../data_port/uart/uart_port.h"
 #include "../data_port/sb_data_port.h"
 #include "../../utils/ky_aes.h"
 #include "../../utils/ky_mac.h"
 #include "../../utils/crc.h"
+
 // #define ACTIVATE_internal_KEY "coyifsx23fdxzad" // 内部加密KEY
 // #define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
 #define ESPNOW_BROADCAST_CYCLE_S 1  // 广播周期，单位s
 #define ACTIVATE_CACHE_SIZE 5         // 最大缓存MAC+状态包数量
 
+//==============================================================================
+// APP 传输层抽象
+//==============================================================================
+// 支持的 APP 通讯协议类型（预留扩展）
+typedef enum {
+    ACTIVATE_TRANSPORT_UART = 0,  // UART（默认，当前使用）
+    ACTIVATE_TRANSPORT_BLE,       // BLE SPP（未来扩展）
+    ACTIVATE_TRANSPORT_USB,        // USB CDC（未来扩展）
+    ACTIVATE_TRANSPORT_WIFI,      // WiFi TCP/UDP（未来扩展）
+} activate_transport_type_t;
+
+// 传输层初始化参数
+typedef struct {
+    activate_transport_type_t type;  // 使用的传输协议类型
+    // 以下字段根据 type 不同而使用：
+    // UART: 复用 g_cfg_board->uart_fc 的配置（无需额外参数）
+    // BLE:  需要传入 ble_server port 等（后续扩展时填写）
+    // USB:  需要传入 usb port 等（后续扩展时填写）
+    // WIFI: 需要传入 ip/port 等（后续扩展时填写）
+    void *reserved;                  // 预留，暂无需要
+} activate_app_transport_config_t;
+
+// 传输层接口函数表
+typedef struct {
+    // 初始化传输层（port 绑定后调用一次）
+    int (*init)(void);
+    // 发送数据到 APP（传入原始字节流，长度由 caller 保证）
+    int (*send)(const uint8_t *data, uint16_t len);
+    // 从传输层接收原始数据（返回实际读取的字节数，0=无数据）
+    int (*recv)(uint8_t *buf, uint16_t buf_size, uint32_t wait_ms);
+    // 反初始化传输层
+    int (*deinit)(void);
+} activate_app_transport_vtable_t;
+
+//==============================================================================
 // 激活状态枚举
+//==============================================================================
 typedef enum {
     ACTIVATE_STATE_NOT_ACTIVATED  = 0x00,  // 未激活
     ACTIVATE_STATE_ACTIVATED      = 0x01,  // 已激活
@@ -95,6 +131,21 @@ typedef struct __attribute__((packed))
 
 } activate_app_cmd_t;
 
+//==============================================================================
+// APP 传输层接口（声明，实现在 activate.c）
+//==============================================================================
+// 获取当前激活的传输层类型（用于日志和调试）
+activate_transport_type_t activate_app_transport_get_type(void);
+
+// 发送协议帧到 APP（内部自动选择传输层）
+// data: 原始协议帧字节流，len: 帧长度
+int activate_app_transport_send(const uint8_t *data, uint16_t len);
+
+// 接收来自 APP 的命令帧并解析
+// cmd: 输出参数，解析后的命令结构体
+// 返回值: 0=成功解析并填充 cmd，<0=无数据或解析失败
+int activate_app_transport_recv_cmd(activate_app_cmd_t *cmd, uint32_t wait_ms);
+
 typedef struct
 {
     os_thread_t factory_master_thread;
@@ -108,7 +159,12 @@ typedef struct
     volatile activate_master_sendapp_t send_app_data;
 
     sb_data_port_t* espnow_master_port; // 用于主从机通讯
-    sb_data_port_t* uart_port;          // 用于与APP通讯
+
+    // APP 通讯传输层 port（当前是 UART，未来可切换为 BLE/USB/WiFi）
+    sb_data_port_t* app_transport_port;
+    // 当前使用的 APP 传输协议类型（用于日志和切换判断）
+    activate_transport_type_t app_transport_type;
+
     bool is_paused;                     // 暂停标志
 
     // 缓存队列：缓存slave广播的MAC+状态（最多5个）

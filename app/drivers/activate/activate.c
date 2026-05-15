@@ -1,4 +1,5 @@
 #include "activate.h"
+#include "../data_port/uart/uart_port.h"
 
 //设置日志打印类型
 #ifdef CONFIG_SYS_LOG_LEVEL
@@ -44,6 +45,277 @@ static product_key_map_t g_product_key_dict[] = {
 #define MAC_ADDR_SIZE         6
 #define BROADCAST_DATA_SIZE   sizeof(activate_broadcast_data_t)
 
+//==============================================================================
+// APP 传输层抽象实现
+// 当前默认使用 UART，协议层与传输层解耦
+// 添加新协议时只需在对应位置补充函数实现并注册到 vtable
+//==============================================================================
+
+// 当前使用的传输层 port（统一管理，不再区分 UART/BLE/USB）
+static sb_data_port_t *s_app_port = NULL;
+
+// 当前传输协议类型
+static activate_transport_type_t s_transport_type = ACTIVATE_TRANSPORT_UART;
+
+// 端口耗尽（清空接收缓冲）
+static void port_drain(sb_data_port_t *port);
+
+// 当前激活的传输层类型
+activate_transport_type_t activate_app_transport_get_type(void)
+{
+    return s_transport_type;
+}
+
+//----------------------------------------------------------------------------
+// UART 传输层实现（当前默认）
+//----------------------------------------------------------------------------
+static int _transport_uart_init(void)
+{
+    // 已在 activate_master_init 中通过 sb_uart_port_bind 绑定了 port
+    // 这里只做状态检查
+    if (s_app_port == NULL) {
+        // 延迟绑定：首次调用时从 g_cfg_board 读取配置并创建 UART port
+        s_app_port = sb_uart_port_bind(
+            g_cfg_board->uart_fc.id,
+            g_cfg_board->uart_fc.br,
+            g_cfg_board->uart_fc.pin_txd.pin,
+            g_cfg_board->uart_fc.pin_rxd.pin,
+            g_cfg_board->uart_fc.irq_prior,
+            2048,
+            0,
+            NULL);
+        if (s_app_port == NULL) {
+            SYS_LOG_ERR("UART port bind failed");
+            return -1;
+        }
+        sb_data_port_start(s_app_port);
+    }
+    return 0;
+}
+
+static int _transport_uart_send(const uint8_t *data, uint16_t len)
+{
+    if (s_app_port == NULL) return -1;
+    return sb_data_port_write(s_app_port, data, len, 0);
+}
+
+static int _transport_uart_recv(uint8_t *buf, uint16_t buf_size, uint32_t wait_ms)
+{
+    if (s_app_port == NULL) return -1;
+    // 先消耗残余数据帧头不对齐的数据
+    port_drain(s_app_port);
+
+    uint32_t deadline = os_get_sys_time() + wait_ms;
+    while (os_get_sys_time() < deadline) {
+        uint32_t available = sb_data_port_get_rx_length(s_app_port);
+        if (available >= sizeof(activate_app_cmd_t)) {
+            int read_len = (available < buf_size) ? available : buf_size;
+            return sb_data_port_read(s_app_port, buf, read_len, 0);
+        }
+        os_thread_sleep(1);
+    }
+    return 0; // 无数据
+}
+
+static int _transport_uart_deinit(void)
+{
+    if (s_app_port != NULL) {
+        sb_data_port_stop(s_app_port);
+        s_app_port = NULL;
+    }
+    return 0;
+}
+
+//----------------------------------------------------------------------------
+// BLE SPP 传输层实现（预留扩展）
+// 未来在此处补充 BLE 实现：
+//   1. 初始化 ble_server_port_bind_cmd / ble_server_port_bind_val
+//   2. 通过 ble_server 的 notify 通道发送数据
+//   3. 通过 ble_server 的 cmd 通道接收 APP 命令
+//----------------------------------------------------------------------------
+#if 0  // 设置为 1 启用 BLE 传输层
+static int _transport_ble_init(void)
+{
+    // TODO: 初始化 BLE server port
+    // 示例:
+    // sb_ble_server_port_init(&(ble_server_init_t){
+    //     .device_name = "ACTIVATE_MASTER",
+    //     .manufacturer_data = NULL,
+    //     .connect_cb = NULL,
+    // });
+    // s_app_port = ble_server_port_bind_cmd(2048, NULL);
+    // s_transport_type = ACTIVATE_TRANSPORT_BLE;
+    return -1; // 暂未实现
+}
+
+static int _transport_ble_send(const uint8_t *data, uint16_t len)
+{
+    // TODO: 通过 ble_server 的 notify 通道发送
+    return -1;
+}
+
+static int _transport_ble_recv(uint8_t *buf, uint16_t buf_size, uint32_t wait_ms)
+{
+    // TODO: 通过 ble_server 的 cmd 通道接收
+    return -1;
+}
+
+static int _transport_ble_deinit(void)
+{
+    // TODO: 清理 BLE port
+    return 0;
+}
+#endif
+
+//----------------------------------------------------------------------------
+// USB CDC 传输层实现（预留扩展）
+// 未来在此处补充 USB 实现：
+//   1. 初始化 USB CDC port
+//   2. 通过 USB 发送/接收数据
+//----------------------------------------------------------------------------
+#if 0  // 设置为 1 启用 USB 传输层
+static int _transport_usb_init(void)
+{
+    // TODO: 初始化 USB CDC port
+    // 示例:
+    // s_app_port = sb_usb_cdc_port_bind(2048, NULL);
+    // s_transport_type = ACTIVATE_TRANSPORT_USB;
+    return -1;
+}
+
+static int _transport_usb_send(const uint8_t *data, uint16_t len)
+{
+    // TODO: 通过 USB 发送
+    return -1;
+}
+
+static int _transport_usb_recv(uint8_t *buf, uint16_t buf_size, uint32_t wait_ms)
+{
+    // TODO: 通过 USB 接收
+    return -1;
+}
+
+static int _transport_usb_deinit(void)
+{
+    // TODO: 清理 USB port
+    return 0;
+}
+#endif
+
+//----------------------------------------------------------------------------
+// WiFi TCP/UDP 传输层实现（预留扩展）
+// 未来在此处补充 WiFi 实现：
+//   1. 初始化 WiFi socket server
+//   2. 通过 TCP/UDP 发送/接收数据
+//----------------------------------------------------------------------------
+#if 0  // 设置为 1 启用 WiFi 传输层
+static int _transport_wifi_init(void)
+{
+    // TODO: 初始化 WiFi socket server
+    // 示例:
+    // s_app_port = sb_wifi_socket_server_bind(8080, 2048, NULL);
+    // s_transport_type = ACTIVATE_TRANSPORT_WIFI;
+    return -1;
+}
+
+static int _transport_wifi_send(const uint8_t *data, uint16_t len)
+{
+    // TODO: 通过 WiFi socket 发送
+    return -1;
+}
+
+static int _transport_wifi_recv(uint8_t *buf, uint16_t buf_size, uint32_t wait_ms)
+{
+    // TODO: 通过 WiFi socket 接收
+    return -1;
+}
+
+static int _transport_wifi_deinit(void)
+{
+    // TODO: 清理 WiFi socket
+    return 0;
+}
+#endif
+
+//----------------------------------------------------------------------------
+// 传输层函数表（当前使用 UART）
+// 如需切换协议，将下方指针替换为对应实现的函数即可
+//----------------------------------------------------------------------------
+static activate_app_transport_vtable_t const s_transport_vtable = {
+    .init  = _transport_uart_init,
+    .send  = _transport_uart_send,
+    .recv  = _transport_uart_recv,
+    .deinit = _transport_uart_deinit,
+};
+
+// 发送协议帧到 APP（内部自动选择传输层）
+int activate_app_transport_send(const uint8_t *data, uint16_t len)
+{
+    if (s_transport_vtable.send == NULL) return -1;
+    return s_transport_vtable.send(data, len);
+}
+
+// 接收来自 APP 的命令帧并解析（带协议解析）
+// 协议帧格式: header(0xFB) + mac(6) + product_id(1) + crc(2) = 10字节
+// CRC 校验范围: mac(6) + product_id(1) = 7字节
+int activate_app_transport_recv_cmd(activate_app_cmd_t *cmd, uint32_t wait_ms)
+{
+    if (cmd == NULL || s_transport_vtable.recv == NULL) return -1;
+
+    // 使用固定帧长避免 sizeof 在 incomplete type 上的编译警告
+    static uint8_t s_recv_buf[20];
+    static uint16_t s_recv_len = 0;
+    const uint16_t kFrameSize = 10;  // 帧长: 1+6+1+2
+
+    // 通过传输层读取原始数据
+    int n = s_transport_vtable.recv(s_recv_buf + s_recv_len,
+                                     sizeof(s_recv_buf) - s_recv_len,
+                                     wait_ms > 0 ? wait_ms : 10);
+    if (n > 0) {
+        s_recv_len += n;
+    }
+
+    if (s_recv_len < kFrameSize) {
+        return -1;
+    }
+
+    // 尝试找到一帧完整数据（header = 0xFB）
+    for (uint16_t i = 0; i + kFrameSize <= s_recv_len; i++) {
+        if (s_recv_buf[i] != 0xFB) continue;
+
+        activate_app_cmd_t *p = (activate_app_cmd_t *)&s_recv_buf[i];
+        uint16_t crc_expected = ky_crc_calculate((uint8_t *)&p->mac, 7);  // mac(6)+product_id(1)
+        if (p->crc == crc_expected) {
+            memcpy(cmd, p, kFrameSize);
+            uint16_t consumed = i + kFrameSize;
+            s_recv_len -= consumed;
+            if (s_recv_len > 0) {
+                memmove(s_recv_buf, &s_recv_buf[consumed], s_recv_len);
+            }
+            return 0;
+        }
+    }
+
+    if (s_recv_len >= sizeof(s_recv_buf)) {
+        s_recv_len = 0;
+        SYS_LOG_WRN("recv buffer overflow, dropping data");
+    }
+
+    return -1;
+}
+
+//----------------------------------------------------------------------------
+// 辅助函数：消耗端口接收缓冲区中的残余数据（用于对齐帧边界）
+//----------------------------------------------------------------------------
+static void port_drain(sb_data_port_t *port)
+{
+    if (port == NULL) return;
+    uint8_t tmp[64];
+    while (sb_data_port_get_rx_length(port) > 0) {
+        sb_data_port_read(port, tmp, sizeof(tmp), 0);
+    }
+}
+
 /**
  * @brief 使用指定密钥加密MAC地址
  * @param mac 原始MAC地址
@@ -63,21 +335,6 @@ static int encrypt_mac_with_key(const uint8_t mac[MAC_ADDR_SIZE], const uint8_t 
         ky_aes_ctr_encrypt((uint8_t *)mac, MAC_ADDR_SIZE, out, (uint8_t *)ACTIVATE_internal_KEY_def);
     }
     return 0;
-}
-
-/**
- * @brief 从端口读取并丢弃所有可用数据（清空缓存）
- * @param port 数据端口
- */
-static void port_drain(sb_data_port_t *port)
-{
-    uint8_t tmp[64];
-    uint32_t len;
-    while ((len = sb_data_port_get_rx_length(port)) > 0) {
-        uint32_t drain = len < sizeof(tmp) ? len : sizeof(tmp);
-        sb_data_port_read(port, tmp, drain, 0);
-        SYS_LOG_WRN("Drained %u bytes from port", (unsigned int)drain);
-    }
 }
 
 /**
@@ -452,9 +709,8 @@ int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t 
     app_pkt.crc = ky_crc_calculate((uint8_t *)&app_pkt.mac,
                                     sizeof(activate_master_sendapp_t) - 3);
 
-    // 通过UART发送给APP  
-    sb_data_port_write(activate_master.uart_port, (uint8_t *)&app_pkt,
-                       sizeof(activate_master_sendapp_t), 0);
+    // 通过传输层发送给 APP（当前 UART，可切换为 BLE/USB/WiFi）
+    activate_app_transport_send((uint8_t *)&app_pkt, sizeof(app_pkt));
 
     // 将解密后的MAC用external_key重新加密，发回给slave
     // 重要：这里不发回数据！只上报APP。让APP决定是否激活。
@@ -483,10 +739,23 @@ int activate_master_init(void)
     rf_rgb_update_cyle(0,1000);
 
     // 创建串口，用于将数据发送给APP
-    activate_master.uart_port = sb_uart_port_bind(g_cfg_board->uart_fc.id, g_cfg_board->uart_fc.br, g_cfg_board->uart_fc.pin_txd.pin, g_cfg_board->uart_fc.pin_rxd.pin, g_cfg_board->uart_fc.irq_prior, 2048, 0, NULL);
-    if(activate_master.uart_port == NULL){
-        SYS_LOG_WRN("uart init error");}
-    sb_data_port_start(activate_master.uart_port);
+    // TODO: 切换传输协议时，只需修改这里使用的传输层初始化函数
+    // 例如 BLE: s_transport_vtable.init = _transport_ble_init;
+    activate_master.app_transport_type = ACTIVATE_TRANSPORT_UART;
+    activate_master.app_transport_port = sb_uart_port_bind(
+        g_cfg_board->uart_fc.id,
+        g_cfg_board->uart_fc.br,
+        g_cfg_board->uart_fc.pin_txd.pin,
+        g_cfg_board->uart_fc.pin_rxd.pin,
+        g_cfg_board->uart_fc.irq_prior,
+        2048,
+        0,
+        NULL);
+    if (activate_master.app_transport_port == NULL) {
+        SYS_LOG_WRN("APP transport port bind error");
+    }
+    sb_data_port_start(activate_master.app_transport_port);
+    s_app_port = activate_master.app_transport_port;
 
     activate_master_start();
 
@@ -523,12 +792,12 @@ int activate_master_deinit(void)
     espnow_master_deinit();
     SYS_LOG_INF("ESP-NOW master deinitialized\n");
 
-    // 3. 停止并清理UART端口
-    if (activate_master.uart_port != NULL) {
-        sb_data_port_stop(activate_master.uart_port);
-        // UART端口可能需要额外清理，具体取决于sb_uart_port的实现
-        activate_master.uart_port = NULL;
-        SYS_LOG_INF("UART port stopped\n");
+    // 3. 停止并清理 APP 传输层端口（当前 UART，可切换为 BLE/USB/WiFi）
+    if (activate_master.app_transport_port != NULL) {
+        sb_data_port_stop(activate_master.app_transport_port);
+        activate_master.app_transport_port = NULL;
+        s_app_port = NULL;
+        SYS_LOG_INF("APP transport port stopped\n");
     }
 
     // 4. 停止并清理ESP-NOW主机端口
@@ -549,7 +818,7 @@ void factory_master_thread(void *arg)
 {
     SYS_LOG_INF("factory_master_thread start");
 
-    while (activate_master.uart_port == NULL) {
+    while (s_app_port == NULL) {
         os_thread_sleep(10);
     }
 
@@ -560,88 +829,67 @@ void factory_master_thread(void *arg)
             os_thread_sleep(100);
             continue;
         }
+        // ************这部分是APP协议解析可以自定义*********
+        // 协议帧格式: header(0xFB) + mac(6) + product_id(1) + crc(2) = 10字节
+        // CRC 校验范围: mac + product_id 共 7 字节
+        // 如果华哥自定义协议，则修改 activate_app_transport_recv_cmd() 中的解析逻辑
+        // **************
 
-        // 从UART读取APP的激活命令
-        uint32_t data_len = sb_data_port_get_rx_length(activate_master.uart_port);
-        if (data_len >= sizeof(activate_app_cmd_t)) {
-            activate_app_cmd_t cmd;
-            int read_len = (data_len < (uint32_t)sizeof(cmd)) ? data_len : sizeof(cmd);
-            int ret = sb_data_port_read(activate_master.uart_port, (uint8_t *)&cmd, read_len, 0);
-            if (ret < 0) {
-                os_thread_sleep(1);
-                continue;
-            }
-            // ************这部分是APP协议解析可以自定义*********   （如果华哥自定义协议，则修改这里）
+     // 从 APP 传输层读取激活命令（已自动完成帧解析和 CRC 校验）
+        activate_app_cmd_t cmd;
+        int ret = activate_app_transport_recv_cmd(&cmd, 10);
+        if (ret < 0) {
+            // 无数据，稍后再试
+            os_thread_sleep(1);
+            continue;
+        }
+        
+        SYS_LOG_INF("APP activate cmd: "MACSTR" product=0x%02X",
+                    MAC2STR(cmd.mac), cmd.product_id);
 
-            // 验证帧头和CRC
-            if (cmd.header != 0xFB) {
-                SYS_LOG_WRN("Invalid APP cmd header: 0x%02X, draining port", cmd.header);
-                port_drain(activate_master.uart_port);
-                os_thread_sleep(1);
-                continue;
-            }
-
-            uint16_t crc_expected = ky_crc_calculate((uint8_t *)&cmd.mac, sizeof(cmd) - 3);
-            if (cmd.crc != crc_expected) {
-                SYS_LOG_WRN("APP cmd CRC mismatch: 0x%04X != 0x%04X, draining port", cmd.crc, crc_expected);
-                port_drain(activate_master.uart_port);
-                os_thread_sleep(1);
-                continue;
-                continue;
-            }
-            // *************下面是操作部分*****************
-            SYS_LOG_INF("APP activate cmd: "MACSTR" product=0x%02X",
+        // 在缓存中查找对应的slave
+        int cache_idx = activate_cache_find(cmd.mac, cmd.product_id);
+        if (cache_idx < 0) {
+            // 未找到对应MAC，发送错误码给APP
+            // （如果华哥自定义协议，则修改这里）
+            SYS_LOG_WRN("Cache miss for "MACSTR" product=0x%02X",
                         MAC2STR(cmd.mac), cmd.product_id);
-
-            // 在缓存中查找对应的slave
-            int cache_idx = activate_cache_find(cmd.mac, cmd.product_id);
-            if (cache_idx < 0) {
-                // 未找到对应MAC，发送错误码给APP         发送错误码，（如果华哥自定义协议，则修改这里）
-                SYS_LOG_WRN("Cache miss for "MACSTR" product=0x%02X",
-                            MAC2STR(cmd.mac), cmd.product_id);
-                activate_master_sendapp_t err_pkt;
-                err_pkt.header = 0xFA;
-                memcpy(err_pkt.mac, cmd.mac, 6);
-                err_pkt.product_id = cmd.product_id;
-                err_pkt.state = 0xFF; // 错误码：未在缓存中找到
-                err_pkt.crc = ky_crc_calculate((uint8_t *)&err_pkt.mac,
-                                               sizeof(err_pkt) - 3);
-                sb_data_port_write(activate_master.uart_port, (uint8_t *)&err_pkt,
-                                   sizeof(err_pkt), 0);
-                continue;
-            }
-
-            // 找到缓存条目，更新状态为激活中，并通知slave
-            activate_master.cache[cache_idx].state = ACTIVATE_STATE_ACTIVATING;
-            activate_master.cache[cache_idx].timestamp = os_get_sys_time();
-
-            // APP给的是原始MAC，发送给slave需要经过双重加密：
-            // 第一步：用internal_key加密 → enc_int_mac
-            // 第二步：用external_key再加密 → enc_ext_mac
-            const product_key_map_t *key_map = get_key_map_by_product_id(cmd.product_id);
-            const uint8_t *internal_key = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
-            const uint8_t *external_key = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
-            uint8_t enc_int_mac[6];
-            uint8_t enc_ext_mac[6];
-            ky_aes_ctr_encrypt(cmd.mac, MAC_ADDR_SIZE, enc_int_mac, (uint8_t *)internal_key);
-            ky_aes_ctr_encrypt(enc_int_mac, MAC_ADDR_SIZE, enc_ext_mac, (uint8_t *)external_key);
-
-            activate_broadcast_data_t to_slave;
-            memcpy(to_slave.mac, enc_ext_mac, 6);
-            to_slave.product_id = cmd.product_id;
-            to_slave.state = ACTIVATE_STATE_NOT_ACTIVATED; // 0=作为激活许可标记
-
-            // 通过espnow_master_port广播给slave（master广播，slave收到后会比对）
-            sb_data_port_write(activate_master.espnow_master_port,
-                               (uint8_t *)&to_slave, sizeof(to_slave), 0);
-            SYS_LOG_INF("Activation permit sent to slave: "MACSTR" product=0x%02X",
-                        MAC2STR(cmd.mac), cmd.product_id);
-        } else {
-            // 数据不完整，需要清理缓存，避免下次读取时数据错乱
-            port_drain(activate_master.uart_port);
+            activate_master_sendapp_t err_pkt;
+            err_pkt.header = 0xFA;
+            memcpy(err_pkt.mac, cmd.mac, 6);
+            err_pkt.product_id = cmd.product_id;
+            err_pkt.state = 0xFF; // 错误码：未在缓存中找到
+            err_pkt.crc = ky_crc_calculate((uint8_t *)&err_pkt.mac,
+                                           sizeof(err_pkt) - 3);
+            activate_app_transport_send((uint8_t *)&err_pkt, sizeof(err_pkt));
+            continue;
         }
 
-        os_thread_sleep(1);
+        // 找到缓存条目，更新状态为激活中，并通知slave
+        activate_master.cache[cache_idx].state = ACTIVATE_STATE_ACTIVATING;
+        activate_master.cache[cache_idx].timestamp = os_get_sys_time();
+
+        // APP给的是原始MAC，发送给slave需要经过双重加密：
+        // 第一步：用internal_key加密 → enc_int_mac
+        // 第二步：用external_key再加密 → enc_ext_mac
+        const product_key_map_t *key_map = get_key_map_by_product_id(cmd.product_id);
+        const uint8_t *internal_key = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
+        const uint8_t *external_key = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
+        uint8_t enc_int_mac[6];
+        uint8_t enc_ext_mac[6];
+        ky_aes_ctr_encrypt(cmd.mac, MAC_ADDR_SIZE, enc_int_mac, (uint8_t *)internal_key);
+        ky_aes_ctr_encrypt(enc_int_mac, MAC_ADDR_SIZE, enc_ext_mac, (uint8_t *)external_key);
+
+        activate_broadcast_data_t to_slave;
+        memcpy(to_slave.mac, enc_ext_mac, 6);
+        to_slave.product_id = cmd.product_id;
+        to_slave.state = ACTIVATE_STATE_NOT_ACTIVATED; // 0=作为激活许可标记
+
+        // 通过espnow_master_port广播给slave（master广播，slave收到后会比对）
+        sb_data_port_write(activate_master.espnow_master_port,
+                           (uint8_t *)&to_slave, sizeof(to_slave), 0);
+        SYS_LOG_INF("Activation permit sent to slave: "MACSTR" product=0x%02X",
+                    MAC2STR(cmd.mac), cmd.product_id);
     }
 }
 void activate_master_start(void)
