@@ -4,7 +4,7 @@
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
 
 #ifdef SYS_LOG_DOMAIN
 #undef SYS_LOG_DOMAIN
@@ -12,6 +12,10 @@
 #define SYS_LOG_DOMAIN "activate"
 
 activate_slave_t activate_slave;
+activate_master_t activate_master;
+
+// 缓存队列锁（简单关中断实现，后续可改为mutex）
+static portMUX_TYPE s_cache_spinlock = portMUX_INITIALIZER_UNLOCKED;
 
 // 密钥定义 - 方便统一管理和扩展
 // 默认密钥
@@ -62,25 +66,134 @@ static int encrypt_mac_with_key(const uint8_t mac[MAC_ADDR_SIZE], const uint8_t 
 }
 
 /**
- * @brief 使用指定密钥解密MAC地址
- * @param data 加密的数据
- * @param key 解密密钥，NULL时使用默认密钥
- * @param out 输出解密后的MAC
- * @return 0成功，-1失败
+ * @brief 从端口读取并丢弃所有可用数据（清空缓存）
+ * @param port 数据端口
  */
-// static int decrypt_mac_with_key(const uint8_t *data, const uint8_t *key, uint8_t out[MAC_ADDR_SIZE])
-// {
-//     if (data == NULL || out == NULL) {
-//         return -1;
-//     }
+static void port_drain(sb_data_port_t *port)
+{
+    uint8_t tmp[64];
+    uint32_t len;
+    while ((len = sb_data_port_get_rx_length(port)) > 0) {
+        uint32_t drain = len < sizeof(tmp) ? len : sizeof(tmp);
+        sb_data_port_read(port, tmp, drain, 0);
+        SYS_LOG_WRN("Drained %u bytes from port", (unsigned int)drain);
+    }
+}
 
-//     if (key != NULL) {
-//         ky_aes_ctr_decrypt((uint8_t *)data, MAC_ADDR_SIZE, out, (uint8_t *)key);
-//     } else {
-//         ky_aes_ctr_decrypt((uint8_t *)data, MAC_ADDR_SIZE, out, (uint8_t *)ACTIVATE_external_KEY_def);
-//     }
-//     return 0;
-// }
+/**
+ * @brief 初始化master缓存队列
+ */
+static void activate_cache_init(void)
+{
+    memset(activate_master.cache, 0, sizeof(activate_master.cache));
+    activate_master.cache_head = 0;
+    activate_master.cache_count = 0;
+}
+
+/**
+ * @brief 根据解密后的真实MAC和product_id查找缓存条目
+ * @return 找到返回索引(0~ACTIVATE_CACHE_SIZE-1)，未找到返回-1
+ */
+static int activate_cache_find(const uint8_t *mac, uint8_t product_id)
+{
+    for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
+        if (activate_master.cache[i].valid &&
+            activate_master.cache[i].product_id == product_id &&
+            memcmp(activate_master.cache[i].mac, mac, 6) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/**
+ * @brief 向缓存队列添加条目（FIFO，超出容量则覆盖最老的）
+ */
+static void activate_cache_add(const uint8_t *mac, uint8_t product_id, activate_state_t state)
+{
+    portENTER_CRITICAL(&s_cache_spinlock);
+
+    // 先检查是否已存在该MAC+product_id
+    int exist_idx = -1;
+    for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
+        if (activate_master.cache[i].valid &&
+            activate_master.cache[i].product_id == product_id &&
+            memcmp(activate_master.cache[i].mac, mac, 6) == 0) {
+            exist_idx = i;
+            break;
+        }
+    }
+
+    if (exist_idx >= 0) {
+        // 已存在，更新状态
+        activate_master.cache[exist_idx].state = state;
+        activate_master.cache[exist_idx].timestamp = os_get_sys_time();
+        portEXIT_CRITICAL(&s_cache_spinlock);
+        return;
+    }
+
+    // 计算写入位置（覆盖最老的）
+    uint8_t write_idx;
+    if (activate_master.cache_count >= ACTIVATE_CACHE_SIZE) {
+        // 队列已满，覆盖head位置
+        write_idx = activate_master.cache_head;
+        activate_master.cache_head = (activate_master.cache_head + 1) % ACTIVATE_CACHE_SIZE;
+    } else {
+        write_idx = (activate_master.cache_head + activate_master.cache_count) % ACTIVATE_CACHE_SIZE;
+        activate_master.cache_count++;
+    }
+
+    memcpy(activate_master.cache[write_idx].mac, mac, 6);
+    activate_master.cache[write_idx].product_id = product_id;
+    activate_master.cache[write_idx].state = state;
+    activate_master.cache[write_idx].timestamp = os_get_sys_time();
+    activate_master.cache[write_idx].valid = true;
+
+    portEXIT_CRITICAL(&s_cache_spinlock);
+
+    SYS_LOG_DBG("Cache add: "MACSTR" product=0x%02X state=%d (count=%d)",
+                MAC2STR(mac), product_id, state, activate_master.cache_count);
+}
+
+/**
+ * @brief 从缓存队列移除条目
+ */
+static void activate_cache_remove(const uint8_t *mac, uint8_t product_id)
+{
+    portENTER_CRITICAL(&s_cache_spinlock);
+
+    for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
+        if (activate_master.cache[i].valid &&
+            activate_master.cache[i].product_id == product_id &&
+            memcmp(activate_master.cache[i].mac, mac, 6) == 0) {
+            activate_master.cache[i].valid = false;
+            activate_master.cache_count--;
+            SYS_LOG_DBG("Cache remove: "MACSTR" product=0x%02X (count=%d)",
+                        MAC2STR(mac), product_id, activate_master.cache_count);
+            break;
+        }
+    }
+
+    portEXIT_CRITICAL(&s_cache_spinlock);
+}
+
+/**
+ * @brief 打印缓存队列状态（调试用）
+ */
+static void activate_cache_dump(void)
+{
+    portENTER_CRITICAL(&s_cache_spinlock);
+    SYS_LOG_DBG("=== Cache dump (count=%d, head=%d) ===", activate_master.cache_count, activate_master.cache_head);
+    for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
+        if (activate_master.cache[i].valid) {
+            SYS_LOG_DBG("  [%d] "MACSTR" product=0x%02X state=%d",
+                        i, MAC2STR(activate_master.cache[i].mac),
+                        activate_master.cache[i].product_id,
+                        activate_master.cache[i].state);
+        }
+    }
+    portEXIT_CRITICAL(&s_cache_spinlock);
+}
 
 /**
  * @brief 根据product_id查找密钥映射
@@ -96,7 +209,7 @@ static product_key_map_t* get_key_map_by_product_id(uint8_t product_id)
         }
     }
     SYS_LOG_WRN("Product key not found for product_id=0x%02X, using default", product_id);
-    return NULL;  // 未找到，调用方可决定使用默认密钥
+    return NULL;
 }
 
 // 产品ID字典表 - 根据实际需求添加或修改
@@ -105,7 +218,6 @@ static const product_id_map_t g_product_id_dict[] = {
     {"SBDEMO", 0x00},    // SB Demo 产品
     {"EXTESE", 0x02},    // CW Extender 产品
     {"SWC3V0", 0x03},    // SWC3V0 产品
-    /* 添加更多产品ID映射 */
 };
 
 #define PRODUCT_ID_DICT_SIZE (sizeof(g_product_id_dict) / sizeof(product_id_map_t))
@@ -122,11 +234,9 @@ uint8_t product_id_match(const uint8_t product_id[6])
         return 0;
     }
 
-    // 将6字节数组转换为字符串进行比较
     char id_str[7] = {0};
     memcpy(id_str, product_id, 6);
 
-    // 遍历字典表进行匹配
     for (size_t i = 0; i < PRODUCT_ID_DICT_SIZE; i++) {
         if (strncmp(id_str, g_product_id_dict[i].id, 6) == 0) {
             SYS_LOG_DBG("Product ID matched: %s -> 0x%02X", id_str, g_product_id_dict[i].value);
@@ -169,6 +279,7 @@ int activate_slave_init(void)
     // 将数据存入到广播数据结构中
     memcpy(activate_slave.broadcast_data.mac, activate_slave.efuse_mac_encrypt, MAC_ADDR_SIZE);
     activate_slave.broadcast_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
+    activate_slave.broadcast_data.state = ACTIVATE_STATE_NOT_ACTIVATED; // 默认未激活
     // 初始化ESP-NOW从机  开启循环广播加密后的MAC地址 周期是1s
     espnow_slave_init(true);
     espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data), sizeof(activate_broadcast_data_t), ESPNOW_BROADCAST_CYCLE_S);
@@ -191,52 +302,89 @@ int activate_slave_init(void)
 
 void factory_slave_thread(void *arg)
 {
-    SYS_LOG_INF("factory_slave_thread start"); 
+    SYS_LOG_INF("factory_slave_thread start");
+    uint8_t prev_state = ACTIVATE_STATE_NOT_ACTIVATED;
+
+    while (activate_slave.espnow_slave_port == NULL) {
+        os_thread_sleep(10);
+    }
+
     // 接收数据
     while(true)
     {
         uint32_t data_len = sb_data_port_get_rx_length(activate_slave.espnow_slave_port);
-        if(data_len == sizeof(activate_broadcast_data_t)){
-            // 获取广播数据
-            activate_broadcast_data_t broadcast_data;
-            if(sb_data_port_read(activate_slave.espnow_slave_port, (uint8_t *)(&broadcast_data), sizeof(activate_broadcast_data_t), 0) < 0){
+        if (data_len >= sizeof(activate_broadcast_data_t)) {
+            activate_broadcast_data_t recv_data;
+            int read_len = (data_len < (uint32_t)sizeof(recv_data)) ? data_len : sizeof(recv_data);
+            if (sb_data_port_read(activate_slave.espnow_slave_port, (uint8_t *)(&recv_data), read_len, 0) < 0) {
+                os_thread_sleep(1);
                 continue;
             }
-            SYS_LOG_DBG("Received activation data: %02X:%02X:%02X:%02X:%02X:%02X\n", broadcast_data.mac[0], broadcast_data.mac[1], broadcast_data.mac[2], broadcast_data.mac[3], broadcast_data.mac[4], broadcast_data.mac[5]);
-            // 将数据进行解密
-            const uint8_t *key = activate_slave.key_map ? activate_slave.key_map->external_key : NULL;
-            ky_aes_ctr_decrypt((uint8_t *)(&broadcast_data), MAC_ADDR_SIZE, activate_slave.efuse_mac_decrypt,
-                               key ? (uint8_t *)key : (uint8_t *)ACTIVATE_external_KEY_def);
+            SYS_LOG_DBG("Recv from master: mac[0]=%02X state=%d product=0x%02X",
+                        recv_data.mac[0], recv_data.state, recv_data.product_id);
 
-            // 比较解密后的数据和mac加密数据是否一致
-            if(memcmp(activate_slave.efuse_mac_encrypt, activate_slave.efuse_mac_decrypt, MAC_ADDR_SIZE) == 0)
-            {
-                SYS_LOG_INF("Factory activated successfully!");
-                // 将工厂标志位置 为 1
-                app_cfg_set_factory_activation_value(true,activate_slave.efuse_mac_decrypt);
-                // RGB灯显示激活成功
-                rf_rgb_color_change(0,RGB_COLOR_YELLOW);
-                rf_rgb_update_cyle(0,1000);
-                // 关闭espnow并退出线程
-                espnow_slave_deinit();
-                break;
-            }
-            else
-            {
-                SYS_LOG_WRN("Factory activation failed!");
-            }
-        } else {
-            if(data_len > 0){
-                SYS_LOG_DBG("Received activation data: %d\n", data_len);
-                // 使用固定大小缓冲区处理非标准长度的数据
-                uint8_t temp_buf[32];
-                uint32_t read_len = (data_len < sizeof(temp_buf)) ? data_len : sizeof(temp_buf);
-                if(sb_data_port_read(activate_slave.espnow_slave_port, temp_buf, read_len, 0) < 0){
-                    // 读取失败，继续循环
+            // 情况1：master发回的激活许可（state=0），product_id匹配
+            if (recv_data.state == ACTIVATE_STATE_NOT_ACTIVATED &&
+                recv_data.product_id == activate_slave.broadcast_data.product_id) {
+                // Master发来的是：mac = enc_ext_mac（经过双重加密：先internal再external）
+                // 用external_key解密 → 得到enc_int_mac
+                uint8_t dec_ext_mac[6];
+                const uint8_t *external_key = activate_slave.key_map ? activate_slave.key_map->external_key : NULL;
+                ky_aes_ctr_decrypt(recv_data.mac, MAC_ADDR_SIZE, dec_ext_mac,
+                                   external_key ? external_key : (uint8_t *)ACTIVATE_external_KEY_def);
+                // 比对：解密后的 enc_int_mac 是否等于本机广播出去的那个 enc_int_mac
+                if (memcmp(dec_ext_mac, activate_slave.broadcast_data.mac, MAC_ADDR_SIZE) == 0) {
+                    // 比对成功：激活。存入flash的是enc_int_mac（internal_key加密后的MAC）
+                    SYS_LOG_INF("Slave activation approved for this device!");
+                    // 存入flash的是enc_int_mac，即用internal_key加密后的本机MAC
+                    app_cfg_set_factory_activation_value(true, dec_ext_mac);
+                    rf_rgb_color_change(0, RGB_COLOR_YELLOW);
+                    rf_rgb_update_cyle(0, 1000);
+                    prev_state = ACTIVATE_STATE_ACTIVATED;
+                    activate_slave.broadcast_data.state = ACTIVATE_STATE_ACTIVATED;
+                    // 立即广播一次激活成功状态
+                    espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data),
+                                                    sizeof(activate_broadcast_data_t),
+                                                    ESPNOW_BROADCAST_CYCLE_S);
+                    os_thread_sleep(50); // 等待广播发出
+                    espnow_slave_deinit();
+                    break;
                 }
             }
+            // 情况2：收到master广播回来的激活成功确认（state=ACTIVATED），且指向本机
+            else if (recv_data.state == ACTIVATE_STATE_ACTIVATED &&
+                     recv_data.product_id == activate_slave.broadcast_data.product_id) {
+                // 同样用external_key解密比对
+                uint8_t dec_ext_mac[6];
+                const uint8_t *external_key = activate_slave.key_map ? activate_slave.key_map->external_key : NULL;
+                ky_aes_ctr_decrypt(recv_data.mac, MAC_ADDR_SIZE, dec_ext_mac,
+                                   external_key ? external_key : (uint8_t *)ACTIVATE_external_KEY_def);
+                if (memcmp(dec_ext_mac, activate_slave.broadcast_data.mac, MAC_ADDR_SIZE) == 0) {
+                    SYS_LOG_INF("Slave confirmed activated!");
+                    app_cfg_set_factory_activation_value(true, dec_ext_mac);
+                    rf_rgb_color_change(0, RGB_COLOR_YELLOW);
+                    rf_rgb_update_cyle(0, 1000);
+                    activate_slave.broadcast_data.state = ACTIVATE_STATE_ACTIVATED;
+                    espnow_slave_deinit();
+                    break;
+                }
+            }
+        } else {
+            // 数据不完整时丢弃
+            port_drain(activate_slave.espnow_slave_port);
         }
-        os_thread_sleep(1); 
+
+        // 如果状态已激活（boot阶段之前已激活），继续广播激活状态后退出
+        if (g_cfg_app->factory_activation && prev_state == ACTIVATE_STATE_NOT_ACTIVATED) {
+            prev_state = ACTIVATE_STATE_ACTIVATED;
+            activate_slave.broadcast_data.state = ACTIVATE_STATE_ACTIVATED;
+            // 激活成功后继续广播一次，然后退出
+            espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data),
+                                            sizeof(activate_broadcast_data_t),
+                                            ESPNOW_BROADCAST_CYCLE_S);
+        }
+
+        os_thread_sleep(1);
     }
 }
 void activate_slave_start(void)
@@ -257,63 +405,71 @@ void activate_slave_stop(void)
 
 
 //-----------------------------主机---------------------------------//
-activate_master_t activate_master;
 
 // 主机函数接受到从机时的回调
-#define ESPNOW_MAX_DATA_LEN 250
+// 该回调在espnow_master收到slave数据时被调用
+// data: slave广播的payload（已去除ESPNOW协议头）
+// len: payload长度
 int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t len, void *user_data, espnow_send_func_t send_func)
 {
-    uint8_t data_out[ESPNOW_MAX_DATA_LEN];
-    const product_key_map_t *key_map;
-
-    printf("Received data from slave %02X:%02X:%02X:%02X:%02X:%02X: %d "MACSTR"\n",
-           mac_addr[0], mac_addr[1], mac_addr[2],
-           mac_addr[3], mac_addr[4], mac_addr[5],
-           len, MAC2STR(data));
-
-    // 对收到的数据进行处理
-    if(len == BROADCAST_DATA_SIZE){
-        memcpy((uint8_t *)(&activate_master.broadcast_data), data, BROADCAST_DATA_SIZE);
-
-        // 根据product_id查找密钥映射
-        key_map = get_key_map_by_product_id(activate_master.broadcast_data.product_id);
-
-        // 未找到映射时使用默认密钥
-        const uint8_t *external_key = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
-        const uint8_t *internal_key = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
-
-        if (key_map) {
-            printf("Use %s key for product_id=0x%02X\n", key_map->name, activate_master.broadcast_data.product_id);
-        } else {
-            printf("Use default key for unknown product_id=0x%02X\n", activate_master.broadcast_data.product_id);
-        }
-        
-        // 加密后发送回从机
-        ky_aes_ctr_encrypt(activate_master.broadcast_data.mac, MAC_ADDR_SIZE, data_out, (uint8_t *)external_key);
-        // 解密获取真正的MAC
-        ky_aes_ctr_decrypt(activate_master.broadcast_data.mac, MAC_ADDR_SIZE, activate_master.efuse_mac_decrypt, (uint8_t *)internal_key);
-    } else {
-        memcpy(data_out, data, len);
-        // 非标准数据长度，使用默认密钥解密
-        ky_aes_ctr_decrypt(activate_master.broadcast_data.mac, MAC_ADDR_SIZE, activate_master.efuse_mac_decrypt, (uint8_t *)ACTIVATE_internal_KEY_def);
+    if (len < sizeof(activate_broadcast_data_t)) {
+        SYS_LOG_WRN("Data too short: %d < %d", len, (int)sizeof(activate_broadcast_data_t));
+        return -1;
     }
-    // 封装数据
-    activate_master.send_app_data.header = 0XFA;
-    memcpy(activate_master.send_app_data.mac, activate_master.efuse_mac_decrypt, 6);
-    activate_master.send_app_data.product_id = activate_master.broadcast_data.product_id; // 发送产品标识
-    activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
-    // 赋值产品ID
-    
-    // 通过UART发送给APP
-    sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
 
-    // 重新发送给从机
-    send_func(mac_addr, ESPNOW_MSG_TYPE_DATA, data_out, len);
+    // 复制广播数据
+    activate_broadcast_data_t *bd = (activate_broadcast_data_t *)data;
+    const product_key_map_t *key_map = get_key_map_by_product_id(bd->product_id);
+    const uint8_t *internal_key = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
+    const uint8_t *external_key = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
+
+    // // Slave用internal_key加密，我们收到的是enc_int_mac
+    // // 第一步：用external_key解密（解开外层壳）→ 得到enc_int_mac
+    // uint8_t dec_ext_mac[6];
+    // ky_aes_ctr_decrypt(bd->mac, MAC_ADDR_SIZE, dec_ext_mac, (uint8_t *)external_key);
+
+    // 第一步：用internal_key解密 → 得到真实MAC
+    uint8_t real_mac[6];
+    ky_aes_ctr_decrypt(bd->mac, MAC_ADDR_SIZE, real_mac, (uint8_t *)internal_key);
+
+    SYS_LOG_INF("Recv from slave "MACSTR": mac="MACSTR" product=0x%02X state=%d",
+                MAC2STR(mac_addr), MAC2STR(real_mac), bd->product_id, bd->state);
+    for (size_t i = 0; i < 6; i++)
+    {
+        printf("%02X ", (real_mac[i]));
+    }
+    printf("\n");
+
+    // 将slave状态加入缓存队列
+    activate_cache_add(real_mac, bd->product_id, (activate_state_t)bd->state);
+ 
+    // *************构造发给APP的数据   也就是基础协议  ， （如果华哥自定义协议，则修改这里）
+    activate_master_sendapp_t app_pkt;
+    app_pkt.header = 0xFA;
+    memcpy(app_pkt.mac, real_mac, 6);
+    app_pkt.product_id = bd->product_id;
+    app_pkt.state = bd->state;
+    app_pkt.crc = ky_crc_calculate((uint8_t *)&app_pkt.mac,
+                                    sizeof(activate_master_sendapp_t) - 3);
+
+    // 通过UART发送给APP  
+    sb_data_port_write(activate_master.uart_port, (uint8_t *)&app_pkt,
+                       sizeof(activate_master_sendapp_t), 0);
+
+    // 将解密后的MAC用external_key重新加密，发回给slave
+    // 重要：这里不发回数据！只上报APP。让APP决定是否激活。
+    // Master只在APP批准后（factory_master_thread中）才发激活许可给slave
+    // 否则slave收到回复会误以为激活许可，导致绕过APP直接激活
+    // send_func(mac_addr, ESPNOW_MSG_TYPE_DATA, (uint8_t *)&reply, sizeof(reply));
+
     return 0;
 }
 
 int activate_master_init(void)
 {
+    // 初始化缓存队列
+    activate_cache_init();
+
     // 初始化ESP-NOW主机 负责接收从机加密后的MAC数据 并重新加密一次后发送回去
     espnow_master_init(false);
     espnow_master_set_data_callback(espnow_slave_data_cb, NULL); // 设置回调
@@ -331,7 +487,7 @@ int activate_master_init(void)
     if(activate_master.uart_port == NULL){
         SYS_LOG_WRN("uart init error");}
     sb_data_port_start(activate_master.uart_port);
-    
+
     activate_master_start();
 
     // 初始化按键
@@ -391,35 +547,101 @@ int activate_master_deinit(void)
 }
 void factory_master_thread(void *arg)
 {
-    uint32_t factory_time = os_get_sys_time();
-    while(true)
+    SYS_LOG_INF("factory_master_thread start");
+
+    while (activate_master.uart_port == NULL) {
+        os_thread_sleep(10);
+    }
+
+    while (true)
     {
         // 检查暂停标志
         if (activate_master.is_paused) {
-            os_thread_sleep(100); // 暂停时短暂休眠，避免CPU占用过高
+            os_thread_sleep(100);
             continue;
         }
-        static uint8_t data_sum = 0;
 
-        if(os_get_sys_time() - factory_time > 5000){ // 每5秒增加一次数据
-            data_sum++;
-            factory_time = os_get_sys_time();
-        }
-        if(key_single){
-            activate_master.send_app_data.header = 0XFA;
-            activate_master.send_app_data.mac[0] = 0X00;
-            activate_master.send_app_data.mac[1] = 0X11 + data_sum;
-            activate_master.send_app_data.mac[2] = 0X22;
-            activate_master.send_app_data.mac[3] = 0X33 + data_sum;
-            activate_master.send_app_data.mac[4] = 0X44;
-            activate_master.send_app_data.mac[5] = 0X55 + data_sum;
-            activate_master.send_app_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
-            activate_master.send_app_data.crc = ky_crc_calculate((uint8_t *)&activate_master.send_app_data.mac, sizeof(activate_master_sendapp_t) - 3);
+        // 从UART读取APP的激活命令
+        uint32_t data_len = sb_data_port_get_rx_length(activate_master.uart_port);
+        if (data_len >= sizeof(activate_app_cmd_t)) {
+            activate_app_cmd_t cmd;
+            int read_len = (data_len < (uint32_t)sizeof(cmd)) ? data_len : sizeof(cmd);
+            int ret = sb_data_port_read(activate_master.uart_port, (uint8_t *)&cmd, read_len, 0);
+            if (ret < 0) {
+                os_thread_sleep(1);
+                continue;
+            }
+            // ************这部分是APP协议解析可以自定义*********   （如果华哥自定义协议，则修改这里）
 
-            sb_data_port_write(activate_master.uart_port, (uint8_t *)&activate_master.send_app_data, sizeof(activate_master_sendapp_t),0);
-            key_single = 0;
+            // 验证帧头和CRC
+            if (cmd.header != 0xFB) {
+                SYS_LOG_WRN("Invalid APP cmd header: 0x%02X, draining port", cmd.header);
+                port_drain(activate_master.uart_port);
+                os_thread_sleep(1);
+                continue;
+            }
+
+            uint16_t crc_expected = ky_crc_calculate((uint8_t *)&cmd.mac, sizeof(cmd) - 3);
+            if (cmd.crc != crc_expected) {
+                SYS_LOG_WRN("APP cmd CRC mismatch: 0x%04X != 0x%04X, draining port", cmd.crc, crc_expected);
+                port_drain(activate_master.uart_port);
+                os_thread_sleep(1);
+                continue;
+                continue;
+            }
+            // *************下面是操作部分*****************
+            SYS_LOG_INF("APP activate cmd: "MACSTR" product=0x%02X",
+                        MAC2STR(cmd.mac), cmd.product_id);
+
+            // 在缓存中查找对应的slave
+            int cache_idx = activate_cache_find(cmd.mac, cmd.product_id);
+            if (cache_idx < 0) {
+                // 未找到对应MAC，发送错误码给APP         发送错误码，（如果华哥自定义协议，则修改这里）
+                SYS_LOG_WRN("Cache miss for "MACSTR" product=0x%02X",
+                            MAC2STR(cmd.mac), cmd.product_id);
+                activate_master_sendapp_t err_pkt;
+                err_pkt.header = 0xFA;
+                memcpy(err_pkt.mac, cmd.mac, 6);
+                err_pkt.product_id = cmd.product_id;
+                err_pkt.state = 0xFF; // 错误码：未在缓存中找到
+                err_pkt.crc = ky_crc_calculate((uint8_t *)&err_pkt.mac,
+                                               sizeof(err_pkt) - 3);
+                sb_data_port_write(activate_master.uart_port, (uint8_t *)&err_pkt,
+                                   sizeof(err_pkt), 0);
+                continue;
+            }
+
+            // 找到缓存条目，更新状态为激活中，并通知slave
+            activate_master.cache[cache_idx].state = ACTIVATE_STATE_ACTIVATING;
+            activate_master.cache[cache_idx].timestamp = os_get_sys_time();
+
+            // APP给的是原始MAC，发送给slave需要经过双重加密：
+            // 第一步：用internal_key加密 → enc_int_mac
+            // 第二步：用external_key再加密 → enc_ext_mac
+            const product_key_map_t *key_map = get_key_map_by_product_id(cmd.product_id);
+            const uint8_t *internal_key = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
+            const uint8_t *external_key = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
+            uint8_t enc_int_mac[6];
+            uint8_t enc_ext_mac[6];
+            ky_aes_ctr_encrypt(cmd.mac, MAC_ADDR_SIZE, enc_int_mac, (uint8_t *)internal_key);
+            ky_aes_ctr_encrypt(enc_int_mac, MAC_ADDR_SIZE, enc_ext_mac, (uint8_t *)external_key);
+
+            activate_broadcast_data_t to_slave;
+            memcpy(to_slave.mac, enc_ext_mac, 6);
+            to_slave.product_id = cmd.product_id;
+            to_slave.state = ACTIVATE_STATE_NOT_ACTIVATED; // 0=作为激活许可标记
+
+            // 通过espnow_master_port广播给slave（master广播，slave收到后会比对）
+            sb_data_port_write(activate_master.espnow_master_port,
+                               (uint8_t *)&to_slave, sizeof(to_slave), 0);
+            SYS_LOG_INF("Activation permit sent to slave: "MACSTR" product=0x%02X",
+                        MAC2STR(cmd.mac), cmd.product_id);
+        } else {
+            // 数据不完整，需要清理缓存，避免下次读取时数据错乱
+            port_drain(activate_master.uart_port);
         }
-        os_thread_sleep(1);  
+
+        os_thread_sleep(1);
     }
 }
 void activate_master_start(void)
@@ -467,7 +689,12 @@ int8_t Verify_mac_data()
 
     if(g_cfg_app->factory_activation == true &&
        memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, MAC_ADDR_SIZE) == 0)
+    {
+        printf("factory_activation success \n");
         return 0;
+    } else {
 
+        printf("factory_activation failed %d  %d \n",g_cfg_app->factory_activation, memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, MAC_ADDR_SIZE));
+    }
     return -1;
 }
