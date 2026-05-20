@@ -23,6 +23,8 @@
 #include "drivers/sertrf/sertrf.h"
 #include "drivers/activate/activate_shell.h"
 #include "drivers/activate/activate.h"
+#include "drivers/activate/activator_proto.h"
+#include "drivers/activate/activator_proto_shell.h"
 #include "drivers/data_port/espnow/espnow_shell.h"
 #include "drivers/key_sys/key_sys_shell.h"
 /* 通用模块 */
@@ -75,8 +77,9 @@ void work_app_main(void *arg)
     // activate_shell_register();
     // key_sys_shell_register();
 #if( defined(CONFIG_BOARD_NAME_ACTIVATION_ESP32S3) && (CONFIG_BOARD_NAME_ACTIVATION_ESP32S3 == 1) )
-    activate_master_init();
-    // activate_shell_register();
+    // activate_master_init();
+    activator_proto_init();
+    activator_proto_shell_register();
 #else
 if(!Verify_mac_data()){
         sertrf_init();

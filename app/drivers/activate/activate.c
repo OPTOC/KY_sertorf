@@ -34,7 +34,7 @@ static const uint8_t ACTIVATE_external_KEY_swc3v0[16] = {0x9D, 0xE3, 0x1F, 0x7A,
 static product_key_map_t g_product_key_dict[] = {
     {"SBDEMO",  0x00, ACTIVATE_internal_KEY_def, ACTIVATE_external_KEY_def},  // 外部产品
     {"SERTRF",  0x02, ACTIVATE_internal_KEY_sertrf, ACTIVATE_external_KEY_sertrf}, // 内部产品
-    {"EXTESE",  0x02, ACTIVATE_internal_KEY_def,  ACTIVATE_internal_KEY_def},  // 内部产品
+    {"EXTESE",  0xc2, ACTIVATE_internal_KEY_def,  ACTIVATE_internal_KEY_def},  // 内部产品
     {"SWC3V0",  0x03, ACTIVATE_internal_KEY_swc3v0, ACTIVATE_external_KEY_swc3v0}, // SWC3V0产品
     /* 在此处添加更多产品密钥映射，例如:
     {"NEWPROD", 0x03, new_product_key, new_product_key},
@@ -473,7 +473,7 @@ static product_key_map_t* get_key_map_by_product_id(uint8_t product_id)
 static const product_id_map_t g_product_id_dict[] = {
     {"SERTRF", 0x02},    // Sertorf 产品
     {"SBDEMO", 0x00},    // SB Demo 产品
-    {"EXTESE", 0x02},    // CW Extender 产品
+    {"EXTESE", 0xc2},    // CW Extender 产品
     {"SWC3V0", 0x03},    // SWC3V0 产品
 };
 

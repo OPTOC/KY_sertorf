@@ -43,6 +43,7 @@ list(APPEND srcs "config/board_config.c")
 list(APPEND srcs "config/app_config.c")
 list(APPEND srcs "config/app_log.c")
 list(APPEND srcs "utils/crc.c")
+list(APPEND srcs "utils/ring_buff.c")
 list(APPEND srcs "utils/sb_aes.c")
 list(APPEND srcs "utils/ky_aes.c")
 list(APPEND srcs "utils/ky_mac.c")
@@ -71,6 +72,8 @@ list(APPEND srcs "drivers/key_sys/key_sys_shell.c")
 list(APPEND srcs "drivers/activate/activate.c")
 list(APPEND srcs "drivers/activate/activate_shell.c")
 list(APPEND srcs "drivers/activate/activate_key.c")
+list(APPEND srcs "drivers/activate/activator_proto.c")
+list(APPEND srcs "drivers/activate/activator_proto_shell.c")
 
 if(CONFIG_BUILD_BLE)
 list(APPEND srcs "drivers/data_port/ble_spp/ble_spp_server.c")
@@ -116,8 +119,9 @@ endif()
 idf_component_register(
     INCLUDE_DIRS ${incs}
     SRCS ${srcs}
-    REQUIRES 
+    REQUIRES
         driver
+        json
         spi_flash
         nvs_flash
         app_update

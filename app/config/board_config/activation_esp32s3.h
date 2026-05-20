@@ -16,6 +16,15 @@ static cfg_board_t const s_cfg_board_default = {
         .br = 115200,
     },
 
+    /* QC 测试串口（ACTIVATOR 协议） */
+    .uart_qc = {
+        .pin_txd = {17, _GPIO_DIR_OUT, _GPIO_PUD_PULL_UP},
+        .pin_rxd = {18, _GPIO_DIR_IN, _GPIO_PUD_PULL_UP},
+        .id = UART_NUM_2,
+        .irq_prior = 20,
+        .br = 115200,
+    },
+
     /* ISP 控制脚 */
     .io_isp = {
         .nrst = 4,  // 复位控制引脚

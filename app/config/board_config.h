@@ -92,6 +92,7 @@ typedef struct // 数据结构一旦定下不可随意变更
     /* 硬件描述类 */
     hal_uart_hdl_t uart_console; // 控制台
     hal_uart_hdl_t uart_fc;      // 与飞控连接的串口
+    hal_uart_hdl_t uart_qc;      // QC 测试串口（ACTIVATOR 协议）
     cfg_board_led_spi_t led_spi; // LED
 
     cfg_board_fc_port_t fc_port_type; // 用于与飞控通讯的数据接口
