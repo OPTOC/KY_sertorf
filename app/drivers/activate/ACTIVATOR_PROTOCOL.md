@@ -1,6 +1,6 @@
 # Corewing 激活器私有串口协议（嵌入式对接文档）
 
-> 版本：v1.0　|　最后更新：2026-05-18
+> 版本：v1.0　|　最后更新：2026-05-20
 > 适用范围：上位机（Corewing QC 测试客户端） ↔ 激活器（嵌入式设备）
 
 激活器（嵌入式 MCU）通过 USB-CDC / TTL 串口与上位机连接，向上位机推送
@@ -38,7 +38,6 @@
 - `LEN`（u16 LE）= `OPCODE + SEQ + PAYLOAD` 的总字节数；最小 2，最大 `2 + 1024 = 1026`。
 - `OPCODE`（u8）：见 §3 报文清单。
 - `SEQ`（u8）：发送方自己的发送序号；每发出一帧 `+1`，wrap 自动回绕到 0。
-  对端在 ACK 时把"被 ACK 的 SEQ"放入 payload 第一个字节，使得多帧重发可对齐。
 - `PAYLOAD`：可空，最大 1024 字节。
 - `CRC16`（u16 LE）：**CRC-16/CCITT-FALSE**
   - poly = `0x1021`，init = `0xFFFF`，无 reflect-in / reflect-out，xor-out = `0x0000`
@@ -49,7 +48,7 @@
 ### 2.1 CRC 参考实现（C）
 
 ```c
-uint16_t crc16_ccitt(const uint8_t *data, size_t len) {
+uint16_t crc16_ccitt_false(const uint8_t *data, size_t len) {
     uint16_t crc = 0xFFFF;
     for (size_t i = 0; i < len; i++) {
         crc ^= ((uint16_t)data[i]) << 8;
@@ -91,6 +90,7 @@ uint16_t crc16_ccitt(const uint8_t *data, size_t len) {
 | `0x83` | STOP_ACK | D→H | 设备已停止；附本会话累计激活数 |
 | `0x04` | HEARTBEAT | D→H | 设备每 2s 推送一次心跳（含已激活数、剩余配额） |
 | `0x10` | ACTIVATION | D→H | **核心**：设备完成一台激活后推送数据帧 |
+| `0x11` | ACTIVATION_SUCCESS | D→H | 设备侧 slave 激活确认完成后，通知上位机激活成功 |
 | `0x90` | ACTIVATION_ACK | H→D | 上位机对一条 ACTIVATION 帧的最终判决 |
 | `0x7F` | NACK | 双向 | 错帧 / 不认识的 op / payload 异常 |
 
@@ -110,10 +110,10 @@ uint16_t crc16_ccitt(const uint8_t *data, size_t len) {
 | 1 | `hw_major` | u8 | 硬件主版本 |
 | 2 | `hw_minor` | u8 | 硬件次版本 |
 | 3 | `hw_patch` | u8 | 硬件 patch |
-| 4 | `activator_uid` | 16B | 激活器自身 UID（ASCII，不足补 `0x00`） |
-| 20 | `firmware` | N+1 | UTF-8 固件版本字符串，**null-terminated** |
+| 4 | `activator_uid` | 6B | 激活器自身 efuse MAC 地址 |
+| 10 | `firmware` | N+1 | UTF-8 固件版本字符串，**null-terminated** |
 
-最小总长 = `4 + 16 + 1 = 21` 字节。
+最小总长 = `4 + 6 + 1 = 11` 字节。
 
 ### 4.3 `0x02 START`（H→D）
 
@@ -159,39 +159,35 @@ uint16_t crc16_ccitt(const uint8_t *data, size_t len) {
 payload 是 UTF-8 编码的 JSON 字符串（不带 BOM、单行紧凑）：
 
 ```json
-{
-  "deviceId": "PDA-7C-DF-A1-9B-22-04",
-  "sn": "PCBA-A1B2C3",
-  "firmwareVersion": "v1.2.3",
-  "activatedAt": "2026-05-18 16:23:37",
-  "region": "CN-SH",
-  "remark": "首检通过后激活"
-}
+{"deviceId":"F4-12-FA-44-7C-C8","firmwareVersion":"SERTRF","region":"SERTRF"}
 ```
 
 | 字段 | 必填 | 长度限制 | 说明 |
 |------|------|----------|------|
-| `deviceId` | ✅ | ≤128 | 被激活产品的硬件 UID；与服务端 `activations.device_id` 同源 |
-| `sn` | ❌ | ≤64 | 产品 SN；传了上位机会按 SN 反查 product / batch |
-| `firmwareVersion` | ❌ | ≤64 | 激活后产品运行的固件版本 |
-| `activatedAt` | ❌ | 19 字符 | `yyyy-MM-dd HH:mm:ss`，激活器本地时钟；不传时上位机用收到时刻兜底 |
+| `deviceId` | ✅ | ≤128 | 被激活产品的硬件 UID；格式为 MAC 地址十六进制字符串（如 `F4-12-FA-44-7C-C8`），与服务端 `activations.device_id` 同源 |
+| `firmwareVersion` | ❌ | ≤64 | 产品系列标识（产品 Key，如 `SERTRF`） |
 | `region` | ❌ | ≤64 | 区域 / 工位号 |
+| `sn` | ❌ | ≤64 | 产品 SN；传了上位机会按 SN 反查 product / batch |
+| `activatedAt` | ❌ | 19 字符 | `yyyy-MM-dd HH:mm:ss`，激活器本地时钟；不传时上位机用收到时刻兜底 |
 | `remark` | ❌ | ≤500 | 备注 |
 
 约束：
 - payload 单帧 ≤ 1024 字节，**强烈建议字段精简**，不要塞额外业务字段（上位机会忽略）。
 - 字段不可包含裸 NUL（`0x00`）字符——服务端会拒。
-- 每条 ACTIVATION 的 `SEQ` 必须**单调递增**（wrap 后从 0 开始），用于 ACK 对齐。
+- 每条 ACTIVATION 的 `SEQ` 必须**单调递增**（wrap 后从 0 开始），用于帧序号追踪。
 
 ### 4.9 `0x90 ACTIVATION_ACK`（H→D）
 
 上位机对每条 ACTIVATION 都会回**一次**最终判决（不会再补回）。
+通过 MAC 地址精确定位目标设备，替代旧版使用 SEQ 的方式。
 
 | 偏移 | 字段 | 长度 | 说明 |
 |-----|------|------|------|
-| 0 | `ack_seq` | u8 | 被 ACK 的 ACTIVATION 帧 SEQ |
-| 1 | `status` | u8 | 判决码，见下表 |
-| 2 | `reason` | N+1 | UTF-8 字符串 + null 终止，可能为空（直接 `0x00`） |
+| 0 | `mac` | 6B | 被激活设备的 MAC 地址，用于精确匹配目标设备 |
+| 6 | `status` | u8 | 判决码，见下表 |
+| 7 | `reason` | N+1 | UTF-8 字符串 + null 终止，可能为空（直接 `0x00`） |
+
+最小总长 = `7 + 1 = 8` 字节。
 
 #### `status` 取值
 
@@ -222,6 +218,28 @@ payload 是 UTF-8 编码的 JSON 字符串（不带 BOM、单行紧凑）：
 | `0x04` | `NOT_READY` | 设备未处于 READY 状态却收到了 ACTIVATION_ACK |
 | `0x05` | `FRAME_TOO_LONG` | LEN 超过 1026 |
 
+### 4.11 `0x11 ACTIVATION_SUCCESS`（D→H）
+
+设备侧 slave（被激活的从设备）激活确认完成后，通过 ESP-NOW 通知 master，再由 master 通过 UART 通知上位机。
+表示该台激活已从设备侧得到最终确认，数据已固化。
+
+payload 同样是 UTF-8 JSON：
+
+```json
+{"deviceId":"F4-12-FA-44-7C-C8","firmwareVersion":"SERTRF","region":"SERTRF"}
+```
+
+| 字段 | 必填 | 说明 |
+|------|------|------|
+| `deviceId` | ✅ | 被激活设备的 MAC 地址十六进制字符串 |
+| `firmwareVersion` | ❌ | 产品系列标识 |
+| `region` | ❌ | 区域 / 工位号 |
+| `sn` | ❌ | 产品 SN |
+| `activatedAt` | ❌ | 激活时间 |
+| `remark` | ❌ | 备注 |
+
+> 上位机收到此帧视为激活流程完成闭环（区别于 ACTIVATION_ACK 的服务端落库成功）。
+
 ---
 
 ## 5. 状态机
@@ -244,14 +262,23 @@ payload 是 UTF-8 编码的 JSON 字符串（不带 BOM、单行紧凑）：
                   | + START_ACK
                   v
                 +-----------+
-                |   READY   |---+ ACTIVATION + ACTIVATION_ACK(ACCEPTED) → activated_count++
-                +-----------+   |
-                  ^   |        |--- ACTIVATION_ACK(DUPLICATE / SERVER_ERROR)
-                  |   |        |
-                  |   +--------+ ACTIVATION_ACK(QUOTA_REACHED) → IDLE
-                  |
-                  +-- HEARTBEAT every 2s (only in READY)
+                |   READY   |---+ ACTIVATION ───────────────────────────────────┐
+                +-----------+   |                                             (via ESP-NOW)
+                  |   |        |--- ACTIVATION_ACK(DUPLICATE/SERVER_ERROR)        |
+                  |   |        |                                                  |
+                  |   +--------+ ACTIVATION_ACK(QUOTA_REACHED) → IDLE              |
+                  |                                                                |
+                  +-- HEARTBEAT every 2s (only in READY)                           |
+                  |                                                                |
+                  +-- ACTIVATION_SUCCESS ──→ activated_count++ ◄── 设备侧 slave 确认完成
 ```
+
+状态说明：
+- **ACTIVATION**（D→H）：设备检测到 slave 触发激活动作，推送激活数据帧。
+- **ACTIVATION_ACK**（H→D）：上位机判决。ACCEPTED 表示服务端已落库，设备此时通过 ESP-NOW 向 slave 发送激活许可。
+- **ACTIVATION_SUCCESS**（D→H）：slave 激活确认完成后，设备通知上位机闭环。`activated_count++` 在此帧发出时才算真正成功。
+- **ACTIVATION_ACK(DUPLICATE/SERVER_ERROR)**：不入计数，设备继续等待下一台。
+- **ACTIVATION_ACK(QUOTA_REACHED)**：设备立即转入 IDLE，不再触发新激活动作。
 
 ### 5.2 上位机侧（仅参考）
 
@@ -273,9 +300,10 @@ T0  D -> H : HELLO_ACK
 T1  H -> D : START (quota=100, seq=1)
 T1  D -> H : START_ACK (ack_seq=1, status=0)
 T2  D -> H : HEARTBEAT (count=0, remaining=100)        # 每 2s
-T3  D -> H : ACTIVATION (seq=0, payload=JSON of device A)
-T3  H -> D : ACTIVATION_ACK (ack_seq=0, status=0=ACCEPTED)
-T4  D -> H : HEARTBEAT (count=1, remaining=99)
+T3  D -> H : ACTIVATION (seq=0, payload={"deviceId":"F4-12-FA-44-7C-C8",...})
+T3  H -> D : ACTIVATION_ACK (mac=F4-12-FA-44-7C-C8, status=0=ACCEPTED)
+T4  D -> H : ACTIVATION_SUCCESS (payload={"deviceId":"F4-12-FA-44-7C-C8",...})  # slave 确认完成
+T5  D -> H : HEARTBEAT (count=1, remaining=99)
 ...
 ```
 
@@ -283,7 +311,7 @@ T4  D -> H : HEARTBEAT (count=1, remaining=99)
 
 ```
 ... 100 台累计成功 ...
-H -> D : ACTIVATION_ACK (ack_seq=99, status=0)   # 第 100 台 ACCEPTED
+H -> D : ACTIVATION_ACK (mac=..., status=0)   # 第 100 台 ACCEPTED
 H 主动停监听 → 不再处理 ACTIVATION
 设备侧收到 ACCEPTED 后看到 activated_count==quota → 自行转 IDLE
 （上位机可在此时再 STOP 一次保底）
@@ -294,18 +322,18 @@ D -> H : STOP_ACK (ack_seq=k, session_count=100)
 ### 6.3 重复激活
 
 ```
-D -> H : ACTIVATION (seq=23, deviceId=PDA-EXISTING)
+D -> H : ACTIVATION (seq=23, payload={"deviceId":"F4-12-FA-44-7C-C8",...})
 （上位机调 POST /api/activations/upload → 服务端 50202）
-H -> D : ACTIVATION_ACK (ack_seq=23, status=1=DUPLICATE, reason="already activated")
+H -> D : ACTIVATION_ACK (mac=F4-12-FA-44-7C-C8, status=1=DUPLICATE, reason="already activated")
 设备播放"重复"提示音，不计数；继续工作。
 ```
 
 ### 6.4 网络异常
 
 ```
-D -> H : ACTIVATION (seq=24)
+D -> H : ACTIVATION (seq=24, payload={"deviceId":"AA-BB-CC-DD-EE-FF",...})
 （上位机网络超时）
-H -> D : ACTIVATION_ACK (ack_seq=24, status=3=SERVER_ERROR, reason="timeout")
+H -> D : ACTIVATION_ACK (mac=AA-BB-CC-DD-EE-FF, status=3=SERVER_ERROR, reason="timeout")
 设备继续工作；这台数据已经在上位机重试队列里，**不需要**设备重发。
 ```
 
@@ -313,7 +341,8 @@ H -> D : ACTIVATION_ACK (ack_seq=24, status=3=SERVER_ERROR, reason="timeout")
 
 ## 7. 关键约束（务必满足）
 
-1. **SEQ 单调递增 + ACK 必回**：每条 ACTIVATION 帧设备只发**一次**，等上位机的 ACK。上位机保证 5 秒内必回 ACK；如果设备 5s 内没收到 → 可在日志记一条"无 ACK"并继续，**不要重发同一帧**（避免上位机重复入库）。
+1. **SEQ 单调递增 + ACK 必回**：每条 ACTIVATION 帧设备只发**一次**，等上位机的 ACK。ACTIVATION_ACK 通过 MAC 定位目标设备，SEQ 仅用于帧序号追踪。上位机保证 5 秒内必回 ACK；如果设备 5s 内没收到 → 可在日志记一条"无 ACK"并继续，**不要重发同一帧**（避免上位机重复入库）。
+2. **ACTIVATION_SUCCESS 闭环**：设备收到 ACTIVATION_ACK(ACCEPTED) 后，slave 激活确认完成会发 ACTIVATION_SUCCESS；上位机收到此帧视为激活流程完成闭环。两帧配合实现"服务端落库 + 设备侧确认"的双重保障。
 2. **payload 必须是合法 UTF-8 JSON**：用 cJSON / json-c / Jansson 之一序列化，不要手拼字符串以免转义出错。`deviceId` 是必填项，**绝不允许空字符串**。
 3. **配额责任双方都要做**：上位机收到帧后会按 `accepted >= quota` 拒绝；设备侧也应该按 ACK 里看到的 `QUOTA_REACHED` 主动停。两边都做是为了应对断网 / 重启场景的边界。
 4. **断电 / 复位**：设备复位后默认进入 `IDLE`，等待上位机重新 HELLO + START。**不要**靠 NVRAM 保留"上次会话还剩多少配额"——上位机是配额唯一权威。
@@ -334,17 +363,21 @@ AA 55 02 00 01 00 71 5C
 
 CRC over `[02 00 01 00]` = `0x5C71` → LE = `71 5C`。
 
-### 8.2 ACTIVATION（D→H, seq=7, payload="hi"）
-
-实际 payload 不会是 "hi"，这里只演示帧结构：
+### 8.2 ACTIVATION（D→H, seq=7, deviceId="F4-12-FA-44-7C-C8"）
 
 ```
-AA 55 04 00 10 07 68 69 1F 78
-└──┘ └────┘ └──┘ └────┘ └────┘
- SOF  LEN=4  OP=10  "hi"  CRC16(LE) over [04 00 10 07 68 69]
+AA 55 2E 00 10 07 7B 22 64 65 76 69 63 65 49 64 22 3A 22 46 34 2D 31 32 2D 46 41 2D 34 34 2D 37 43 2D 43 38 22 2C 22 66 69 72 6D 77 61 72 65 56 65 72 73 69 6F 6E 22 3A 22 53 45 52 54 52 46 22 2C 22 72 65 67 69 6F 6E 22 3A 22 53 45 52 54 52 46 22 7D B2 84
+└──┘ └────┘ └──┘ └────┘ └────────────────────────────────────────────────────┘ └────┘
+ SOF  LEN=46 OP=10 SEQ  {"deviceId":"F4-12-FA-44-7C-C8","firmwareVersion":"SERTRF","region":"SERTRF"} CRC16(LE)
 ```
 
-CRC value 仅为示意；实际由 `crc16_ccitt` 计算。
+### 8.3 ACTIVATION_ACK（H→D, ACCEPTED for F4-12-FA-44-7C-C8）
+
+```
+AA 55 08 00 90 00 F4 12 FA 44 7C C8 00 00 B2 84
+└──┘ └────┘ └──┘ └────┘ └───────────────────┘ └────┘
+ SOF  LEN=8  OP=90 SEQ  MAC(F4-12-FA-44-7C-C8) + status=0 + reason="" CRC16(LE)
+```
 
 ---
 
@@ -359,12 +392,12 @@ CRC value 仅为示意；实际由 `crc16_ccitt` 计算。
 | `activator_hello` | `helloActivator()` | 发 `0x01 HELLO` |
 | `activator_start(quota)` | `startActivator(quota)` | 发 `0x02 START` |
 | `activator_stop` | `stopActivator()` | 发 `0x03 STOP` |
-| `activator_ack(seq, status, reason)` | `ackActivation(...)` | 发 `0x90 ACTIVATION_ACK` |
+| `activator_ack(mac, status, reason)` | `ackActivation(...)` | 发 `0x90 ACTIVATION_ACK`（MAC 替代旧版 SEQ） |
 
 事件：
 | Tauri 事件 | 载荷 |
 |------------|------|
-| `activator_info` | HELLO_ACK 解析后的 `{ protoVer, hwVersion, firmware, activatorUid }` |
+| `activator_info` | HELLO_ACK 解析后的 `{ protoVer, hwVersion, activatorUid }` |
 | `activator_heartbeat` | `{ activatedCount, quotaRemaining }` |
 | `activator_frame` | 已解码的 ACTIVATION 帧（与 §4.8 字段对齐 + `seq`, `ts`） |
 | `activator_error` | 设备异常 / NACK / 不认识的 op |
@@ -379,6 +412,9 @@ A：MAVLink 是飞控用的；本协议只有 5 类业务帧、单方向数据�
 
 **Q：为什么 payload 用 JSON 而不是 TLV？**
 A：上位机是 Rust + serde_json，零成本；嵌入侧 cJSON 已经是事实标准。字段稍后会变（加 region / remark），TLV 改 schema 比 JSON 麻烦。
+
+**Q：ACTIVATION_ACK 为什么改用 MAC 而不是 SEQ？**
+A：使用 MAC 定位设备比 SEQ 更精确可靠。SEQ 依赖帧序号对齐，设备重发时 SEQ 不变可能导致 ACK 误匹配；MAC 直接对应被激活设备的硬件地址，上位机可以精确告知设备"哪台激活成功了"。
 
 **Q：能不能批量推？比如一次 ACTIVATION 帧带 10 台？**
 A：不允许。一帧一台，简化 ACK 对齐和错误处理。115200 下 1KB 的 JSON 单帧 ~90ms，对每分钟几十台的工艺节拍绰绰有余。
@@ -399,5 +435,6 @@ A：当前不强制。`HELLO_ACK` 里的 `proto_ver` 只是给上位机做不兼
 - [ ] START 后 200ms 内有 START_ACK，且能开始 HEARTBEAT
 - [ ] ACTIVATION 帧 payload 是合法 JSON，且含非空 `deviceId`
 - [ ] 上位机回 ACCEPTED / DUPLICATE / SERVER_ERROR / QUOTA_REACHED 各种情况设备表现正确
+- [ ] ACTIVATION_ACK 使用 MAC 定位，设备收到后 `activated_count++`
 - [ ] 设备复位后能重新走 HELLO → START → 工作流
 - [ ] 串口物理拔出时上位机能感知（`activator_disconnected`），设备重插后能恢复

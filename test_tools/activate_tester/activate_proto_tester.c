@@ -279,12 +279,12 @@ static void test_activation_ack(test_suite_t *suite) {
     device.quota = 100;
     device.activated_count = 0;
 
-    // Host sends ACK ACCEPTED for seq=5
-    uint8_t ack_payload[] = {0x05, ACK_ACCEPTED}; // seq=5, status=ACCEPTED
+    // Host sends ACK ACCEPTED for device with MAC 12-34-56-78-9A-BC
+    uint8_t ack_payload[] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, ACK_ACCEPTED, 0x00}; // mac(6) + status(1) + null reason(1)
     uint8_t ack_frame[256];
-    size_t len = build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 2);
+    size_t len = build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, sizeof(ack_payload));
 
-    printf("  Host sends ACTIVATION_ACK (seq=5, ACCEPTED)\n");
+    printf("  Host sends ACTIVATION_ACK (mac=12-34-56-78-9A-BC, ACCEPTED)\n");
 
     uint8_t opcode, seq;
     uint8_t payload[256];
@@ -295,7 +295,7 @@ static void test_activation_ack(test_suite_t *suite) {
     TEST_ASSERT_EQ(opcode, OP_ACTIVATION_ACK, suite, "Correct opcode");
 
     // Simulate device processing
-    if (payload[1] == ACK_ACCEPTED) {
+    if (payload[6] == ACK_ACCEPTED) {
         device.activated_count++;
     }
 
@@ -479,10 +479,12 @@ static void test_full_activation_sequence(test_suite_t *suite) {
         len = build_frame(act_frame, sizeof(act_frame), OP_ACTIVATION, device.tx_seq++, json, strlen(json));
         printf("  [3.%d] Device -> Host: ACTIVATION (%s)\n", i, json);
 
-        uint8_t ack_payload[] = {seq, ACK_ACCEPTED};
+        uint8_t mac[6] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0x0C + i};
+        uint8_t ack_payload[] = {mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ACK_ACCEPTED, 0x00};
         uint8_t ack_frame[256];
-        build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 2);
-        printf("      Host -> Device: ACTIVATION_ACK (ACCEPTED)\n");
+        build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, sizeof(ack_payload));
+        printf("      Host -> Device: ACTIVATION_ACK (mac=%02X-%02X-%02X-%02X-%02X-%02X, ACCEPTED)\n",
+               mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
         device.activated_count++;
     }
@@ -556,14 +558,14 @@ static void test_duplicate_ack(test_suite_t *suite) {
     device.activated_count = 0;
 
     // Send duplicate ACK
-    uint8_t ack_payload[] = {0x05, ACK_DUPLICATE};
+    uint8_t ack_payload[] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, ACK_DUPLICATE, 0x00};
     uint8_t ack_frame[256];
-    build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 2);
+    build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, sizeof(ack_payload));
 
-    printf("  Host sends ACTIVATION_ACK (seq=5, DUPLICATE)\n");
+    printf("  Host sends ACTIVATION_ACK (mac=12-34-56-78-9A-BC, DUPLICATE)\n");
 
     // Device should not increment count
-    if (ack_payload[1] == ACK_DUPLICATE) {
+    if (ack_payload[6] == ACK_DUPLICATE) {
         printf("  Device handles DUPLICATE (no count increment)\n");
     }
 
@@ -586,17 +588,118 @@ static void test_quota_reached(test_suite_t *suite) {
     printf("  After activations: count=2\n");
 
     // Host sends QUOTA_REACHED
-    uint8_t ack_payload[] = {0x02, ACK_QUOTA_REACHED};
+    uint8_t ack_payload[] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, ACK_QUOTA_REACHED, 0x00};
     uint8_t ack_frame[256];
-    build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 2);
+    build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, sizeof(ack_payload));
 
-    printf("  Host sends ACTIVATION_ACK (QUOTA_REACHED)\n");
+    printf("  Host sends ACTIVATION_ACK (mac=12-34-56-78-9A-BC, QUOTA_REACHED)\n");
 
-    if (ack_payload[1] == ACK_QUOTA_REACHED) {
+    if (ack_payload[6] == ACK_QUOTA_REACHED) {
         device.state = STATE_IDLE;
     }
 
     TEST_ASSERT_EQ(device.state, STATE_IDLE, suite, "Device transitions to IDLE on QUOTA_REACHED");
+}
+
+// Extract MAC from ACTIVATION payload JSON (e.g. {"deviceId":"F4-12-FA-44-7C-C8",...})
+static int extract_mac_from_activation(const uint8_t *payload, size_t p_len, uint8_t mac[6]) {
+    char *json = (char*)payload;
+    if (p_len < 12) return -1;
+    json[p_len] = '\0';
+
+    const char *p = strstr(json, "\"deviceId\"");
+    if (!p) return -1;
+    p = strchr(p, ':');
+    if (!p) return -1;
+    p++;
+    while (*p == ' ' || *p == '"') p++;
+    char *end = strchr(p, '"');
+    if (!end) return -1;
+    size_t len = end - p;
+    if (len < 12) return -1;
+
+    // Supports "F4-12-FA-44-7C-C8" (dash) and "F412FA447CC8" (raw hex)
+    if (len == 12) {
+        for (int i = 0; i < 6; i++) {
+            unsigned int byte;
+            if (sscanf(p + i * 2, "%02X", &byte) != 1) return -1;
+            mac[i] = (uint8_t)byte;
+        }
+    } else if (len == 17) {
+        int m0, m1, m2, m3, m4, m5;
+        if (sscanf(p, "%02X-%02X-%02X-%02X-%02X-%02X", &m0, &m1, &m2, &m3, &m4, &m5) == 6) {
+            mac[0] = (uint8_t)m0; mac[1] = (uint8_t)m1; mac[2] = (uint8_t)m2;
+            mac[3] = (uint8_t)m3; mac[4] = (uint8_t)m4; mac[5] = (uint8_t)m5;
+        } else {
+            return -1;
+        }
+    } else {
+        return -1;
+    }
+    return 0;
+}
+
+static void test_auto_accept_loop(test_suite_t *suite) {
+    print_section("Auto-Accept Loop (ACTIVATION -> ACK -> SUCCESS)");
+
+    sim_device_t device;
+    device_reset(&device);
+    device.state = STATE_READY;
+    device.quota = 100;
+    device.activated_count = 0;
+
+    // Simulate 3 ACTIVATION frames arriving from ESP32
+    const char *activation_payloads[] = {
+        "{\"deviceId\":\"F4-12-FA-44-7C-C8\",\"firmwareVersion\":\"SERTRF\",\"region\":\"SERTRF\"}",
+        "{\"deviceId\":\"AA-BB-CC-DD-EE-01\",\"firmwareVersion\":\"SERTRF\",\"region\":\"SERTRF\"}",
+        "{\"deviceId\":\"12-34-56-78-9A-BC\",\"firmwareVersion\":\"SERTRF\",\"region\":\"SERTRF\"}",
+    };
+    const uint8_t expected_macs[][6] = {
+        {0xF4, 0x12, 0xFA, 0x44, 0x7C, 0xC8},
+        {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01},
+        {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC},
+    };
+
+    for (int i = 0; i < 3; i++) {
+        const char *json = activation_payloads[i];
+        uint8_t act_frame[256];
+        size_t act_len = build_frame(act_frame, sizeof(act_frame), OP_ACTIVATION, device.tx_seq++, json, strlen(json));
+        printf("  [%d] Device -> Host: ACTIVATION (seq=%u)\n", i + 1, device.tx_seq - 1);
+        printf("      Payload: %s\n", json);
+
+        // Simulate Host receiving and parsing
+        uint8_t opcode, seq;
+        uint8_t payload[256];
+        size_t p_len = 0;
+        TEST_ASSERT_TRUE(parse_frame(act_frame, act_len, &opcode, &seq, payload, &p_len), suite, "Frame parse OK");
+        TEST_ASSERT_EQ(opcode, OP_ACTIVATION, suite, "Correct opcode");
+
+        // Extract MAC and send ACTIVATION_ACK ACCEPTED
+        uint8_t mac[6];
+        TEST_ASSERT_EQ(extract_mac_from_activation(payload, p_len, mac), 0, suite, "MAC extracted");
+        TEST_ASSERT_EQ(memcmp(mac, expected_macs[i], 6), 0, suite, "MAC matches expected");
+
+        uint8_t ack_payload[] = {mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ACK_ACCEPTED, 0x00};
+        uint8_t ack_frame[256];
+        size_t ack_len = build_frame(ack_frame, sizeof(ack_frame), OP_ACTIVATION_ACK, 0x00, ack_payload, sizeof(ack_payload));
+        printf("      Host -> Device: ACTIVATION_ACK (mac=%02X-%02X-%02X-%02X-%02X-%02X, ACCEPTED)\n",
+               mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+
+        // Simulate ESP32 receiving ACK, then slave confirming, then ACTIVATION_SUCCESS
+        uint8_t succ_frame[256];
+        size_t succ_len = build_frame(succ_frame, sizeof(succ_frame), OP_ACTIVATION_SUCCESS, device.tx_seq++, json, strlen(json));
+        printf("      Device -> Host: ACTIVATION_SUCCESS (seq=%u, slave confirmed)\n", device.tx_seq - 1);
+
+        // Host parses ACTIVATION_SUCCESS
+        TEST_ASSERT_TRUE(parse_frame(succ_frame, succ_len, &opcode, &seq, payload, &p_len), suite, "SUCCESS parse OK");
+        TEST_ASSERT_EQ(opcode, OP_ACTIVATION_SUCCESS, suite, "SUCCESS opcode correct");
+
+        // Only count after ACTIVATION_SUCCESS received
+        device.activated_count++;
+        printf("      Host: activated_count++ (now=%u)\n", device.activated_count);
+    }
+
+    TEST_ASSERT_EQ(device.activated_count, 3, suite, "All 3 activations confirmed");
 }
 
 //==============================================================================
@@ -625,6 +728,7 @@ void run_activate_proto_tests(void) {
     test_error_handling(&suite);
     test_duplicate_ack(&suite);
     test_quota_reached(&suite);
+    test_auto_accept_loop(&suite);
 
     test_print_results(&suite);
 

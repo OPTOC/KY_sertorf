@@ -82,7 +82,6 @@ typedef enum {
 
 static host_state_t g_state = HOST_IDLE;
 static uint32_t g_activated_count = 0;
-static uint8_t g_last_rx_seq = 0;
 
 //==============================================================================
 // CRC-16/CCITT-FALSE
@@ -170,7 +169,7 @@ static int parse_frame(const uint8_t *frame, size_t len,
 static int uart_open(const char *port, int baud) {
     struct termios tty;
 
-    g_uart.fd = open(port, O_RDWR | O_NOCTTY | O_NONBLOCK);
+    g_uart.fd = open(port, O_RDWR | O_NOCTTY);
     if (g_uart.fd < 0) {
         printf(COLOR_RED "[ERROR]" COLOR_RESET " Cannot open %s: %s\n", port, strerror(errno));
         return -1;
@@ -257,12 +256,17 @@ static int uart_read_timeout(uint8_t *buf, size_t max_len, int timeout_ms) {
     tv.tv_usec = (timeout_ms % 1000) * 1000;
 
     int ret = select(g_uart.fd + 1, &rfds, NULL, NULL, &tv);
-    if (ret <= 0) return 0;  // Timeout or error
+    if (ret <= 0) {
+        if (ret < 0) printf("[DEBUG] select error: %s\n", strerror(errno));
+        return 0;  // Timeout or error
+    }
 
     ret = read(g_uart.fd, buf, max_len);
     if (ret < 0 && errno != EAGAIN) {
+        printf("[DEBUG] read error: %s\n", strerror(errno));
         return -1;
     }
+    printf("[DEBUG] read() returned %d bytes\n", ret);
     return ret;
 }
 
@@ -395,16 +399,16 @@ static void handle_activation(uint8_t seq, const uint8_t *payload, size_t len) {
     }
 }
 
-static void handle_activation_ack(uint8_t seq, const uint8_t *payload, size_t len) {
-    if (len < 2) return;
+static void handle_activation_ack(const uint8_t *payload, size_t len) {
+    if (len < 7) return; // mac(6) + status(1)
 
-    uint8_t ack_seq = payload[0];
-    uint8_t status = payload[1];
+    uint8_t mac[6];
+    memcpy(mac, payload, 6);
+    uint8_t status = payload[6];
 
-    printf("  ACTIVATION_ACK (seq=%u, status=%s)\n",
-           ack_seq, ack_status_str[status < 5 ? status : 5]);
-
-    g_last_rx_seq = ack_seq;
+    printf("  ACTIVATION_ACK (MAC=%02X:%02X:%02X:%02X:%02X:%02X status=%s)\n",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+           ack_status_str[status < 5 ? status : 5]);
 }
 
 static void handle_heartbeat(uint8_t seq, const uint8_t *payload, size_t len) {
@@ -573,8 +577,29 @@ static int cmd_stop(void) {
     return 0;
 }
 
+//==============================================================================
+// MAC Tracking (for ACTIVATION_ACK)
+//==============================================================================
+static uint8_t g_last_mac[6] = {0};
+static int g_last_mac_set = 0;
+
+// Parse MAC string "XX-XX-XX-XX-XX-XX" or "XX:XX:XX:XX:XX:XX" to bytes
+static int parse_mac_str(const char *str, uint8_t mac[6]) {
+    int m0, m1, m2, m3, m4, m5;
+    if (sscanf(str, "%02X-%02X-%02X-%02X-%02X-%02X", &m0, &m1, &m2, &m3, &m4, &m5) == 6 ||
+        sscanf(str, "%02X:%02X:%02X:%02X:%02X:%02X", &m0, &m1, &m2, &m3, &m4, &m5) == 6) {
+        mac[0] = (uint8_t)m0; mac[1] = (uint8_t)m1; mac[2] = (uint8_t)m2;
+        mac[3] = (uint8_t)m3; mac[4] = (uint8_t)m4; mac[5] = (uint8_t)m5;
+        return 0;
+    }
+    return -1;
+}
+
 static int cmd_activation(const char *device_id, const char *sn) {
     printf("\n>> Sending ACTIVATION for %s...\n", device_id);
+
+    // Parse and save MAC for later ACK
+    g_last_mac_set = parse_mac_str(device_id, g_last_mac);
 
     // Build JSON payload
     char json[512];
@@ -602,13 +627,18 @@ static int cmd_activation(const char *device_id, const char *sn) {
     return 0;
 }
 
-static int cmd_ack(uint8_t seq, uint8_t status) {
-    printf("\n>> Sending ACTIVATION_ACK (seq=%u, status=%s)...\n",
-           seq, ack_status_str[status < 5 ? status : 5]);
+static int cmd_ack(const uint8_t mac[6], uint8_t status) {
+    printf("\n>> Sending ACTIVATION_ACK for MAC %02X:%02X:%02X:%02X:%02X:%02X status=%s...\n",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+           ack_status_str[status < 5 ? status : 5]);
 
-    uint8_t payload[3] = {seq, status, 0};  // seq, status, null reason
+    uint8_t payload[8] = {0};  // mac(6) + status(1) + null reason(1)
+    memcpy(payload, mac, 6);
+    payload[6] = status;
+    payload[7] = 0;
+
     uint8_t frame[32];
-    int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, payload, 3);
+    int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, payload, 8);
     if (len < 0) return -1;
 
     printf("  TX: ");
@@ -629,9 +659,234 @@ static void cmd_status(void) {
     printf("\n=== Protocol Status ===\n");
     printf("  State: %s\n", g_state == HOST_READY ? "READY" : "IDLE");
     printf("  Activated count: %lu\n", (unsigned long)g_activated_count);
-    printf("  Last RX seq: %u\n", g_last_rx_seq);
+    printf("  Last MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
+           g_last_mac[0], g_last_mac[1], g_last_mac[2],
+           g_last_mac[3], g_last_mac[4], g_last_mac[5]);
     printf("  UART: %s @ %d\n", g_uart.connected ? g_uart.port : "NOT CONNECTED", g_uart.baud);
     printf("========================\n");
+}
+
+// Parse MAC string: supports "F412FA447CC8" (12 hex) or "F4-12-FA-44-7C-C8" (dash-separated)
+static int parse_mac_hex(const char *hex_str, uint8_t mac[6]) {
+    size_t len = strlen(hex_str);
+    if (len == 12) {
+        // Raw hex: F412FA447CC8
+        for (int i = 0; i < 6; i++) {
+            unsigned int byte;
+            if (sscanf(hex_str + i * 2, "%02X", &byte) != 1) return -1;
+            mac[i] = (uint8_t)byte;
+        }
+        return 0;
+    } else if (len == 17) {
+        // Dash-separated: F4-12-FA-44-7C-C8
+        int m0, m1, m2, m3, m4, m5;
+        if (sscanf(hex_str, "%02X-%02X-%02X-%02X-%02X-%02X", &m0, &m1, &m2, &m3, &m4, &m5) == 6) {
+            mac[0] = (uint8_t)m0; mac[1] = (uint8_t)m1; mac[2] = (uint8_t)m2;
+            mac[3] = (uint8_t)m3; mac[4] = (uint8_t)m4; mac[5] = (uint8_t)m5;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+// Extract deviceId from ACTIVATION JSON payload (e.g. {"deviceId":"F4-12-FA-44-7C-C8",...})
+static int extract_deviceid_from_json(const char *json, uint8_t mac[6]) {
+    const char *p = strstr(json, "\"deviceId\"");
+    if (!p) return -1;
+    p = strchr(p, ':');
+    if (!p) return -1;
+    p++;
+    while (*p == ' ' || *p == '"') p++;
+    char *end = strchr(p, '"');
+    if (!end) return -1;
+    size_t len = end - p;
+    if (len < 12) return -1;
+    char tmp[32];
+    if (len >= sizeof(tmp)) len = sizeof(tmp) - 1;
+    memcpy(tmp, p, len);
+    tmp[len] = '\0';
+    return parse_mac_hex(tmp, mac);
+}
+
+static int cmd_recv(int timeout_ms) {
+    if (!g_uart.connected) {
+        printf(COLOR_RED "[ERROR]" COLOR_RESET " UART not connected\n");
+        return -1;
+    }
+
+    if (g_state != HOST_READY) {
+        printf(COLOR_YELLOW "[WARN]" COLOR_RESET " Device not in READY state. Send START first.\n");
+        return -1;
+    }
+
+    printf("\n>> Waiting for ACTIVATION (timeout=%d ms)...\n", timeout_ms);
+
+    time_t start = time(NULL);
+    int remaining = timeout_ms;
+
+    while (1) {
+        uint8_t rx[1024];
+        int n = uart_read_frame(rx, sizeof(rx), remaining);
+        if (n <= 0) {
+            printf(COLOR_YELLOW "  [TIMEOUT] No ACTIVATION received\n" COLOR_RESET);
+            return -1;
+        }
+
+        printf("  RX (%d bytes): ", n);
+        for (int i = 0; i < n && i < 32; i++) printf("%02X ", rx[i]);
+        if (n > 32) printf("...");
+        printf("\n");
+
+        uint8_t opcode, seq;
+        uint8_t payload[1024];
+        size_t p_len = 0;
+
+        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) <= 0) {
+            printf(COLOR_YELLOW "  [SKIP] Frame parse failed, continue waiting...\n" COLOR_RESET);
+        } else if (opcode != OP_ACTIVATION) {
+            printf(COLOR_YELLOW "  [SKIP] Got opcode=0x%02X (not ACTIVATION), continue waiting...\n" COLOR_RESET,
+                   opcode);
+        } else {
+            // Got ACTIVATION
+            payload[p_len] = '\0';
+            printf("  ACTIVATION received (seq=%u, %zu bytes)\n", seq, p_len);
+            printf("  Payload: %s\n", (char *)payload);
+
+            uint8_t mac[6];
+            if (extract_deviceid_from_json((char *)payload, mac) < 0) {
+                printf(COLOR_RED "  [ERROR] Cannot parse deviceId from payload\n" COLOR_RESET);
+                return -1;
+            }
+
+            printf("  Device MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                   mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+
+            memcpy(g_last_mac, mac, 6);
+            g_last_mac_set = 1;
+
+            uint8_t ack_payload[8] = {mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ACK_ACCEPTED, 0};
+            uint8_t frame[32];
+            int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 8);
+            if (len < 0) return -1;
+
+            printf("  TX ACTIVATION_ACK: ");
+            for (int i = 0; i < len; i++) printf("%02X ", frame[i]);
+            printf("\n");
+
+            uart_write(frame, len);
+            g_activated_count++;
+            printf("  Activated count: %lu\n", (unsigned long)g_activated_count);
+            return 0;
+        }
+
+        // Update remaining time
+        remaining = timeout_ms - (int)((time(NULL) - start) * 1000);
+        if (remaining <= 0) {
+            printf(COLOR_YELLOW "  [TIMEOUT] No ACTIVATION received\n" COLOR_RESET);
+            return -1;
+        }
+    }
+}
+
+static void cmd_auto_loop(void) {
+    if (!g_uart.connected) {
+        printf(COLOR_RED "[ERROR]" COLOR_RESET " UART not connected\n");
+        return;
+    }
+
+    if (g_state != HOST_READY) {
+        printf(COLOR_YELLOW "[WARN]" COLOR_RESET " Device not in READY state. Send START first.\n");
+        return;
+    }
+
+    printf(COLOR_CYAN "\n=== Auto-Loop Mode ===\n" COLOR_RESET);
+    printf("  Waiting for ESP32 ACTIVATION frames...\n");
+    printf("  ACTIVATION -> ACK(ACCEPTED) -> SUCCESS -> count++\n");
+    printf("  Press Ctrl+C to stop\n\n");
+
+    uint32_t loop_count = 0;
+    time_t last_print = time(NULL);
+
+    while (1) {
+        uint8_t rx[1024];
+        int n = uart_read_frame(rx, sizeof(rx), 3000);
+        if (n <= 0) {
+            // Timeout - ESP32 might be in idle or disconnected
+            continue;
+        }
+
+        uint8_t opcode, seq;
+        uint8_t payload[1024];
+        size_t p_len = 0;
+
+        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) <= 0) {
+            printf("[SKIP] Frame parse failed\n");
+            continue;
+        }
+
+        if (opcode == OP_HEARTBEAT) {
+            printf("[%u] HEARTBEAT\n", loop_count);
+            continue;
+        }
+
+        if (opcode == OP_ACTIVATION) {
+            payload[p_len] = '\0';
+            loop_count++;
+
+            uint8_t mac[6];
+            if (extract_deviceid_from_json((char *)payload, mac) < 0) {
+                printf(COLOR_RED "[ERROR] Cannot parse deviceId from ACTIVATION\n" COLOR_RESET);
+                continue;
+            }
+
+            printf(COLOR_GREEN "[%u] ACTIVATION" COLOR_RESET " MAC=%02X:%02X:%02X:%02X:%02X:%02X  ",
+                   loop_count, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+
+            // Send ACTIVATION_ACK ACCEPTED immediately
+            uint8_t ack_payload[8] = {mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ACK_ACCEPTED, 0};
+            uint8_t frame[32];
+            int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 8);
+            uart_write(frame, len);
+
+            // Wait for ACTIVATION_SUCCESS
+            printf("ACK sent, waiting for SUCCESS...\n");
+
+            time_t start = time(NULL);
+            while (time(NULL) - start < 5) {
+                uint8_t rx2[1024];
+                int m = uart_read_frame(rx2, sizeof(rx2), 2000);
+                if (m <= 0) break;
+
+                uint8_t op2, seq2;
+                uint8_t pld2[1024];
+                size_t pl2 = 0;
+                if (parse_frame(rx2, m, &op2, &seq2, pld2, &pl2) > 0) {
+                    if (op2 == OP_ACTIVATION_SUCCESS) {
+                        pld2[pl2] = '\0';
+                        printf(COLOR_GREEN "[%u] SUCCESS" COLOR_RESET " confirmed  ",
+                               loop_count);
+                        printf("MAC=%02X:%02X:%02X:%02X:%02X:%02X  ",
+                               mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+                        g_activated_count++;
+                        printf("total=%lu\n", (unsigned long)g_activated_count);
+                        break;
+                    } else if (op2 == OP_HEARTBEAT) {
+                        continue;
+                    }
+                }
+            }
+
+            // Periodic stats
+            if (time(NULL) - last_print >= 10) {
+                printf(COLOR_CYAN "--- Stats: total=%lu ---\n" COLOR_RESET,
+                       (unsigned long)g_activated_count);
+                last_print = time(NULL);
+            }
+            continue;
+        }
+
+        printf("[SKIP] opcode=0x%02X\n", opcode);
+    }
 }
 
 static int cmd_auto(int count) {
@@ -664,8 +919,8 @@ static int cmd_auto(int count) {
         // Wait a bit, then send ACK
         usleep(100000);  // 100ms
 
-        // Send ACCEPTED
-        cmd_ack(i, ACK_ACCEPTED);
+        // Send ACCEPTED (ACK uses MAC, not SEQ)
+        cmd_ack(g_last_mac, ACK_ACCEPTED);
     }
 
     printf(COLOR_CYAN "\n=== Auto-test complete: %d devices activated ===\n" COLOR_RESET, count);
@@ -713,15 +968,29 @@ static int cmd_batch(const char *filename) {
         } else if (strcmp(cmd, "stop") == 0) {
             cmd_stop();
         } else if (strcmp(cmd, "ack") == 0 && n >= 2) {
+            // New format: ack <mac> <status>
+            // Example: ack AA-BB-CC-DD-EE-FF ACCEPTED
             char status_str[32];
-            int ack_seq;
-            if (sscanf(arg, "%d %31s", &ack_seq, status_str) >= 2) {
-                uint8_t status = ACK_ACCEPTED;
-                if (strcmp(status_str, "DUPLICATE") == 0) status = ACK_DUPLICATE;
-                else if (strcmp(status_str, "QUOTA") == 0) status = ACK_QUOTA_REACHED;
-                else if (strcmp(status_str, "SERVER") == 0) status = ACK_SERVER_ERROR;
-                else if (strcmp(status_str, "INVALID") == 0) status = ACK_INVALID;
-                cmd_ack(ack_seq, status);
+            uint8_t mac[6];
+            if (parse_mac_str(arg, mac) == 0) {
+                // Find status after MAC
+                char *space = strchr(arg, ' ');
+                if (space) {
+                    space++;
+                    while (*space == ' ') space++;
+                    strncpy(status_str, space, sizeof(status_str) - 1);
+                    status_str[sizeof(status_str) - 1] = '\0';
+
+                    uint8_t status = ACK_ACCEPTED;
+                    if (strcmp(status_str, "DUPLICATE") == 0) status = ACK_DUPLICATE;
+                    else if (strcmp(status_str, "QUOTA") == 0) status = ACK_QUOTA_REACHED;
+                    else if (strcmp(status_str, "SERVER") == 0) status = ACK_SERVER_ERROR;
+                    else if (strcmp(status_str, "INVALID") == 0) status = ACK_INVALID;
+
+                    cmd_ack(mac, status);
+                }
+            } else {
+                printf(COLOR_RED "[ERROR]" COLOR_RESET " Invalid MAC format. Use: ack AA-BB-CC-DD-EE-FF ACCEPTED\n");
             }
         } else if (strcmp(cmd, "send") == 0 && n >= 2) {
             char sn[128] = "";
@@ -735,6 +1004,8 @@ static int cmd_batch(const char *filename) {
             cmd_activation(arg, sn);
         } else if (strcmp(cmd, "status") == 0) {
             cmd_status();
+        } else if (strcmp(cmd, "recv") == 0 && n >= 2) {
+            cmd_recv(atoi(arg));
         } else if (strcmp(cmd, "sleep") == 0) {
             usleep(atoi(arg) * 1000);
         } else {
@@ -769,7 +1040,10 @@ static void print_help(void) {
     printf("  start <n>               - Start session with quota n\n");
     printf("  stop                    - Stop session, show count\n");
     printf("  send <deviceId> [sn]    - Send ACTIVATION frame\n");
-    printf("  ack <seq> <status>      - Send ACTIVATION_ACK\n");
+    printf("  recv [ms]               - Wait for ACTIVATION, auto-reply ACK (default: 5000ms)\n");
+    printf("  autos                    - Auto-loop: ACTIVATION->ACK->SUCCESS, run forever (Ctrl+C to stop)\n");
+    printf("  ack <mac> <status>     - Send ACTIVATION_ACK (uses MAC, not SEQ)\n");
+    printf("       Example: ack AA-BB-CC-DD-EE-FF ACCEPTED\n");
     printf("       status: ACCEPTED, DUPLICATE, QUOTA, SERVER, INVALID\n");
     printf("  status                  - Show protocol state\n");
     printf("  auto <n>                - Auto-test: start + send n ACTIVATIONs\n");
@@ -887,35 +1161,40 @@ static void run_interactive(void) {
                 cmd_activation(arg, sn);
             }
 
-        } else if (strcmp(cmd, "ack") == 0) {
-            if (!g_uart.connected) {
-                printf(COLOR_RED "[ERROR]" COLOR_RESET " Not connected.\n");
-            } else if (n < 3) {
-                printf("Usage: ack <seq> <status>\n");
-                printf("  status: ACCEPTED, DUPLICATE, QUOTA, SERVER, INVALID\n");
-            } else {
-                int ack_seq = atoi(arg);
-                char *status_str = strchr(arg, ' ');
-                if (status_str) {
-                    status_str++;
-                    uint8_t status = ACK_ACCEPTED;
-                    if (strcmp(status_str, "DUPLICATE") == 0) status = ACK_DUPLICATE;
-                    else if (strcmp(status_str, "QUOTA") == 0) status = ACK_QUOTA_REACHED;
-                    else if (strcmp(status_str, "SERVER") == 0) status = ACK_SERVER_ERROR;
-                    else if (strcmp(status_str, "INVALID") == 0) status = ACK_INVALID;
-                    cmd_ack(ack_seq, status);
-                }
-            }
+	        } else if (strcmp(cmd, "ack") == 0) {
+	            if (!g_uart.connected) {
+	                printf(COLOR_RED "[ERROR]" COLOR_RESET " Not connected.\n");
+	            } else if (n < 2) {
+	                printf("Usage: ack <mac> <status>\n");
+	                printf("  Example: ack AA-BB-CC-DD-EE-FF ACCEPTED\n");
+	            } else {
+	                uint8_t mac[6];
+	                if (parse_mac_str(arg, mac) != 0) {
+	                    printf(COLOR_RED "[ERROR]" COLOR_RESET " Invalid MAC format.\n");
+	                } else {
+	                    char *status_str = strchr(arg, ' ');
+	                    if (status_str) {
+	                        status_str++;
+	                        while (*status_str == ' ') status_str++;
+	                        uint8_t status = ACK_ACCEPTED;
+	                        if (strcmp(status_str, "DUPLICATE") == 0) status = ACK_DUPLICATE;
+	                        else if (strcmp(status_str, "QUOTA") == 0) status = ACK_QUOTA_REACHED;
+	                        else if (strcmp(status_str, "SERVER") == 0) status = ACK_SERVER_ERROR;
+	                        else if (strcmp(status_str, "INVALID") == 0) status = ACK_INVALID;
+	                        cmd_ack(mac, status);
+	                    }
+	                }
+	            }
 
         } else if (strcmp(cmd, "status") == 0) {
             cmd_status();
 
-        } else if (strcmp(cmd, "auto") == 0) {
-            if (n < 2) {
-                printf("Usage: auto <count>\n");
-            } else {
-                cmd_auto(atoi(arg));
-            }
+        } else if (strcmp(cmd, "recv") == 0) {
+            int timeout = (n >= 2) ? atoi(arg) : 5000;
+            cmd_recv(timeout);
+
+        } else if (strcmp(cmd, "autos") == 0) {
+            cmd_auto_loop();
 
         } else if (strcmp(cmd, "batch") == 0) {
             if (n < 2) {

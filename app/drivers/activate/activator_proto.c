@@ -12,6 +12,7 @@
 #include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "driver/uart.h"
 #include "cJSON.h"
 
 #ifdef CONFIG_SYS_LOG_LEVEL
@@ -42,6 +43,7 @@ static uint8_t  s_tx_seq = 0;
 static uint8_t  s_last_rx_seq = 0;           // 被 ACK 的最后一条 ACTIVATION 的 SEQ
 
 static sb_data_port_t *s_proto_port = NULL;
+static int s_uart_num = -1;
 static os_thread_t s_proto_thread;
 static volatile bool s_proto_running = false;
 static uint32_t s_last_heartbeat_tick = 0;    // 上次发 HEARTBEAT 的系统 tick
@@ -142,17 +144,23 @@ static size_t ring_available(void)
 }
 
 //==============================================================================
-// Pending ACTIVATION 表操作
+// Pending ACTIVATION 表操作（按 MAC 索引，替代 SEQ）
 //==============================================================================
-static void pending_add(uint8_t seq, uint8_t product_id, const uint8_t mac[6])
+static void pending_add_by_mac(const uint8_t mac[6], uint8_t product_id)
 {
-    // 查找已存在条目（相同 seq）先清除
+    if (mac == NULL) return;
+
+    // 先查找是否已存在该 MAC
     for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
-        if (s_pending[i].valid && s_pending[i].seq == seq) {
-            s_pending[i].valid = false;
+        if (s_pending[i].valid && memcmp(s_pending[i].mac, mac, 6) == 0) {
+            // 已存在，更新 product_id（不更新 seq，因为不需要了）
+            s_pending[i].product_id = product_id;
+            s_pending[i].seq = 0; // seq 不再使用
+            return;
         }
     }
-    // 找空位或最老的（FIFO）
+
+    // 找空位或覆盖最老的
     int slot = -1;
     for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
         if (!s_pending[i].valid) {
@@ -161,33 +169,34 @@ static void pending_add(uint8_t seq, uint8_t product_id, const uint8_t mac[6])
         }
     }
     if (slot < 0) {
-        // 覆盖 slot 0（最老的）
-        slot = 0;
+        slot = 0; // 覆盖最老的
     }
-    s_pending[slot].seq = seq;
+
+    memcpy(s_pending[slot].mac, mac, 6);
     s_pending[slot].product_id = product_id;
-    if (mac != NULL) {
-        memcpy(s_pending[slot].mac, mac, 6);
-    }
+    s_pending[slot].seq = 0;
     s_pending[slot].valid = true;
 }
 
-static bool pending_find_by_seq(uint8_t seq, uint8_t *product_id, uint8_t mac[6])
+static bool pending_find_by_mac(const uint8_t mac[6], uint8_t *product_id)
 {
+    if (mac == NULL) return false;
+
     for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
-        if (s_pending[i].valid && s_pending[i].seq == seq) {
+        if (s_pending[i].valid && memcmp(s_pending[i].mac, mac, 6) == 0) {
             if (product_id != NULL) *product_id = s_pending[i].product_id;
-            if (mac != NULL) memcpy(mac, s_pending[i].mac, 6);
             return true;
         }
     }
     return false;
 }
 
-static void pending_remove_by_seq(uint8_t seq)
+static void pending_remove_by_mac(const uint8_t mac[6])
 {
+    if (mac == NULL) return;
+
     for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
-        if (s_pending[i].valid && s_pending[i].seq == seq) {
+        if (s_pending[i].valid && memcmp(s_pending[i].mac, mac, 6) == 0) {
             s_pending[i].valid = false;
             break;
         }
@@ -251,7 +260,15 @@ static int activator_send_raw(uint8_t opcode, uint8_t seq, const void *payload, 
         SYS_LOG_ERR("Port not initialized");
         return -1;
     }
-    return sb_data_port_write(s_proto_port, frame, frame_len, 0);
+    SYS_LOG_INF("proto,TX frame: opcode=0x%02X seq=%u len=%u %02X%02X%02X%02X%02X%02X%02X%02X", opcode, seq, frame_len,
+             frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[6], frame[7]);
+    int ret = sb_data_port_write(s_proto_port, frame, frame_len, 0);
+    SYS_LOG_INF("sb_data_port_write ret=%d", ret);
+    // Flush TX to ensure data actually goes out
+    if (s_uart_num >= 0) {
+        uart_wait_tx_done(s_uart_num, 100 / portTICK_PERIOD_MS);
+    }
+    return ret;
 }
 
 //==============================================================================
@@ -378,34 +395,32 @@ static void enter_idle(void)
 //==============================================================================
 // ACTIVATION_ACK 处理（来自上位机）
 //==============================================================================
+// ACTIVATION_ACK 处理（来自上位机）
+// payload: [mac(6)][status(1)][reason(N+1)]
+//==============================================================================
 static void handle_activation_ack(const uint8_t *payload, size_t len)
 {
-    if (len < 2) {
+    if (len < 7) { // 至少需要 MAC(6) + status(1)
         responder_nack(0xFF, ACTIVATOR_NACK_BAD_PAYLOAD);
         return;
     }
-    uint8_t ack_seq = payload[0];
-    uint8_t status = payload[1];
 
-    // reason 字段：从 offset 2 开始到 null-terminator 的 UTF-8 字符串（可省略）
-    // 本实现不解析 reason，仅用于日志
-    if (len > 2 && payload[2] != 0) {
-        // 有 reason 字符串，暂不输出（调试用可在后续添加）
-    }
+    uint8_t mac[6];
+    memcpy(mac, payload, 6);
+    uint8_t status = payload[6];
 
-    // 更新最后被 ACK 的 SEQ（用于对重发帧去重，协议要求每条只发一次）
-    s_last_rx_seq = ack_seq;
+    SYS_LOG_INF("ACK for MAC "MACSTR" status=%d", MAC2STR(mac), status);
 
     switch (status) {
         case ACTIVATOR_ACK_ACCEPTED: {
             s_activated_count++;
-            SYS_LOG_INF("ACK ACCEPTED (seq=%u, count=%lu)", ack_seq, (unsigned long)s_activated_count);
+            SYS_LOG_INF("ACK ACCEPTED for MAC "MACSTR" (count=%lu)",
+                        MAC2STR(mac), (unsigned long)s_activated_count);
+
             // 触发回调，通知应用层向对应 slave 发送激活许可
             uint8_t product_id = 0;
-            uint8_t mac[6] = {0};
-            if (pending_find_by_seq(ack_seq, &product_id, mac)) {
+            if (pending_find_by_mac(mac, &product_id)) {
                 if (s_activation_accepted_cb != NULL) {
-                    // 构造 deviceId 字符串 "XX-XX-XX-XX-XX-XX"
                     char device_id[18];
                     snprintf(device_id, sizeof(device_id),
                              "%02X-%02X-%02X-%02X-%02X-%02X",
@@ -414,12 +429,12 @@ static void handle_activation_ack(const uint8_t *payload, size_t len)
                     s_activation_accepted_cb(device_id, product_id);
                 }
             }
-            pending_remove_by_seq(ack_seq);
+            pending_remove_by_mac(mac);
             break;
         }
         case ACTIVATOR_ACK_DUPLICATE:
-            SYS_LOG_WRN("ACK DUPLICATE (seq=%u)", ack_seq);
-            pending_remove_by_seq(ack_seq);
+            SYS_LOG_WRN("ACK DUPLICATE for MAC "MACSTR, MAC2STR(mac));
+            pending_remove_by_mac(mac);
             break;
         case ACTIVATOR_ACK_QUOTA_REACHED:
             SYS_LOG_INF("ACK QUOTA_REACHED, transitioning to IDLE");
@@ -427,16 +442,16 @@ static void handle_activation_ack(const uint8_t *payload, size_t len)
             enter_idle();
             break;
         case ACTIVATOR_ACK_SERVER_ERROR:
-            SYS_LOG_WRN("ACK SERVER_ERROR (seq=%u) -- device continues, data queued by host", ack_seq);
-            pending_remove_by_seq(ack_seq);
+            SYS_LOG_WRN("ACK SERVER_ERROR for MAC "MACSTR, MAC2STR(mac));
+            pending_remove_by_mac(mac);
             break;
         case ACTIVATOR_ACK_INVALID:
-            SYS_LOG_ERR("ACK INVALID (seq=%u) -- check payload fields", ack_seq);
-            pending_remove_by_seq(ack_seq);
+            SYS_LOG_ERR("ACK INVALID for MAC "MACSTR, MAC2STR(mac));
+            pending_remove_by_mac(mac);
             break;
         default:
-            SYS_LOG_WRN("ACK unknown status=0x%02X (seq=%u)", status, ack_seq);
-            pending_remove_by_seq(ack_seq);
+            SYS_LOG_WRN("ACK unknown status=0x%02X for MAC "MACSTR, status, MAC2STR(mac));
+            pending_remove_by_mac(mac);
             break;
     }
 }
@@ -575,7 +590,9 @@ static void parser_loop(void)
                 // 立即处理（不在解析线程做耗时操作，只发响应，复杂逻辑在下面 switch）
                 switch (opcode) {
                     case ACTIVATOR_OP_HELLO:
+                        
                         if (s_state == ACTIVATOR_STATE_IDLE || s_state == ACTIVATOR_STATE_READY) {
+                            SYS_LOG_INF("Received HELLO (seq=%u)", seq);
                             responder_hello_ack(seq);
                         }
                         break;
@@ -671,6 +688,7 @@ int activator_proto_init(void)
     }
 
     // 绑定 UART_QC 端口
+    s_uart_num = g_cfg_board->uart_qc.id;
     s_proto_port = sb_uart_port_bind(
         g_cfg_board->uart_qc.id,
         g_cfg_board->uart_qc.br,
@@ -789,8 +807,10 @@ int activator_proto_send_activation(
     uint8_t seq = s_tx_seq++;
     int ret = activator_send_raw(ACTIVATOR_OP_ACTIVATION, seq, json_str, strlen(json_str));
     if (ret > 0) {
-        // 记录到 pending 表，以便 ACTIVATION_ACK 时回调通知应用层
-        pending_add(seq, product_id, mac);
+        // 记录到 pending 表（按 MAC 索引），以便 ACTIVATION_ACK 时回调通知应用层
+        if (mac != NULL) {
+            pending_add_by_mac(mac, product_id);
+        }
     }
     SYS_LOG_INF("ACTIVATION sent: %s", json_str);
     free(json_str);

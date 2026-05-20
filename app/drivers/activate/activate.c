@@ -674,7 +674,7 @@ void factory_master_thread(void *arg)
     }
 
     // 主循环：定期清理过期缓存条目
-    // ACTIVATION 已发送但 30s 内未收到 ACTIVATED 的条目，标记为可重发
+    // ACTIVATION 已发送但 APP_ACTIVATE_SEND_TO_APP S 内未收到 ACTIVATED 的条目，标记为可重发
     // 注意：临界区内禁止调用 printf/SYS_LOG（会死锁），只做状态标记
     while (true) {
         if (activate_master.is_paused) {
@@ -690,7 +690,7 @@ void factory_master_thread(void *arg)
                 uint32_t elapsed = (now >= activate_master.cache[i].activation_sent_ts)
                     ? (now - activate_master.cache[i].activation_sent_ts)
                     : (0xFFFFFFFFU - activate_master.cache[i].activation_sent_ts + now);
-                if (elapsed > 30000) {
+                if (elapsed > APP_ACTIVATE_SEND_TO_APP) {
                     // 超时：标记为可重发（下次 slave 广播时重新发 ACTIVATION）
                     // 注意：此处不能调用 SYS_LOG，会死锁
                     activate_master.cache[i].activation_sent = false;
