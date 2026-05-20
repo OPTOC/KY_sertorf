@@ -63,7 +63,26 @@ int activator_proto_deinit(void);
 
 // 从应用层触发一次 ACTIVATION 帧发送
 // deviceId 必填（不可为空），其他字段均可传 NULL 表示不填
+// mac: 6字节设备MAC地址（用于pending表记录，ACTIVATION_ACK时回调传回）
+// product_id: 产品ID（用于pending表记录，ACTIVATION_ACK时回调传回）
 int activator_proto_send_activation(
+    const char *device_id,
+    const char *sn,
+    const char *firmware_version,
+    const char *activated_at,
+    const char *region,
+    const char *remark,
+    const uint8_t mac[6],
+    uint8_t product_id);
+
+// 获取当前状态（调试用）
+activator_state_t activator_proto_get_state(void);
+
+// 获取当前已激活计数
+uint32_t activator_proto_get_activated_count(void);
+
+// 发送 ACTIVATION_SUCCESS 帧（slave 确认激活后通知 Host PC）
+int activator_proto_send_activation_success(
     const char *device_id,
     const char *sn,
     const char *firmware_version,
@@ -71,8 +90,12 @@ int activator_proto_send_activation(
     const char *region,
     const char *remark);
 
-// 获取当前状态（调试用）
-activator_state_t activator_proto_get_state(void);
-
-// 获取当前已激活计数
-uint32_t activator_proto_get_activated_count(void);
+//==============================================================================
+// ACTIVATION_ACK(ACCEPTED) 回调
+// 当上位机回 ACCEPTED 时，协议层通过此回调通知应用层，以便应用层
+// 向 slave 设备发送激活许可（double-encrypt MAC via ESP-NOW）
+// deviceId: MAC 字符串，格式 "XX-XX-XX-XX-XX-XX"
+// product_id: 产品 ID
+//==============================================================================
+typedef void (*activator_activation_accepted_cb_t)(const char *device_id, uint8_t product_id);
+void activator_proto_set_activation_accepted_cb(activator_activation_accepted_cb_t cb);

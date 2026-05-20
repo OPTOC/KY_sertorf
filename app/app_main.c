@@ -77,8 +77,7 @@ void work_app_main(void *arg)
     // activate_shell_register();
     // key_sys_shell_register();
 #if( defined(CONFIG_BOARD_NAME_ACTIVATION_ESP32S3) && (CONFIG_BOARD_NAME_ACTIVATION_ESP32S3 == 1) )
-    // activate_master_init();
-    activator_proto_init();
+    activate_master_init();
     activator_proto_shell_register();
 #else
 if(!Verify_mac_data()){

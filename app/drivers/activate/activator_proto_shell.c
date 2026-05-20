@@ -71,7 +71,7 @@ SH_CMD_FN(proto_test_activation)
     const char *region = "CN-SH";
     const char *remark = "shell test";
 
-    int ret = activator_proto_send_activation(device_id, sn, fw, NULL, region, remark);
+    int ret = activator_proto_send_activation(device_id, sn, fw, NULL, region, remark, (const uint8_t[]){0,0,0,0,0,0}, 0);
     SYS_LOG_INF("Test ACTIVATION sent, ret=%d", ret);
     return ret;
 }

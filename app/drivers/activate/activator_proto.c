@@ -30,6 +30,7 @@
 #define ACTIVATOR_MAX_FRAME_SIZE   1032   // 6 + 1026
 #define ACTIVATOR_RX_BUFFER_SIZE   2048   // 环形缓冲区大小
 #define ACTIVATOR_HEARTBEAT_MS     2000   // 心跳周期
+#define ACTIVATION_PENDING_MAX     16     // 最大待确认 ACTIVATION 数
 
 //==============================================================================
 // 内部状态
@@ -44,6 +45,21 @@ static sb_data_port_t *s_proto_port = NULL;
 static os_thread_t s_proto_thread;
 static volatile bool s_proto_running = false;
 static uint32_t s_last_heartbeat_tick = 0;    // 上次发 HEARTBEAT 的系统 tick
+
+//==============================================================================
+// ACTIVATION_ACK ACCEPTED 回调 + pending 表
+//==============================================================================
+static activator_activation_accepted_cb_t s_activation_accepted_cb = NULL;
+
+// Pending ACTIVATION 表：记录每条 ACTIVATION 的 seq -> (mac, product_id)
+// 用于在 ACTIVATION_ACK ACCEPTED 时，通知应用层向对应 slave 发激活许可
+typedef struct {
+    uint8_t seq;
+    uint8_t product_id;
+    uint8_t mac[6];
+    bool valid;
+} pending_activation_t;
+static pending_activation_t s_pending[ACTIVATION_PENDING_MAX];
 
 //==============================================================================
 // 环形接收缓冲区
@@ -126,6 +142,74 @@ static size_t ring_available(void)
 }
 
 //==============================================================================
+// Pending ACTIVATION 表操作
+//==============================================================================
+static void pending_add(uint8_t seq, uint8_t product_id, const uint8_t mac[6])
+{
+    // 查找已存在条目（相同 seq）先清除
+    for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
+        if (s_pending[i].valid && s_pending[i].seq == seq) {
+            s_pending[i].valid = false;
+        }
+    }
+    // 找空位或最老的（FIFO）
+    int slot = -1;
+    for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
+        if (!s_pending[i].valid) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        // 覆盖 slot 0（最老的）
+        slot = 0;
+    }
+    s_pending[slot].seq = seq;
+    s_pending[slot].product_id = product_id;
+    if (mac != NULL) {
+        memcpy(s_pending[slot].mac, mac, 6);
+    }
+    s_pending[slot].valid = true;
+}
+
+static bool pending_find_by_seq(uint8_t seq, uint8_t *product_id, uint8_t mac[6])
+{
+    for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
+        if (s_pending[i].valid && s_pending[i].seq == seq) {
+            if (product_id != NULL) *product_id = s_pending[i].product_id;
+            if (mac != NULL) memcpy(mac, s_pending[i].mac, 6);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void pending_remove_by_seq(uint8_t seq)
+{
+    for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
+        if (s_pending[i].valid && s_pending[i].seq == seq) {
+            s_pending[i].valid = false;
+            break;
+        }
+    }
+}
+
+static void pending_clear(void)
+{
+    for (int i = 0; i < ACTIVATION_PENDING_MAX; i++) {
+        s_pending[i].valid = false;
+    }
+}
+
+//==============================================================================
+// 回调注册
+//==============================================================================
+void activator_proto_set_activation_accepted_cb(activator_activation_accepted_cb_t cb)
+{
+    s_activation_accepted_cb = cb;
+}
+
+//==============================================================================
 // 帧构建 + 发送
 //==============================================================================
 static size_t activator_build_frame(uint8_t *out, size_t out_size,
@@ -147,7 +231,8 @@ static size_t activator_build_frame(uint8_t *out, size_t out_size,
     }
 
     // CRC-16/CCITT-FALSE 覆盖 LEN + OPCODE + SEQ + PAYLOAD
-    uint16_t crc = crc16_ccitt_false(&out[2], body_len);
+    // body_len = OPCODE(1) + SEQ(1) + PAYLOAD(n)，CRC 范围从 LEN_L 开始
+    uint16_t crc = crc16_ccitt_false(&out[2], 2 + body_len);
     out[6 + p_len + 0] = (uint8_t)(crc & 0xFF);
     out[6 + p_len + 1] = (uint8_t)((crc >> 8) & 0xFF);
 
@@ -312,25 +397,46 @@ static void handle_activation_ack(const uint8_t *payload, size_t len)
     s_last_rx_seq = ack_seq;
 
     switch (status) {
-        case ACTIVATOR_ACK_ACCEPTED:
+        case ACTIVATOR_ACK_ACCEPTED: {
             s_activated_count++;
             SYS_LOG_INF("ACK ACCEPTED (seq=%u, count=%lu)", ack_seq, (unsigned long)s_activated_count);
+            // 触发回调，通知应用层向对应 slave 发送激活许可
+            uint8_t product_id = 0;
+            uint8_t mac[6] = {0};
+            if (pending_find_by_seq(ack_seq, &product_id, mac)) {
+                if (s_activation_accepted_cb != NULL) {
+                    // 构造 deviceId 字符串 "XX-XX-XX-XX-XX-XX"
+                    char device_id[18];
+                    snprintf(device_id, sizeof(device_id),
+                             "%02X-%02X-%02X-%02X-%02X-%02X",
+                             mac[0], mac[1], mac[2],
+                             mac[3], mac[4], mac[5]);
+                    s_activation_accepted_cb(device_id, product_id);
+                }
+            }
+            pending_remove_by_seq(ack_seq);
             break;
+        }
         case ACTIVATOR_ACK_DUPLICATE:
             SYS_LOG_WRN("ACK DUPLICATE (seq=%u)", ack_seq);
+            pending_remove_by_seq(ack_seq);
             break;
         case ACTIVATOR_ACK_QUOTA_REACHED:
             SYS_LOG_INF("ACK QUOTA_REACHED, transitioning to IDLE");
+            pending_clear();
             enter_idle();
             break;
         case ACTIVATOR_ACK_SERVER_ERROR:
             SYS_LOG_WRN("ACK SERVER_ERROR (seq=%u) -- device continues, data queued by host", ack_seq);
+            pending_remove_by_seq(ack_seq);
             break;
         case ACTIVATOR_ACK_INVALID:
             SYS_LOG_ERR("ACK INVALID (seq=%u) -- check payload fields", ack_seq);
+            pending_remove_by_seq(ack_seq);
             break;
         default:
             SYS_LOG_WRN("ACK unknown status=0x%02X (seq=%u)", status, ack_seq);
+            pending_remove_by_seq(ack_seq);
             break;
     }
 }
@@ -450,8 +556,9 @@ static void parser_loop(void)
                 ring_buff_read(&s_ring, &byte, 1);
 
                 // 验证 CRC
+                // CRC 覆盖 LEN + OPCODE + SEQ + PAYLOAD，从 LEN_L 开始，长度 = body_len + 2
                 uint16_t crc_stored = s_frame[s_frame_pos - 2] | ((uint16_t)s_frame[s_frame_pos - 1] << 8);
-                uint16_t crc_calc = crc16_ccitt_false(s_frame, s_frame_pos - 2);
+                uint16_t crc_calc = crc16_ccitt_false(&s_frame[2], s_frame_body_len + 2);
                 if (crc_stored != crc_calc) {
                     SYS_LOG_WRN("CRC mismatch: stored=0x%04X calc=0x%04X", crc_stored, crc_calc);
                     responder_nack(0xFF, ACTIVATOR_NACK_BAD_CRC);
@@ -500,6 +607,7 @@ static void parser_loop(void)
                         break;
                     case ACTIVATOR_OP_ACTIVATION_ACK:
                         if (s_state == ACTIVATOR_STATE_READY) {
+                            SYS_LOG_INF("Received ACTIVATION_ACK (seq=%u)", seq);
                             handle_activation_ack(payload, payload_len);
                         } else {
                             responder_nack(seq, ACTIVATOR_NACK_NOT_READY);
@@ -624,6 +732,8 @@ int activator_proto_deinit(void)
     s_quota = 0;
     s_activated_count = 0;
     s_ring_init = false;
+    pending_clear();
+    s_activation_accepted_cb = NULL;
 
     SYS_LOG_INF("ACTIVATOR protocol deinitialized");
     return 0;
@@ -635,7 +745,9 @@ int activator_proto_send_activation(
     const char *firmware_version,
     const char *activated_at,
     const char *region,
-    const char *remark)
+    const char *remark,
+    const uint8_t mac[6],
+    uint8_t product_id)
 {
     if (device_id == NULL || device_id[0] == '\0') {
         SYS_LOG_ERR("deviceId is required and cannot be empty");
@@ -674,7 +786,12 @@ int activator_proto_send_activation(
         return -1;
     }
 
-    int ret = activator_send_raw(ACTIVATOR_OP_ACTIVATION, s_tx_seq++, json_str, strlen(json_str));
+    uint8_t seq = s_tx_seq++;
+    int ret = activator_send_raw(ACTIVATOR_OP_ACTIVATION, seq, json_str, strlen(json_str));
+    if (ret > 0) {
+        // 记录到 pending 表，以便 ACTIVATION_ACK 时回调通知应用层
+        pending_add(seq, product_id, mac);
+    }
     SYS_LOG_INF("ACTIVATION sent: %s", json_str);
     free(json_str);
     return ret;
