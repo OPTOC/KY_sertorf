@@ -347,6 +347,8 @@ void factory_slave_thread(void *arg)
                                                     ESPNOW_BROADCAST_CYCLE_S);
                     os_thread_sleep(50); // 等待广播发出
                     espnow_slave_deinit();
+                    os_thread_sleep(1000);
+                    esp_restart(); // 软复位
                     break;
                 }
             }
@@ -361,7 +363,7 @@ void factory_slave_thread(void *arg)
                 if (memcmp(dec_ext_mac, activate_slave.broadcast_data.mac, MAC_ADDR_SIZE) == 0) {
                     SYS_LOG_INF("Slave confirmed activated!");
                     app_cfg_set_factory_activation_value(true, dec_ext_mac);
-                    rf_rgb_color_change(0, RGB_COLOR_YELLOW);
+                    rf_rgb_color_change(0, RGB_COLOR_GREEN);
                     rf_rgb_update_cyle(0, 1000);
                     activate_slave.broadcast_data.state = ACTIVATE_STATE_ACTIVATED;
                     espnow_slave_deinit();
