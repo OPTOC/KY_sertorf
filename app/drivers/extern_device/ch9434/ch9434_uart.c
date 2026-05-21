@@ -796,8 +796,8 @@ int ch9434_uart_write(ch9434_device_t *device, uint8_t ch,
         return CH9434_ERR_INVALID_ARG;
     }
 
-    /* 等待发送保持寄存器空 */
-    int timeout = 1000;
+    /* 等待发送保持寄存器空 (加大超时，避免多设备竞争时排队) */
+    int timeout = 5000;
     while (!ch9434_uart_tx_empty(device, ch) && timeout > 0) {
         os_thread_sleep(1);
         timeout--;

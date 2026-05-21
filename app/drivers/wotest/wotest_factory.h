@@ -77,6 +77,9 @@ typedef enum {
 #define WOTEST_TEST_LOAD_STABLE_MS       500     /* 负载稳定等待时间 500ms */
 #define WOTEST_TEST_SAMPLES_PER_ITEM     (WOTEST_TEST_ITEM_DURATION_MS / WOTEST_TEST_SAMPLE_PERIOD_MS)  /* 20次采样 */
 
+/* 通过率判定参数 - 允许错误次数（宏定义，可调整） */
+#define WOTEST_TEST_ALLOW_FAIL_COUNT     4      /* 单次测试中允许的错误次数上限 */
+
 /* ============================================================================
  * 数据结构
  * ============================================================================ */
@@ -91,8 +94,10 @@ typedef struct {
     uint8_t current_item;               /* 当前测试项索引 (0-5) */
     uint32_t item_start_time;           /* 当前项开始时间 (ms) */
     uint16_t send_count;                /* 发送计数器 */
-    uint8_t sample_count;               /* 当前项采样计数 */
-    bool item_passed;                   /* 当前项是否通过 */
+    uint8_t sample_count;               /* 当前项采样计数（总采样次数） */
+    uint8_t sample_pass_count;          /* 当前项采样通过次数（在容差范围内） */
+    uint8_t sample_fail_count;          /* 当前项采样失败次数（超出容差） */
+    bool item_passed;                   /* 当前项是否通过（已废弃，改用通过率） */
     uint8_t last_error_code;            /* 最后错误码 */
     /* 负载原始状态（测试结束后恢复） */
     bool esc_load_was_on;

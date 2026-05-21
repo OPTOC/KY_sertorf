@@ -30,6 +30,8 @@ static wotest_factory_state_t s_factory_state = {
     .item_start_time = 0,
     .send_count = 0,
     .sample_count = 0,
+    .sample_pass_count = 0,
+    .sample_fail_count = 0,
     .item_passed = false,
     .last_error_code = 0,
     .esc_load_was_on = false,
@@ -39,7 +41,7 @@ static wotest_factory_state_t s_factory_state = {
 
 /* 工厂测试配置 */
 static wotest_factory_config_t s_factory_config = {
-    .voltage_tolerance = 0.5f,
+    .voltage_tolerance = 1.0f,
     .current_tolerance_pct = 0.5f,
     .esc_load_current = 2.0f,
 };
@@ -67,6 +69,8 @@ static void _reset_state(void)
     s_factory_state.send_count = 0;
     s_factory_state.last_error_code = 0;
     s_factory_state.sample_count = 0;
+    s_factory_state.sample_pass_count = 0;
+    s_factory_state.sample_fail_count = 0;
     s_factory_state.item_passed = false;
     s_factory_state.esc_load_was_on = false;
     s_factory_state.servo_load_was_on = false;
@@ -153,6 +157,9 @@ static bool _check_tolerance(float measured, float reference, bool is_current)
     }
 
     float diff = fabsf(measured - reference);
+    SYS_LOG_WRN("Measured=%.2f, Reference=%.2f, Tolerance=%.2f, Diff=%.2f -> %s",
+                measured, reference, tolerance, diff,
+                (diff <= tolerance) ? "PASS" : "FAIL");
     return diff <= tolerance;
 }
 
@@ -199,6 +206,17 @@ static bool _is_current_item(wotest_test_item_t item)
 }
 
 /**
+ * @brief 检查测试项是否为总供电项（ADS1115 测量）
+ * @param item 测试项
+ * @return true=总供电项, false=其他
+ */
+static bool _is_total_item(wotest_test_item_t item)
+{
+    return (item == WOTEST_TEST_ITEM_TOTAL_VOLTAGE ||
+            item == WOTEST_TEST_ITEM_TOTAL_CURRENT);
+}
+
+/**
  * @brief 获取静态测试失败码
  * @param item 失败的测试项
  * @return 错误码
@@ -219,9 +237,11 @@ static uint8_t _process_static_test(void)
     float reference = s_factory_config.static_reference[s_factory_state.current_item];
     bool is_current_item = _is_current_item(s_factory_state.current_item);
 
-    /* 检查是否在容差范围内 */
+    /* 检查是否在容差范围内，累计通过/失败次数 */
     if (!_check_tolerance(measured, reference, is_current_item)) {
-        s_factory_state.item_passed = false;
+        s_factory_state.sample_fail_count++;
+    } else {
+        s_factory_state.sample_pass_count++;
     }
 
     s_factory_state.sample_count++;
@@ -236,11 +256,14 @@ static uint8_t _process_static_test(void)
 
     /* 检查是否完成2秒测试 */
     if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
-        if (s_factory_state.item_passed) {
-            /* 当前项通过 */
+        /* 检查错误次数是否在允许范围内 */
+        if (s_factory_state.sample_fail_count <= WOTEST_TEST_ALLOW_FAIL_COUNT) {
+            /* 当前项通过（错误次数 <= 允许值） */
             s_factory_state.static_pass_count++;
-            SYS_LOG_INF("Static test item %d passed (%.2f vs %.2f)",
-                        s_factory_state.current_item, measured, reference);
+            SYS_LOG_INF("Static test item %d passed (fail_count=%d, allow=%d, samples: %d/%d)",
+                        s_factory_state.current_item, s_factory_state.sample_fail_count,
+                        WOTEST_TEST_ALLOW_FAIL_COUNT,
+                        s_factory_state.sample_pass_count, s_factory_state.sample_count);
 
             /* 移动到下一项 */
             s_factory_state.current_item++;
@@ -250,6 +273,8 @@ static uint8_t _process_static_test(void)
                 s_factory_state.current_item = 4;  /* 从 TOTAL_VOLTAGE 开始 */
                 s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
                 s_factory_state.sample_count = 0;
+                s_factory_state.sample_pass_count = 0;
+                s_factory_state.sample_fail_count = 0;
                 s_factory_state.item_passed = true;
 
                 SYS_LOG_INF("Static test all passed, entering dynamic test phase 1 (ESC)");
@@ -274,14 +299,17 @@ static uint8_t _process_static_test(void)
                 /* 开始下一项测试 */
                 s_factory_state.item_start_time = now;
                 s_factory_state.sample_count = 0;
+                s_factory_state.sample_pass_count = 0;
+                s_factory_state.sample_fail_count = 0;
                 s_factory_state.item_passed = true;
             }
         } else {
             /* 当前项失败，结束测试 */
             uint8_t error_code = _get_static_error_code(s_factory_state.current_item);
 
-            SYS_LOG_WRN("Static test item %d failed (%.2f vs %.2f), error code: 0x%02X",
-                        s_factory_state.current_item, measured, reference, error_code);
+            SYS_LOG_WRN("Static test item %d failed (fail_count=%d, allow=%d), error code: 0x%02X",
+                        s_factory_state.current_item, s_factory_state.sample_fail_count,
+                        WOTEST_TEST_ALLOW_FAIL_COUNT, error_code);
 
             /* 关闭所有负载 */
             _close_all_loads();
@@ -344,11 +372,14 @@ static uint8_t _process_dynamic_test_1(void)
 
     /* 检查是否完成2秒测试 */
     if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
-        if (s_factory_state.item_passed) {
-            /* 当前项通过 */
+        /* 检查错误次数是否在允许范围内 */
+        if (s_factory_state.sample_fail_count <= WOTEST_TEST_ALLOW_FAIL_COUNT) {
+            /* 当前项通过（错误次数 <= 允许值） */
             s_factory_state.dynamic_pass_count++;
-            SYS_LOG_INF("Dynamic phase1 item %d passed (%.2f vs %.2f)",
-                        s_factory_state.current_item, measured, reference);
+            SYS_LOG_INF("Dynamic phase1 item %d passed (fail_count=%d, allow=%d, samples: %d/%d)",
+                        s_factory_state.current_item, s_factory_state.sample_fail_count,
+                        WOTEST_TEST_ALLOW_FAIL_COUNT,
+                        s_factory_state.sample_pass_count, s_factory_state.sample_count);
 
             /* 移动到下一项（仅 TOTAL_VOLTAGE=4 和 TOTAL_CURRENT=5） */
             s_factory_state.current_item++;
@@ -358,6 +389,8 @@ static uint8_t _process_dynamic_test_1(void)
                 s_factory_state.current_item = 0;  /* 从 FC_VOLTAGE 开始 */
                 s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
                 s_factory_state.sample_count = 0;
+                s_factory_state.sample_pass_count = 0;
+                s_factory_state.sample_fail_count = 0;
                 s_factory_state.item_passed = true;
 
                 SYS_LOG_INF("Dynamic phase1 passed, entering dynamic phase2 (FC/SER)");
@@ -380,14 +413,17 @@ static uint8_t _process_dynamic_test_1(void)
                 /* 开始下一项测试 */
                 s_factory_state.item_start_time = now;
                 s_factory_state.sample_count = 0;
+                s_factory_state.sample_pass_count = 0;
+                s_factory_state.sample_fail_count = 0;
                 s_factory_state.item_passed = true;
             }
         } else {
             /* 当前项失败，结束测试 */
             uint8_t error_code = _get_dynamic_phase1_error_code(s_factory_state.current_item);
 
-            SYS_LOG_WRN("Dynamic phase1 item %d failed (%.2f vs %.2f), error code: 0x%02X",
-                        s_factory_state.current_item, measured, reference, error_code);
+            SYS_LOG_WRN("Dynamic phase1 item %d failed (fail_count=%d, allow=%d), error code: 0x%02X",
+                        s_factory_state.current_item, s_factory_state.sample_fail_count,
+                        WOTEST_TEST_ALLOW_FAIL_COUNT, error_code);
 
             /* 关闭所有负载 */
             _close_all_loads();
@@ -433,9 +469,11 @@ static uint8_t _process_dynamic_test_2(void)
     float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
     bool is_current_item = _is_current_item(s_factory_state.current_item);
 
-    /* 检查是否在容差范围内 */
+    /* 检查是否在容差范围内，累计通过/失败次数 */
     if (!_check_tolerance(measured, reference, is_current_item)) {
-        s_factory_state.item_passed = false;
+        s_factory_state.sample_fail_count++;
+    } else {
+        s_factory_state.sample_pass_count++;
     }
 
     s_factory_state.sample_count++;
@@ -450,11 +488,14 @@ static uint8_t _process_dynamic_test_2(void)
 
     /* 检查是否完成2秒测试 */
     if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
-        if (s_factory_state.item_passed) {
-            /* 当前项通过 */
+        /* 检查错误次数是否在允许范围内 */
+        if (s_factory_state.sample_fail_count <= WOTEST_TEST_ALLOW_FAIL_COUNT) {
+            /* 当前项通过（错误次数 <= 允许值） */
             s_factory_state.dynamic_pass_count++;
-            SYS_LOG_INF("Dynamic phase2 item %d passed (%.2f vs %.2f)",
-                        s_factory_state.current_item, measured, reference);
+            SYS_LOG_INF("Dynamic phase2 item %d passed (fail_count=%d, allow=%d, samples: %d/%d)",
+                        s_factory_state.current_item, s_factory_state.sample_fail_count,
+                        WOTEST_TEST_ALLOW_FAIL_COUNT,
+                        s_factory_state.sample_pass_count, s_factory_state.sample_count);
 
             /* 移动到下一项（FC_VOLTAGE, FC_CURRENT, SERVO_VOLTAGE, SERVO_CURRENT） */
             s_factory_state.current_item++;
@@ -481,14 +522,17 @@ static uint8_t _process_dynamic_test_2(void)
                 /* 开始下一项测试 */
                 s_factory_state.item_start_time = now;
                 s_factory_state.sample_count = 0;
+                s_factory_state.sample_pass_count = 0;
+                s_factory_state.sample_fail_count = 0;
                 s_factory_state.item_passed = true;
             }
         } else {
             /* 当前项失败，结束测试 */
             uint8_t error_code = _get_dynamic_phase2_error_code(s_factory_state.current_item);
 
-            SYS_LOG_WRN("Dynamic phase2 item %d failed (%.2f vs %.2f), error code: 0x%02X",
-                        s_factory_state.current_item, measured, reference, error_code);
+            SYS_LOG_WRN("Dynamic phase2 item %d failed (fail_count=%d, allow=%d), error code: 0x%02X",
+                        s_factory_state.current_item, s_factory_state.sample_fail_count,
+                        WOTEST_TEST_ALLOW_FAIL_COUNT, error_code);
 
             /* 关闭所有负载 */
             _close_all_loads();

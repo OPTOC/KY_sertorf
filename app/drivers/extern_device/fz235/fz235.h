@@ -31,7 +31,7 @@ extern "C" {
 #define FZ235_DEFAULT_BAUDRATE     9600   /* 默认波特率 */
 #define FZ235_DEFAULT_BUFFER_SIZE  512      /* 默认缓冲区大小 */
 #define FZ353_DEFAULT_FRAME_MS     0       /* 默认帧超时(ms) */
-#define FZ235_CMD_TIMEOUT_MS       1000      /* 命令超时时间(ms) */
+#define FZ235_CMD_TIMEOUT_MS       3000      /* 命令超时时间(ms) */
 
 /* 错误码定义 */
 #define FZ235_OK                   0        /* 成功 */

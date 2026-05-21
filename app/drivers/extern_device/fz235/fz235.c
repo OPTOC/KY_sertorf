@@ -538,31 +538,44 @@ int fz235_send_command(fz235_device_t *device,
     internal->response_pending = true;
     internal->response_length = 0;
 
-    /* 发送命令（无需添加换行符） */
+    /* 发送命令（无需添加换行符，可重试一次） */
     int ret = sb_data_port_write(internal->data_port, cmd, strlen(cmd), 0);
     if (ret <= 0) {
-        SYS_LOG_WRN("Device %d: Failed to send command: %s", device->device_id, cmd);
-        internal->response_pending = false;
-        os_mutex_unlock(&internal->lock);
-        return FZ235_ERR_COMM_FAIL;
+        SYS_LOG_WRN("Device %d: Failed to send command: %s, retrying...", device->device_id, cmd);
+        os_thread_sleep(50);
+        ret = sb_data_port_write(internal->data_port, cmd, strlen(cmd), 0);
+        if (ret <= 0) {
+            SYS_LOG_WRN("Device %d: Send command failed again: %s", device->device_id, cmd);
+            internal->response_pending = false;
+            os_mutex_unlock(&internal->lock);
+            return FZ235_ERR_COMM_FAIL;
+        }
     }
 
     SYS_LOG_DBG("Device %d: Sent command: %s", device->device_id, cmd);
     os_mutex_unlock(&internal->lock);
 
-    /* 等待响应 - 独立线程会在后台读取并处理 */
+    /* 等待响应 - 独立线程会在后台读取并处理
+     * 在等待期间持续检查响应状态，避免长时间持锁导致其他线程阻塞 */
     os_time_t start_time = os_get_sys_time();
-    while (internal->response_pending && (os_get_sys_time() - start_time < timeout_ms)) {
-        os_thread_sleep(10);
+    while (1) {
+        os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
+        if (!internal->response_pending) {
+            /* 响应已收到，退出循环继续处理 */
+            break;
+        }
+        if (os_get_sys_time() - start_time >= timeout_ms) {
+            /* 超时，清除标志并退出 */
+            SYS_LOG_WRN("Device %d: Command timeout (cmd=%s)", device->device_id, cmd);
+            internal->response_pending = false;
+            os_mutex_unlock(&internal->lock);
+            return FZ235_ERR_TIMEOUT;
+        }
+        os_mutex_unlock(&internal->lock);
+        os_thread_sleep(20);  /* 短暂休眠让出 CPU，减少竞争 */
     }
 
-    os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
-    if (internal->response_pending) {
-        SYS_LOG_WRN("Device %d: Command timeout", device->device_id);
-        internal->response_pending = false;
-        os_mutex_unlock(&internal->lock);
-        return FZ235_ERR_TIMEOUT;
-    }
+    /* 此时已持有 internal->lock，response_pending 必定为 false，无需再检查 */
 
     /* 复制响应到用户缓冲区 */
     if (response && resp_size > 0) {
