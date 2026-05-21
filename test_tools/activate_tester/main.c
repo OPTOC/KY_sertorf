@@ -30,6 +30,8 @@
 #include <sys/select.h>
 #include <signal.h>
 #include <time.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 #include "test_utils.h"
 
@@ -47,6 +49,294 @@ typedef struct {
 } uart_ctx_t;
 
 static uart_ctx_t g_uart = {-1, 115200, "", 0};
+
+//==============================================================================
+// Frame Queue (thread-safe ring buffer)
+//==============================================================================
+
+#define FRAME_QUEUE_SIZE 32
+
+typedef struct {
+    uint8_t frame[1024];
+    size_t len;
+    uint8_t opcode;
+    uint8_t seq;
+    atomic_bool valid;
+} frame_item_t;
+
+static frame_item_t g_frame_queue[FRAME_QUEUE_SIZE];
+static atomic_int g_queue_head = 0;  // next to read
+static atomic_int g_queue_tail = 0;  // next to write
+static pthread_mutex_t g_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_rx_thread;
+static atomic_bool g_rx_running = ATOMIC_VAR_INIT(false);
+static int g_rx_pipe_fd[2] = {-1, -1};  // pipe to wake up main thread
+
+// Thread-safe enqueue
+static int frame_enqueue(const uint8_t *frame, size_t len, uint8_t opcode, uint8_t seq) {
+    int head = atomic_load(&g_queue_head);
+    int next = (head + 1) % FRAME_QUEUE_SIZE;
+    int tail = atomic_load(&g_queue_tail);
+
+    if (next == tail) {
+        printf(COLOR_RED "[WARN]" COLOR_RESET " Frame queue full, dropping\n");
+        return -1;
+    }
+
+    memcpy(g_frame_queue[next].frame, frame, len);
+    g_frame_queue[next].len = len;
+    g_frame_queue[next].opcode = opcode;
+    g_frame_queue[next].seq = seq;
+    atomic_store(&g_frame_queue[next].valid, true);
+
+    atomic_store(&g_queue_head, next);
+
+    // Wake up main thread via pipe
+    if (g_rx_pipe_fd[1] >= 0) {
+        uint8_t dummy = 1;
+        write(g_rx_pipe_fd[1], &dummy, 1);
+    }
+
+    return 0;
+}
+
+// Check if queue has pending frames (non-blocking)
+static int frame_queue_peek(uint8_t *opcode, uint8_t *seq, size_t *len) {
+    int tail = atomic_load(&g_queue_tail);
+    int head = atomic_load(&g_queue_head);
+    if (tail == head) return 0;
+    int idx = (tail + 1) % FRAME_QUEUE_SIZE;
+    if (!atomic_load(&g_frame_queue[idx].valid)) return 0;
+    if (opcode) *opcode = g_frame_queue[idx].opcode;
+    if (seq) *seq = g_frame_queue[idx].seq;
+    if (len) *len = g_frame_queue[idx].len;
+    return 1;
+}
+
+// Skip next frame in queue (discard it)
+static void frame_queue_skip(void) {
+    int tail = atomic_load(&g_queue_tail);
+    int head = atomic_load(&g_queue_head);
+    if (tail == head) return;
+    int idx = (tail + 1) % FRAME_QUEUE_SIZE;
+    atomic_store(&g_frame_queue[idx].valid, false);
+    atomic_store(&g_queue_tail, idx);
+}
+
+// Dequeue next frame
+static int frame_dequeue(uint8_t *frame, size_t *len, uint8_t *opcode, uint8_t *seq) {
+    int tail = atomic_load(&g_queue_tail);
+    int head = atomic_load(&g_queue_head);
+    if (tail == head) return -1;
+    int idx = (tail + 1) % FRAME_QUEUE_SIZE;
+    if (!atomic_load(&g_frame_queue[idx].valid)) return -1;
+    memcpy(frame, g_frame_queue[idx].frame, g_frame_queue[idx].len);
+    *len = g_frame_queue[idx].len;
+    if (opcode) *opcode = g_frame_queue[idx].opcode;
+    if (seq) *seq = g_frame_queue[idx].seq;
+    atomic_store(&g_frame_queue[idx].valid, false);
+    atomic_store(&g_queue_tail, idx);
+    return 0;
+}
+
+// Check if queue has pending frames
+static int frame_queue_count(void) {
+    int head = atomic_load(&g_queue_head);
+    int tail = atomic_load(&g_queue_tail);
+    int count = head - tail;
+    if (count < 0) count += FRAME_QUEUE_SIZE;
+    return count;
+}
+
+// RX thread: continuously read from UART, parse frames, enqueue
+static void* rx_thread_main(void *arg) {
+    (void)arg;
+    uint8_t buf[2048];
+    int buf_len = 0;
+
+    printf("[RX] Thread started\n");
+    fflush(stdout);
+
+    while (atomic_load(&g_rx_running)) {
+        fd_set rfds;
+        struct timeval tv;
+        int maxfd = g_uart.fd;
+
+        FD_ZERO(&rfds);
+        FD_SET(g_uart.fd, &rfds);
+
+        if (g_rx_pipe_fd[0] >= 0) {
+            FD_SET(g_rx_pipe_fd[0], &rfds);
+            if (g_rx_pipe_fd[0] > maxfd) maxfd = g_rx_pipe_fd[0];
+        }
+
+        tv.tv_sec = 0;
+        tv.tv_usec = 100000;  // 100ms - fast response to incoming data
+
+        int ret = select(maxfd + 1, &rfds, NULL, NULL, &tv);
+        if (ret < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+
+        // Check pipe (for shutdown signal)
+        if (g_rx_pipe_fd[0] >= 0 && FD_ISSET(g_rx_pipe_fd[0], &rfds)) {
+            uint8_t dummy;
+            read(g_rx_pipe_fd[0], &dummy, 1);  // drain pipe
+            // This is just a wake-up, continue
+        }
+
+        // Check UART
+        if (FD_ISSET(g_uart.fd, &rfds)) {
+            int n = read(g_uart.fd, buf + buf_len, sizeof(buf) - buf_len);
+            if (n > 0) {
+                buf_len += n;
+
+                // Try to extract complete frames from buffer
+                while (buf_len >= 6) {
+                    // Find SOF
+                    int sof = -1;
+                    for (int i = 0; i <= buf_len - 2; i++) {
+                        if (buf[i] == 0xAA && buf[i+1] == 0x55) {
+                            sof = i;
+                            break;
+                        }
+                    }
+
+                    if (sof < 0) {
+                        // No SOF found, discard all
+                        buf_len = 0;
+                        break;
+                    }
+
+                    // Discard garbage before SOF
+                    if (sof > 0) {
+                        memmove(buf, buf + sof, buf_len - sof);
+                        buf_len -= sof;
+                    }
+
+                    if (buf_len < 6) break;
+
+                    uint16_t body_len = (uint16_t)buf[2] | ((uint16_t)buf[3] << 8);
+                    size_t total_len = 6 + body_len;
+
+                    if (body_len > 1026) {
+                        // Invalid body_len, skip SOF byte
+                        memmove(buf, buf + 1, buf_len - 1);
+                        buf_len--;
+                        continue;
+                    }
+
+                    if (buf_len < (int)total_len) {
+                        // Incomplete frame, wait for more data
+                        break;
+                    }
+
+                    // Complete frame received
+                    uint8_t opcode = buf[4];
+                    uint8_t seq = buf[5];
+
+                    frame_enqueue(buf, total_len, opcode, seq);
+
+                    // Remove frame from buffer
+                    memmove(buf, buf + total_len, buf_len - total_len);
+                    buf_len -= total_len;
+                }
+            } else if (n == 0 || (n < 0 && errno == EAGAIN)) {
+                // No data, continue
+            } else {
+                // Error
+                break;
+            }
+        }
+    }
+
+    printf("[RX] Thread exiting\n");
+    fflush(stdout);
+    return NULL;
+}
+
+static int rx_thread_start(void) {
+    if (atomic_load(&g_rx_running)) return 0;
+
+    // Create pipe for wake-up
+    if (pipe(g_rx_pipe_fd) < 0) {
+        printf(COLOR_RED "[ERROR]" COLOR_RESET " pipe() failed: %s\n", strerror(errno));
+        return -1;
+    }
+
+    // Make pipe non-blocking
+    int flags = fcntl(g_rx_pipe_fd[0], F_GETFL);
+    fcntl(g_rx_pipe_fd[0], F_SETFL, flags | O_NONBLOCK);
+    flags = fcntl(g_rx_pipe_fd[1], F_GETFL);
+    fcntl(g_rx_pipe_fd[1], F_SETFL, flags | O_NONBLOCK);
+
+    atomic_store(&g_rx_running, true);
+    if (pthread_create(&g_rx_thread, NULL, rx_thread_main, NULL) != 0) {
+        printf(COLOR_RED "[ERROR]" COLOR_RESET " pthread_create failed: %s\n", strerror(errno));
+        atomic_store(&g_rx_running, false);
+        close(g_rx_pipe_fd[0]);
+        close(g_rx_pipe_fd[1]);
+        g_rx_pipe_fd[0] = g_rx_pipe_fd[1] = -1;
+        return -1;
+    }
+
+    return 0;
+}
+
+static void rx_thread_stop(void) {
+    if (!atomic_load(&g_rx_running)) return;
+
+    atomic_store(&g_rx_running, false);
+
+    // Wake up thread via pipe
+    if (g_rx_pipe_fd[1] >= 0) {
+        uint8_t dummy = 1;
+        write(g_rx_pipe_fd[1], &dummy, 1);
+    }
+
+    pthread_join(g_rx_thread, NULL);
+
+    if (g_rx_pipe_fd[0] >= 0) {
+        close(g_rx_pipe_fd[0]);
+        close(g_rx_pipe_fd[1]);
+        g_rx_pipe_fd[0] = g_rx_pipe_fd[1] = -1;
+    }
+}
+
+// Poll for a specific opcode (or any if op_want < 0).
+// Skips over unrelated frames. Returns 1 on match, 0 on timeout.
+static int poll_wait_opcode(uint8_t *frame, size_t *len, uint8_t *opcode, uint8_t *seq,
+                            int op_want, int timeout_ms) {
+    time_t deadline = time(NULL) + (timeout_ms / 1000);
+
+    while (1) {
+        // First, drain any already-queued frames
+        while (frame_dequeue(frame, len, opcode, seq) == 0) {
+            if (op_want < 0 || *opcode == (uint8_t)op_want) return 1;
+            // Skip unrelated frame
+        }
+
+        int remaining = (int)(deadline - time(NULL)) * 1000;
+        if (remaining <= 0) return 0;
+
+        fd_set rfds;
+        struct timeval tv;
+        FD_ZERO(&rfds);
+        if (g_rx_pipe_fd[0] >= 0) FD_SET(g_rx_pipe_fd[0], &rfds);
+
+        tv.tv_sec = remaining / 1000;
+        tv.tv_usec = (remaining % 1000) * 1000;
+
+        int ret = select(g_rx_pipe_fd[0] + 1, &rfds, NULL, NULL, &tv);
+        if (ret > 0 && g_rx_pipe_fd[0] >= 0 && FD_ISSET(g_rx_pipe_fd[0], &rfds)) {
+            uint8_t dummy;
+            while (read(g_rx_pipe_fd[0], &dummy, 1) > 0) { }
+        } else {
+            return 0;  // timeout
+        }
+    }
+}
 
 //==============================================================================
 // Protocol Constants (from activator_proto.h)
@@ -202,7 +492,7 @@ static int uart_open(const char *port, int baud) {
     tty.c_lflag = 0;
     tty.c_oflag = 0;
     tty.c_cc[VMIN] = 0;
-    tty.c_cc[VTIME] = 10;  // 1 second timeout
+    tty.c_cc[VTIME] = 0;  // Non-blocking, RX thread handles reading
 
     tty.c_iflag &= ~(IXON | IXOFF | IXANY);
     tty.c_cflag |= (CLOCAL | CREAD);
@@ -221,11 +511,15 @@ static int uart_open(const char *port, int baud) {
     // Flush buffers
     tcflush(g_uart.fd, TCIOFLUSH);
 
-    printf(COLOR_GREEN "[OK]" COLOR_RESET " Opened %s @ %d baud\n", port, baud);
+    // Start RX thread
+    rx_thread_start();
+
+    printf(COLOR_GREEN "[OK]" COLOR_RESET " Opened %s @ %d baud (RX thread running)\n", port, baud);
     return 0;
 }
 
 static void uart_close(void) {
+    rx_thread_stop();
     if (g_uart.fd >= 0) {
         close(g_uart.fd);
         g_uart.fd = -1;
@@ -243,63 +537,7 @@ static int uart_write(const uint8_t *data, size_t len) {
     return n;
 }
 
-static int uart_read_timeout(uint8_t *buf, size_t max_len, int timeout_ms) {
-    if (g_uart.fd < 0) return -1;
-
-    fd_set rfds;
-    struct timeval tv;
-
-    FD_ZERO(&rfds);
-    FD_SET(g_uart.fd, &rfds);
-
-    tv.tv_sec = timeout_ms / 1000;
-    tv.tv_usec = (timeout_ms % 1000) * 1000;
-
-    int ret = select(g_uart.fd + 1, &rfds, NULL, NULL, &tv);
-    if (ret <= 0) {
-        if (ret < 0) printf("[DEBUG] select error: %s\n", strerror(errno));
-        return 0;  // Timeout or error
-    }
-
-    ret = read(g_uart.fd, buf, max_len);
-    if (ret < 0 && errno != EAGAIN) {
-        printf("[DEBUG] read error: %s\n", strerror(errno));
-        return -1;
-    }
-    printf("[DEBUG] read() returned %d bytes\n", ret);
-    return ret;
-}
-
-static int uart_read_frame(uint8_t *buf, size_t max_len, int timeout_ms) {
-    int total = 0;
-    uint8_t tmp[256];
-    int n;
-
-    // Read until we get a complete frame or timeout
-    time_t start = time(NULL);
-    while (total < (int)max_len) {
-        if (timeout_ms > 0 && (time(NULL) - start) * 1000 > timeout_ms) break;
-
-        n = uart_read_timeout(tmp, sizeof(tmp), 100);
-        if (n <= 0) {
-            if (total > 0) break;  // Got some data, return it
-            continue;
-        }
-
-        if (total + n > (int)max_len) n = max_len - total;
-        memcpy(buf + total, tmp, n);
-        total += n;
-
-        // Check if we have at least 8 bytes and a valid SOF
-        if (total >= 8 && buf[0] == 0xAA && buf[1] == 0x55) {
-            uint16_t body_len = buf[2] | ((uint16_t)buf[3] << 8);
-            size_t expected = 6 + body_len;
-            if (total >= (int)expected) break;  // Got complete frame
-        }
-    }
-
-    return total;
-}
+// poll_frame is defined above, no longer need uart_read_timeout/uart_read_frame
 
 //==============================================================================
 // Protocol Handlers
@@ -458,30 +696,22 @@ static int cmd_hello(void) {
 
     uart_write(frame, len);
 
-    // Wait for response
+    // Wait for HELLO_ACK
     uint8_t rx[256];
-    int n = uart_read_frame(rx, sizeof(rx), 2000);
-    if (n > 0) {
-        printf("  RX (%d bytes): ", n);
-        for (int i = 0; i < n && i < 32; i++) printf("%02X ", rx[i]);
-        printf("\n");
+    size_t rx_len;
+    uint8_t opcode, seq;
 
-        uint8_t opcode, seq;
-        uint8_t payload[256];
-        size_t p_len = 0;
-
-        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) > 0) {
-            printf("  OPCODE: 0x%02X, SEQ: %u\n", opcode, seq);
-            if (opcode == OP_HELLO_ACK) {
-                handle_hello_ack(seq, payload, p_len);
-            } else {
-                printf(COLOR_YELLOW "  [UNEXPECTED] Expected HELLO_ACK\n" COLOR_RESET);
-            }
-        }
-    } else {
-        printf(COLOR_YELLOW "  [TIMEOUT] No response\n" COLOR_RESET);
+    if (poll_wait_opcode(rx, &rx_len, &opcode, &seq, OP_HELLO_ACK, 2000) != 1) {
+        printf(COLOR_YELLOW "  [TIMEOUT] No HELLO_ACK received\n" COLOR_RESET);
+        return 0;
     }
 
+    printf("  RX (%zu bytes): OPCODE=0x%02X SEQ=%u\n", rx_len, opcode, seq);
+    printf("  Raw: ");
+    for (size_t i = 0; i < rx_len && i < 32; i++) printf("%02X ", rx[i]);
+    printf("\n");
+
+    handle_hello_ack(seq, &rx[6], rx_len - 8);
     return 0;
 }
 
@@ -510,30 +740,18 @@ static int cmd_start(int quota) {
 
     uart_write(frame, len);
 
-    // Wait for response
+    // Wait for START_ACK
     uint8_t rx[256];
-    int n = uart_read_frame(rx, sizeof(rx), 2000);
-    if (n > 0) {
-        printf("  RX (%d bytes): ", n);
-        for (int i = 0; i < n && i < 32; i++) printf("%02X ", rx[i]);
-        printf("\n");
+    size_t rx_len;
+    uint8_t opcode, seq;
 
-        uint8_t opcode, seq;
-        uint8_t payload_r[64];
-        size_t p_len = 0;
-
-        if (parse_frame(rx, n, &opcode, &seq, payload_r, &p_len) > 0) {
-            printf("  OPCODE: 0x%02X, SEQ: %u\n", opcode, seq);
-            if (opcode == OP_START_ACK) {
-                handle_start_ack(seq, payload_r, p_len);
-            } else {
-                printf(COLOR_YELLOW "  [UNEXPECTED] Expected START_ACK\n" COLOR_RESET);
-            }
-        }
-    } else {
-        printf(COLOR_YELLOW "  [TIMEOUT] No response\n" COLOR_RESET);
+    if (poll_wait_opcode(rx, &rx_len, &opcode, &seq, OP_START_ACK, 2000) != 1) {
+        printf(COLOR_YELLOW "  [TIMEOUT] No START_ACK received\n" COLOR_RESET);
+        return 0;
     }
 
+    printf("  RX (%zu bytes): OPCODE=0x%02X SEQ=%u\n", rx_len, opcode, seq);
+    handle_start_ack(seq, &rx[6], rx_len - 8);
     return 0;
 }
 
@@ -550,30 +768,18 @@ static int cmd_stop(void) {
 
     uart_write(frame, len);
 
-    // Wait for response
+    // Wait for STOP_ACK
     uint8_t rx[256];
-    int n = uart_read_frame(rx, sizeof(rx), 2000);
-    if (n > 0) {
-        printf("  RX (%d bytes): ", n);
-        for (int i = 0; i < n && i < 32; i++) printf("%02X ", rx[i]);
-        printf("\n");
+    size_t rx_len;
+    uint8_t opcode, seq;
 
-        uint8_t opcode, seq;
-        uint8_t payload[64];
-        size_t p_len = 0;
-
-        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) > 0) {
-            printf("  OPCODE: 0x%02X, SEQ: %u\n", opcode, seq);
-            if (opcode == OP_STOP_ACK) {
-                handle_stop_ack(seq, payload, p_len);
-            } else {
-                printf(COLOR_YELLOW "  [UNEXPECTED] Expected STOP_ACK\n" COLOR_RESET);
-            }
-        }
-    } else {
-        printf(COLOR_YELLOW "  [TIMEOUT] No response\n" COLOR_RESET);
+    if (poll_wait_opcode(rx, &rx_len, &opcode, &seq, OP_STOP_ACK, 2000) != 1) {
+        printf(COLOR_YELLOW "  [TIMEOUT] No STOP_ACK received\n" COLOR_RESET);
+        return 0;
     }
 
+    printf("  RX (%zu bytes): OPCODE=0x%02X SEQ=%u\n", rx_len, opcode, seq);
+    handle_stop_ack(seq, &rx[6], rx_len - 8);
     return 0;
 }
 
@@ -721,71 +927,52 @@ static int cmd_recv(int timeout_ms) {
 
     printf("\n>> Waiting for ACTIVATION (timeout=%d ms)...\n", timeout_ms);
 
-    time_t start = time(NULL);
-    int remaining = timeout_ms;
+    printf("\n>> Waiting for ACTIVATION (timeout=%d ms)...\n", timeout_ms);
 
-    while (1) {
-        uint8_t rx[1024];
-        int n = uart_read_frame(rx, sizeof(rx), remaining);
-        if (n <= 0) {
-            printf(COLOR_YELLOW "  [TIMEOUT] No ACTIVATION received\n" COLOR_RESET);
-            return -1;
-        }
+    uint8_t rx[1024];
+    size_t rx_len;
+    uint8_t opcode, seq;
 
-        printf("  RX (%d bytes): ", n);
-        for (int i = 0; i < n && i < 32; i++) printf("%02X ", rx[i]);
-        if (n > 32) printf("...");
-        printf("\n");
-
-        uint8_t opcode, seq;
-        uint8_t payload[1024];
-        size_t p_len = 0;
-
-        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) <= 0) {
-            printf(COLOR_YELLOW "  [SKIP] Frame parse failed, continue waiting...\n" COLOR_RESET);
-        } else if (opcode != OP_ACTIVATION) {
-            printf(COLOR_YELLOW "  [SKIP] Got opcode=0x%02X (not ACTIVATION), continue waiting...\n" COLOR_RESET,
-                   opcode);
-        } else {
-            // Got ACTIVATION
-            payload[p_len] = '\0';
-            printf("  ACTIVATION received (seq=%u, %zu bytes)\n", seq, p_len);
-            printf("  Payload: %s\n", (char *)payload);
-
-            uint8_t mac[6];
-            if (extract_deviceid_from_json((char *)payload, mac) < 0) {
-                printf(COLOR_RED "  [ERROR] Cannot parse deviceId from payload\n" COLOR_RESET);
-                return -1;
-            }
-
-            printf("  Device MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
-                   mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-
-            memcpy(g_last_mac, mac, 6);
-            g_last_mac_set = 1;
-
-            uint8_t ack_payload[8] = {mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ACK_ACCEPTED, 0};
-            uint8_t frame[32];
-            int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 8);
-            if (len < 0) return -1;
-
-            printf("  TX ACTIVATION_ACK: ");
-            for (int i = 0; i < len; i++) printf("%02X ", frame[i]);
-            printf("\n");
-
-            uart_write(frame, len);
-            g_activated_count++;
-            printf("  Activated count: %lu\n", (unsigned long)g_activated_count);
-            return 0;
-        }
-
-        // Update remaining time
-        remaining = timeout_ms - (int)((time(NULL) - start) * 1000);
-        if (remaining <= 0) {
-            printf(COLOR_YELLOW "  [TIMEOUT] No ACTIVATION received\n" COLOR_RESET);
-            return -1;
-        }
+    if (poll_wait_opcode(rx, &rx_len, &opcode, &seq, OP_ACTIVATION, timeout_ms) != 1) {
+        printf(COLOR_YELLOW "  [TIMEOUT] No ACTIVATION received\n" COLOR_RESET);
+        return -1;
     }
+
+    printf("  RX: OPCODE=0x%02X SEQ=%u (%zu bytes)\n", opcode, seq, rx_len);
+
+    // Got ACTIVATION
+    size_t payload_len = rx_len - 8;
+    if (payload_len > sizeof(rx)) payload_len = sizeof(rx);
+    uint8_t *payload = &rx[6];
+    payload[payload_len] = '\0';
+    printf("  ACTIVATION (seq=%u, %zu bytes)\n", seq, payload_len);
+    printf("  Payload: %s\n", (char *)payload);
+
+    uint8_t mac[6];
+    if (extract_deviceid_from_json((char *)payload, mac) < 0) {
+        printf(COLOR_RED "  [ERROR] Cannot parse deviceId from payload\n" COLOR_RESET);
+        return -1;
+    }
+
+    printf("  Device MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+
+    memcpy(g_last_mac, mac, 6);
+    g_last_mac_set = 1;
+
+    uint8_t ack_payload[8] = {mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ACK_ACCEPTED, 0};
+    uint8_t frame[32];
+    int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 8);
+    if (len < 0) return -1;
+
+    printf("  TX ACTIVATION_ACK: ");
+    for (int i = 0; i < len; i++) printf("%02X ", frame[i]);
+    printf("\n");
+
+    uart_write(frame, len);
+    g_activated_count++;
+    printf("  Activated count: %lu\n", (unsigned long)g_activated_count);
+    return 0;
 }
 
 static void cmd_auto_loop(void) {
@@ -809,20 +996,14 @@ static void cmd_auto_loop(void) {
 
     while (1) {
         uint8_t rx[1024];
-        int n = uart_read_frame(rx, sizeof(rx), 3000);
-        if (n <= 0) {
-            // Timeout - ESP32 might be in idle or disconnected
-            continue;
-        }
-
+        size_t rx_len;
         uint8_t opcode, seq;
-        uint8_t payload[1024];
-        size_t p_len = 0;
 
-        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) <= 0) {
-            printf("[SKIP] Frame parse failed\n");
+        if (poll_wait_opcode(rx, &rx_len, &opcode, &seq, OP_ACTIVATION, 5000) != 1) {
             continue;
         }
+
+        printf("RX: OPCODE=0x%02X SEQ=%u\n", opcode, seq);
 
         if (opcode == OP_HEARTBEAT) {
             printf("[%u] HEARTBEAT\n", loop_count);
@@ -830,6 +1011,8 @@ static void cmd_auto_loop(void) {
         }
 
         if (opcode == OP_ACTIVATION) {
+            size_t p_len = rx_len - 8;
+            uint8_t *payload = &rx[6];
             payload[p_len] = '\0';
             loop_count++;
 
@@ -848,35 +1031,19 @@ static void cmd_auto_loop(void) {
             int len = build_frame(frame, sizeof(frame), OP_ACTIVATION_ACK, 0x00, ack_payload, 8);
             uart_write(frame, len);
 
-            // Wait for ACTIVATION_SUCCESS
             printf("ACK sent, waiting for SUCCESS...\n");
 
-            time_t start = time(NULL);
-            while (time(NULL) - start < 5) {
-                uint8_t rx2[1024];
-                int m = uart_read_frame(rx2, sizeof(rx2), 2000);
-                if (m <= 0) break;
+            uint8_t rx2[1024];
+            size_t rx2_len;
+            uint8_t op2, seq2;
 
-                uint8_t op2, seq2;
-                uint8_t pld2[1024];
-                size_t pl2 = 0;
-                if (parse_frame(rx2, m, &op2, &seq2, pld2, &pl2) > 0) {
-                    if (op2 == OP_ACTIVATION_SUCCESS) {
-                        pld2[pl2] = '\0';
-                        printf(COLOR_GREEN "[%u] SUCCESS" COLOR_RESET " confirmed  ",
-                               loop_count);
-                        printf("MAC=%02X:%02X:%02X:%02X:%02X:%02X  ",
-                               mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-                        g_activated_count++;
-                        printf("total=%lu\n", (unsigned long)g_activated_count);
-                        break;
-                    } else if (op2 == OP_HEARTBEAT) {
-                        continue;
-                    }
-                }
+            if (poll_wait_opcode(rx2, &rx2_len, &op2, &seq2, OP_ACTIVATION_SUCCESS, 5000) == 1) {
+                printf(COLOR_GREEN "[%u] SUCCESS" COLOR_RESET " MAC=%02X:%02X:%02X:%02X:%02X:%02X  total=%lu\n",
+                       loop_count, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+                       (unsigned long)g_activated_count + 1);
+                g_activated_count++;
             }
 
-            // Periodic stats
             if (time(NULL) - last_print >= 10) {
                 printf(COLOR_CYAN "--- Stats: total=%lu ---\n" COLOR_RESET,
                        (unsigned long)g_activated_count);
@@ -884,8 +1051,6 @@ static void cmd_auto_loop(void) {
             }
             continue;
         }
-
-        printf("[SKIP] opcode=0x%02X\n", opcode);
     }
 }
 
@@ -1232,29 +1397,25 @@ static void run_interactive(void) {
                 printf("Monitoring... Press Ctrl+C to stop\n");
                 while (1) {
                     uint8_t rx[1024];
-                    int n = uart_read_timeout(rx, sizeof(rx), 1000);
-                    if (n > 0) {
-                        printf("\n[%ld] RX (%d bytes): ", (long)time(NULL), n);
-                        for (int i = 0; i < n && i < 64; i++) printf("%02X ", rx[i]);
-                        if (n > 64) printf("...");
-                        printf("\n");
+                    size_t rx_len;
+                    uint8_t opcode, seq;
 
-                        uint8_t opcode, seq;
-                        uint8_t payload[256];
-                        size_t p_len = 0;
-                        if (parse_frame(rx, n, &opcode, &seq, payload, &p_len) > 0) {
-                            printf("    OPCODE=0x%02X SEQ=%u payload_len=%zu\n", opcode, seq, p_len);
-                            printf("    Raw payload: ");
-                            for (size_t i = 0; i < p_len && i < 32; i++) {
-                                if (payload[i] >= 0x20 && payload[i] < 0x7F) {
-                                    putchar(payload[i]);
-                                } else {
-                                    printf("[%02X]", payload[i]);
-                                }
-                            }
-                            printf("\n");
+                    if (poll_wait_opcode(rx, &rx_len, &opcode, &seq, -1, 1000) != 1) continue;
+
+                    printf("\n[%ld] RX (%zu bytes): OPCODE=0x%02X SEQ=%u\n",
+                           (long)time(NULL), rx_len, opcode, seq);
+
+                    size_t p_len = rx_len - 8;
+                    uint8_t *payload = &rx[6];
+                    printf("    Raw payload: ");
+                    for (size_t i = 0; i < p_len && i < 32; i++) {
+                        if (payload[i] >= 0x20 && payload[i] < 0x7F) {
+                            putchar(payload[i]);
+                        } else {
+                            printf("[%02X]", payload[i]);
                         }
                     }
+                    printf("\n");
                 }
             }
 
