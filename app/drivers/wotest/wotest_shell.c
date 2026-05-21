@@ -212,6 +212,85 @@ static int _cmd_show_calib(sh_t *sh_hdl, int argc, char *argv[])
 }
 
 /**
+ * @brief 开启 ESC 负载命令
+ */
+static int _cmd_esc_load_on(sh_t *sh_hdl, int argc, char *argv[])
+{
+    (void)sh_hdl;
+    (void)argc;
+    (void)argv;
+    int ret = wotest_esc_load_on();
+    if (ret == WOTEST_OK) {
+        sh_echo(sh_hdl, "ESC load enabled\r\n");
+    } else {
+        sh_echo(sh_hdl, "Failed to enable ESC load: %d\r\n", ret);
+    }
+    return 0;
+}
+
+/**
+ * @brief 关闭 ESC 负载命令
+ */
+static int _cmd_esc_load_off(sh_t *sh_hdl, int argc, char *argv[])
+{
+    (void)sh_hdl;
+    (void)argc;
+    (void)argv;
+    int ret = wotest_esc_load_off();
+    if (ret == WOTEST_OK) {
+        sh_echo(sh_hdl, "ESC load disabled\r\n");
+    } else {
+        sh_echo(sh_hdl, "Failed to disable ESC load: %d\r\n", ret);
+    }
+    return 0;
+}
+
+/**
+ * @brief 设置 ESC 负载电流命令
+ */
+static int _cmd_esc_load_current(sh_t *sh_hdl, int argc, char *argv[])
+{
+    if (argc < 1) {
+        sh_echo(sh_hdl, "Usage: wotest esc-current <A>\r\n");
+        return 0;
+    }
+
+    float current = atof(argv[0]);
+    int ret = wotest_set_esc_load_current(current);
+    if (ret == WOTEST_OK) {
+        sh_echo(sh_hdl, "ESC load current set to %.2fA\r\n", current);
+    } else {
+        sh_echo(sh_hdl, "Failed to set ESC load current: %d\r\n", ret);
+    }
+    return 0;
+}
+
+/**
+ * @brief 工厂测试状态命令
+ */
+static int _cmd_factory_status(sh_t *sh_hdl, int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    const wotest_factory_state_t *state = wotest_factory_get_state();
+    if (!state) {
+        sh_echo(sh_hdl, "Factory test not initialized\r\n");
+        return 0;
+    }
+
+    sh_echo(sh_hdl, "\r\n=== WOTEST Factory Test Status ===\r\n");
+    sh_echo(sh_hdl, "Phase: %s\r\n", wotest_factory_phase_to_string(state->phase));
+    sh_echo(sh_hdl, "Static Passed: %d/6\r\n", state->static_pass_count);
+    sh_echo(sh_hdl, "Dynamic Passed: %d/6\r\n", state->dynamic_pass_count);
+    sh_echo(sh_hdl, "Current Item: %d\r\n", state->current_item);
+    sh_echo(sh_hdl, "Last Error Code: 0x%02X\r\n", state->last_error_code);
+    sh_echo(sh_hdl, "ESC Load was: %s\r\n",
+             state->esc_load_was_on ? "ON" : "OFF");
+    sh_echo(sh_hdl, "=================================\r\n");
+    return 0;
+}
+
+/**
  * @brief 更新状态命令
  */
 static int _cmd_update(sh_t *sh_hdl, int argc, char *argv[])
@@ -240,6 +319,10 @@ SH_DEF_SUB_CMD(
     SH_SETUP_CMD("set-load", "Set load current <servo> <fc>", _cmd_set_load, NULL),
     SH_SETUP_CMD("calib", "Set calibration <voltage_ratio> <current_gain>", _cmd_calib, NULL),
     SH_SETUP_CMD("show-calib", "Show calibration", _cmd_show_calib, NULL),
+    SH_SETUP_CMD("esc-on", "Enable ESC load", _cmd_esc_load_on, NULL),
+    SH_SETUP_CMD("esc-off", "Disable ESC load", _cmd_esc_load_off, NULL),
+    SH_SETUP_CMD("esc-current", "Set ESC load current <A>", _cmd_esc_load_current, NULL),
+    SH_SETUP_CMD("factory-status", "Show factory test status", _cmd_factory_status, NULL),
 );
 
 SH_DEF_CMD(

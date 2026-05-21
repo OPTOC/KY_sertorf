@@ -46,9 +46,10 @@ static cfg_app_t const s_cfg_app_default = {
 
     .wotest_reference = {
         /* 静态测试参考值（未开启负载） */
-        .reference = {12.0f, 1.0f, 5.0f, 0.5f, 12.0f, 2.0f},
+        .reference = {5.0f, 0.5f, 12.0f, 1.0f, 12.0f, 2.0f},
         /* 动态测试参考值（开启负载后，通常电压略低） */
-        .dynamic_reference = {11.5f, 1.0f, 4.8f, 0.5f, 11.5f, 2.0f}
+        .dynamic_reference = {4.8f, 0.5f, 11.5f, 1.0f, 11.5f, 2.0f},
+        .esc_load_current = 2.0f,
     },
     /* 功能模块开关 */
     .capacity = {

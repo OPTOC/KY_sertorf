@@ -89,7 +89,7 @@ void work_app_main(void *arg)
     /* WOTEST 工厂测试模块 */
     // wotest_init();
     // wotest_shell_register();
-    // wotest_init();
+    wotest_init();
 
     fz235_shell_register();
     ads1115_shell_register();

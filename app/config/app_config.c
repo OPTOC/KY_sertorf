@@ -655,3 +655,15 @@ int app_cfg_set_wotest_dynamic_reference(const float reference[6])
     SYS_LOG_INF("wotest dynamic reference saved");
     return 0;
 }
+
+int app_cfg_set_wotest_esc_load_current(float current)
+{
+    if (current < 0.0f || current > 20.0f) {
+        SYS_LOG_WRN("invalid esc_load_current: %.2f", current);
+        return -1;
+    }
+    s_cfg_app.wotest_reference.esc_load_current = current;
+    app_cfg_do_save(0);
+    SYS_LOG_INF("wotest esc_load_current saved: %.2fA", current);
+    return 0;
+}

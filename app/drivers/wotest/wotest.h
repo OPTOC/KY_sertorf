@@ -27,18 +27,23 @@ extern "C" {
  * 常量定义
  * ============================================================================ */
 
-/* FZ235 设备独立启用开关（可分别控制舵机和飞控FZ235） */
+/* FZ235 设备独立启用开关（可分别控制舵机、飞控、ESC FZ235） */
 #ifndef WOTEST_ENABLE_FZ235_SERVO
-#define WOTEST_ENABLE_FZ235_SERVO    1    /* 舵机供电FZ235，默认启用 */
+#define WOTEST_ENABLE_FZ235_SERVO    1    /* 舵机供电 FZ235，默认启用 */
 #endif
 
 #ifndef WOTEST_ENABLE_FZ235_FC
-#define WOTEST_ENABLE_FZ235_FC       1    /* 飞控供电FZ235，默认启用 */
+#define WOTEST_ENABLE_FZ235_FC       1    /* 飞控供电 FZ235，默认启用 */
 #endif
 
-/* 设备 ID */
-#define WOTEST_FZ235_SERVO_ID      0       /* 舵机供电 FZ235 设备 ID */
-#define WOTEST_FZ235_FC_ID         1       /* 飞控供电 FZ235 设备 ID */
+#ifndef WOTEST_ENABLE_FZ235_ESC
+#define WOTEST_ENABLE_FZ235_ESC     1    /* ESC 负载 FZ235，默认启用 */
+#endif
+
+/* 设备 ID（按 demand: ESC=UART1, SERVO=UART2, FC=UART3） */
+#define WOTEST_FZ235_ESC_ID      2    /* ESC (FZ235 #2, UART1) */
+#define WOTEST_FZ235_SERVO_ID    0    /* 舵机供电 (FZ235 #0, UART2) */
+#define WOTEST_FZ235_FC_ID       1    /* 飞控供电 (FZ235 #1, UART3) */
 #define WOTEST_ADS1115_ID          0       /* ADS1115 设备 ID */
 
 /* 错误码定义 */
@@ -60,6 +65,7 @@ extern "C" {
 /* 默认负载电流 */
 #define WOTEST_DEFAULT_SERVO_LOAD_CURRENT  1.0f    /* 舵机负载电流 (A) */
 #define WOTEST_DEFAULT_FC_LOAD_CURRENT     0.5f    /* 飞控负载电流 (A) */
+#define WOTEST_DEFAULT_ESC_LOAD_CURRENT   1.0f    /* ESC 负载电流 (A) */
 
 /* 容差设置 */
 #define WOTEST_VOLTAGE_TOLERANCE_ABS       0.5f    /* 电压容差 ±0.5V */
@@ -252,6 +258,37 @@ void wotest_send_static_reference(void);
  * @brief 发送动态参考值到屏幕
  */
 void wotest_send_dynamic_reference(void);
+
+/**
+ * @brief 开启 ESC 负载（启动数据上传 + 开启负载）
+ * @return 0=成功, <0=失败
+ */
+int wotest_esc_load_on(void);
+
+/**
+ * @brief 关闭 ESC 负载
+ * @return 0=成功, <0=失败
+ */
+int wotest_esc_load_off(void);
+
+/**
+ * @brief 设置 ESC 负载电流
+ * @param current 电流值 (A)
+ * @return 0=成功, <0=失败
+ */
+int wotest_set_esc_load_current(float current);
+
+/**
+ * @brief 启动 ESC 设备（开启数据上传）
+ * @return 0=成功, <0=失败
+ */
+int wotest_load_esc_start(void);
+
+/**
+ * @brief 停止 ESC 设备（关闭数据上传）
+ * @return 0=成功, <0=失败
+ */
+int wotest_load_esc_stop(void);
 
 /* ============================================================================
  * 工厂测试 API (引用 wotest_factory.h)

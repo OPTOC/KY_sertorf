@@ -28,33 +28,36 @@ extern "C" {
 
 /* 测试阶段定义 */
 typedef enum {
-    WOTEST_FACTORY_PHASE_IDLE = 0,      /* 空闲状态 */
-    WOTEST_FACTORY_PHASE_STATIC_TEST,   /* 静态测试中 */
-    WOTEST_FACTORY_PHASE_DYNAMIC_TEST,  /* 动态测试中 */
-    WOTEST_FACTORY_PHASE_COMPLETED,     /* 测试完成 */
-    WOTEST_FACTORY_PHASE_ERROR,         /* 测试失败 */
+    WOTEST_FACTORY_PHASE_IDLE = 0,          /* 空闲状态 */
+    WOTEST_FACTORY_PHASE_STATIC_TEST,       /* 静态测试中 */
+    WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1,    /* 动态测试阶段1（ESC负载） */
+    WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2,    /* 动态测试阶段2（FC+舵机负载） */
+    WOTEST_FACTORY_PHASE_COMPLETED,          /* 测试完成 */
+    WOTEST_FACTORY_PHASE_ERROR,              /* 测试失败 */
 } wotest_factory_phase_t;
 
 /* 测试结果码 */
 typedef enum {
-    WOTEST_RESULT_IDLE          = 0x00,   /* 空闲/无测试 */
-    WOTEST_RESULT_STATIC_PASS   = 0x01,   /* 静态测试通过 */
-    WOTEST_RESULT_DYNAMIC_PASS  = 0x02,   /* 动态测试通过 */
-    WOTEST_RESULT_ALL_PASS      = 0x03,   /* 全部通过 */
+    WOTEST_RESULT_IDLE            = 0x00,   /* 空闲/无测试 */
+    WOTEST_RESULT_STATIC_PASS     = 0x01,   /* 静态测试通过 */
+    WOTEST_RESULT_DYN1_PASS       = 0x02,   /* 动态阶段1（ESC）通过 */
+    WOTEST_RESULT_DYN2_PASS       = 0x03,   /* 动态阶段2（FC/SER）通过 */
+    WOTEST_RESULT_ALL_PASS        = 0x04,   /* 全部通过 */
     /* 静态测试失败码（0x10-0x15） */
-    WOTEST_RESULT_STATIC_FAIL_FC_VOLTAGE   = 0x10,  /* 静态-飞控电压失败 */
-    WOTEST_RESULT_STATIC_FAIL_FC_CURRENT   = 0x11,  /* 静态-飞控电流失败 */
+    WOTEST_RESULT_STATIC_FAIL_FC_VOLTAGE    = 0x10,  /* 静态-飞控电压失败 */
+    WOTEST_RESULT_STATIC_FAIL_FC_CURRENT    = 0x11,  /* 静态-飞控电流失败 */
     WOTEST_RESULT_STATIC_FAIL_SERVO_VOLTAGE = 0x12, /* 静态-舵机电压失败 */
     WOTEST_RESULT_STATIC_FAIL_SERVO_CURRENT = 0x13, /* 静态-舵机电流失败 */
-    WOTEST_RESULT_STATIC_FAIL_TOTAL_VOLTAGE = 0x14, /* 静态-总电压失败 */
-    WOTEST_RESULT_STATIC_FAIL_TOTAL_CURRENT = 0x15, /* 静态-总电流失败 */
-    /* 动态测试失败码（0x20-0x25） */
-    WOTEST_RESULT_DYNAMIC_FAIL_FC_VOLTAGE   = 0x20, /* 动态-飞控电压失败 */
-    WOTEST_RESULT_DYNAMIC_FAIL_FC_CURRENT   = 0x21, /* 动态-飞控电流失败 */
-    WOTEST_RESULT_DYNAMIC_FAIL_SERVO_VOLTAGE = 0x22,/* 动态-舵机电压失败 */
-    WOTEST_RESULT_DYNAMIC_FAIL_SERVO_CURRENT = 0x23,/* 动态-舵机电流失败 */
-    WOTEST_RESULT_DYNAMIC_FAIL_TOTAL_VOLTAGE = 0x24,/* 动态-总电压失败 */
-    WOTEST_RESULT_DYNAMIC_FAIL_TOTAL_CURRENT = 0x25,/* 动态-总电流失败 */
+    WOTEST_RESULT_STATIC_FAIL_TOTAL_VOLTAGE  = 0x14, /* 静态-总电压失败 */
+    WOTEST_RESULT_STATIC_FAIL_TOTAL_CURRENT  = 0x15, /* 静态-总电流失败 */
+    /* 动态阶段1失败码（0x20-0x21） */
+    WOTEST_RESULT_DYN1_FAIL_TOTAL_VOLTAGE   = 0x20,  /* 动态阶段1-总电压失败 */
+    WOTEST_RESULT_DYN1_FAIL_TOTAL_CURRENT   = 0x21,  /* 动态阶段1-总电流失败 */
+    /* 动态阶段2失败码（0x30-0x33） */
+    WOTEST_RESULT_DYN2_FAIL_FC_VOLTAGE     = 0x30,  /* 动态阶段2-飞控电压失败 */
+    WOTEST_RESULT_DYN2_FAIL_FC_CURRENT     = 0x31,  /* 动态阶段2-飞控电流失败 */
+    WOTEST_RESULT_DYN2_FAIL_SERVO_VOLTAGE  = 0x32,  /* 动态阶段2-舵机电压失败 */
+    WOTEST_RESULT_DYN2_FAIL_SERVO_CURRENT  = 0x33,  /* 动态阶段2-舵机电流失败 */
 } wotest_factory_result_t;
 
 /* 测试项索引 */
@@ -85,13 +88,16 @@ typedef struct {
     wotest_factory_phase_t phase;       /* 当前测试阶段 */
     uint8_t static_pass_count;          /* 静态测试通过项数 (0-6) */
     uint8_t dynamic_pass_count;         /* 动态测试通过项数 (0-6) */
-    uint8_t current_item;               /* 当前测试项索引 */
+    uint8_t current_item;               /* 当前测试项索引 (0-5) */
     uint32_t item_start_time;           /* 当前项开始时间 (ms) */
     uint16_t send_count;                /* 发送计数器 */
-    bool load_was_enabled;              /* 测试前负载状态 */
-    uint8_t last_error_code;            /* 最后错误码 */
     uint8_t sample_count;               /* 当前项采样计数 */
     bool item_passed;                   /* 当前项是否通过 */
+    uint8_t last_error_code;            /* 最后错误码 */
+    /* 负载原始状态（测试结束后恢复） */
+    bool esc_load_was_on;
+    bool servo_load_was_on;
+    bool fc_load_was_on;
 } wotest_factory_state_t;
 
 /**
@@ -102,6 +108,7 @@ typedef struct {
     float dynamic_reference[WOTEST_TEST_ITEM_COUNT];  /* 动态参考值 */
     float voltage_tolerance;         /* 电压容差 (V) */
     float current_tolerance_pct;     /* 电流容差百分比 */
+    float esc_load_current;           /* ESC 负载电流 (A) */
 } wotest_factory_config_t;
 
 /* ============================================================================
@@ -206,6 +213,19 @@ const char* wotest_factory_phase_to_string(wotest_factory_phase_t phase);
  * @return 字符串描述
  */
 const char* wotest_factory_result_to_string(uint8_t result);
+
+/**
+ * @brief 设置 ESC 负载电流
+ * @param current 电流值 (A)
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_esc_load_current(float current);
+
+/**
+ * @brief 获取 ESC 负载电流
+ * @return ESC 负载电流值 (A)
+ */
+float wotest_factory_get_esc_load_current(void);
 
 #ifdef __cplusplus
 }

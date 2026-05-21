@@ -27,8 +27,8 @@ extern "C" {
 /* 串口配置 */
 #define UART_SCREEN_UART_NUM        2
 #define UART_SCREEN_BAUDRATE        115200
-#define UART_SCREEN_TX_PIN          13
-#define UART_SCREEN_RX_PIN          14
+#define UART_SCREEN_TX_PIN          9
+#define UART_SCREEN_RX_PIN          10
 #define UART_SCREEN_BUFFER_SIZE     512
 #define UART_SCREEN_FRAME_MS        10
 

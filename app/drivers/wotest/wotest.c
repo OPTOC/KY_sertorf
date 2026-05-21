@@ -36,6 +36,9 @@ static fz235_device_t *s_fz235_servo = NULL;
 #if WOTEST_ENABLE_FZ235_FC
 static fz235_device_t *s_fz235_fc = NULL;
 #endif
+#if WOTEST_ENABLE_FZ235_ESC
+static fz235_device_t *s_fz235_esc = NULL;
+#endif
 static ads1115_device_t *s_ads1115 = NULL;
 
 static float curr_offset_comp = 0.15;
@@ -338,8 +341,27 @@ static void _fz235_fc_callback(fz235_device_t *device, void *user_data)
     if (data && data->is_valid) {
         s_wotest_state.items[WOTEST_ITEM_FC_VOLTAGE].measured = data->voltage;
         s_wotest_state.items[WOTEST_ITEM_FC_CURRENT].measured = data->current;
-        /* 数据由屏幕线程定期发送 */
     }
+    (void)user_data;
+}
+#endif
+
+#if WOTEST_ENABLE_FZ235_ESC
+/**
+ * @brief ESC FZ235 数据回调（ESC 用于负载控制，数据用于监控）
+ * @param device 设备实例指针
+ * @param user_data 用户数据
+ */
+static void _fz235_esc_callback(fz235_device_t *device, void *user_data)
+{
+    const fz235_realtime_data_t *data = fz235_get_realtime_data(device);
+    if (data && data->is_valid) {
+        /* ESC 电压/电流由 FZ235 上报，可用于监控 ESC 负载状态 */
+        /* 总电压/总电流仍由 ADS1115 测量，此处不覆盖 */
+        SYS_LOG_DBG("ESC: %.2fV, %.2fA", data->voltage, data->current);
+    }
+    (void)device;
+    (void)user_data;
 }
 #endif
 
@@ -477,13 +499,18 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
  */
 static void _ads1115_poll_thread(void *arg)
 {
-    int16_t raw_value;
+    int16_t raw_voltage = 0;   /* A0 通道 raw 值 */
+    int16_t raw_current = 0;  /* A1 通道 raw 值 */
     float voltage = 0.0f, current = 0.0f;
     uint32_t last_update = 0;
     const uint32_t update_interval_ms = 20;  /* 20ms 周期（50Hz） */
 
     SYS_LOG_DBG("ADS1115 poll thread started (50Hz)");
     static uint32_t time_test = 0;
+
+    /* ADS1115 ±4.096V 量程对应的 raw 值范围（±FS 对应 ±32767） */
+    const int16_t ADC_RAW_MAX = 32767;
+    const int16_t ADC_RAW_MIN = -32768;
 
     while (g_ads_poll_running) {
         uint32_t now = os_get_sys_time();
@@ -492,31 +519,39 @@ static void _ads1115_poll_thread(void *arg)
             /* 读取 A0 通道（总电压） - 使用 ±4.096V 量程 */
             ads1115_set_pga(s_ads1115, ADS1115_PGA_4_096V);
             ads1115_set_mux(s_ads1115, ADS1115_MUX_0_GND);
-            if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
-                voltage = _ads1115_convert_to_voltage(raw_value);
-                /* 转换为 INAV 对应的电压值 */
-                // voltage = voltage_module_to_inav(voltage);
-                s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].measured =
-                    lpf_2nd_update(&s_voltage_filter, voltage);
+            os_thread_sleep(2);  /* 等待 ADC 通道切换稳定 */
+            if (ads1115_read_raw(s_ads1115, &raw_voltage) == ADS1115_OK) {
+                /* 过滤明显异常的 raw 值（如 I2C 通信失败导致的上一次残留值） */
+                if (raw_voltage >= ADC_RAW_MIN && raw_voltage <= ADC_RAW_MAX) {
+                    voltage = _ads1115_convert_to_voltage(raw_voltage);
+                    s_wotest_state.items[WOTEST_ITEM_TOTAL_VOLTAGE].measured =
+                        lpf_2nd_update(&s_voltage_filter, voltage);
+                } else {
+                    SYS_LOG_WRN("A0 raw value out of range: %d", raw_voltage);
+                }
             }
 
             /* 读取 A1 通道（总电流） - 使用 ±0.512V 量程 */
             ads1115_set_pga(s_ads1115, ADS1115_PGA_0_512V);
             ads1115_set_mux(s_ads1115, ADS1115_MUX_1_GND);
-            if (ads1115_read_raw(s_ads1115, &raw_value) == ADS1115_OK) {
-                current = _ads1115_convert_to_current(raw_value);
-                /* 转换为 INAV 对应的电流值 */
-                // current = current_module_to_inav(current);
-                // current += curr_offset_comp;
-                s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured =
-                    lpf_2nd_update(&s_current_filter, current);
+            os_thread_sleep(2);  /* 等待 ADC 通道切换稳定 */
+            if (ads1115_read_raw(s_ads1115, &raw_current) == ADS1115_OK) {
+                /* 过滤明显异常的 raw 值 */
+                if (raw_current >= ADC_RAW_MIN && raw_current <= ADC_RAW_MAX) {
+                    current = _ads1115_convert_to_current(raw_current);
+                    s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured =
+                        lpf_2nd_update(&s_current_filter, current);
+                } else {
+                    SYS_LOG_WRN("A1 raw value out of range: %d", raw_current);
+                }
             }
 
             last_update = now;
 
             /* 调试日志：每5秒打印一次 */
-            if(now - time_test > 5000){
-                SYS_LOG_INF("VAT %.3f V, CUR %.3f A %d", voltage, current,raw_value);
+            if(now - time_test > 1000){
+                SYS_LOG_INF("VAT %.3f V, CUR %.3f A (A0_raw=%d, A1_raw=%d)",
+                            voltage, current, raw_voltage, raw_current);
                 time_test = now;
             }
         }
@@ -548,7 +583,7 @@ int wotest_init(void)
 
     // 按键初始化
     sertrf_key_init();
-#if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC
+#if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC || WOTEST_ENABLE_FZ235_ESC
     /* 初始化 CH9434 设备管理器 */
     ch9434_manager_init();
 
@@ -585,10 +620,10 @@ int wotest_init(void)
 #endif
 
 #if WOTEST_ENABLE_FZ235_SERVO
-    /* 注册舵机供电 FZ235 (CH9434 #0, CH0) */
+    /* 注册舵机供电 FZ235 (CH9434 #0, UART2) */
     fz235_config_t servo_config = {
         .ch9434_device_id = 0,
-        .uart_ch = 0,
+        .uart_ch = 2,  /* UART2 */
         .baudrate = 9600,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
@@ -596,24 +631,23 @@ int wotest_init(void)
     ret = fz235_manager_register_device(&servo_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register servo FZ235: %d", ret);
-        return WOTEST_ERR_NO_DEVICE;
+    } else {
+        s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+        if (s_fz235_servo) {
+            fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
+            fz235_stop(s_fz235_servo);
+            fz235_load_off(s_fz235_servo);
+            wotest_set_servo_load_current(g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
+            SYS_LOG_INF("Servo FZ235 enabled (UART2)");
+        }
     }
-    s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
-    fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
-
-    // 关闭负载开启功能，已经上传功能
-    fz235_stop(s_fz235_servo);
-    fz235_load_off(s_fz235_servo);
-    // 设置默认负载电流
-    wotest_set_servo_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
-    SYS_LOG_INF("Servo FZ235 enabled");
 #endif
-
+    os_thread_sleep(1000);
 #if WOTEST_ENABLE_FZ235_FC
-    /* 注册飞控供电 FZ235 (CH9434 #0, CH1) */
+    /* 注册飞控供电 FZ235 (CH9434 #0, UART3) */
     fz235_config_t fc_config = {
         .ch9434_device_id = 0,
-        .uart_ch = 1,
+        .uart_ch = 3,  /* UART3 */
         .baudrate = 9600,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
@@ -621,19 +655,44 @@ int wotest_init(void)
     ret = fz235_manager_register_device(&fc_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register FC FZ235: %d", ret);
-        return WOTEST_ERR_NO_DEVICE;
+    } else {
+        s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+        if (s_fz235_fc) {
+            fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
+            fz235_stop(s_fz235_fc);
+            fz235_load_off(s_fz235_fc);
+            wotest_set_fc_load_current(g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
+            SYS_LOG_INF("FC FZ235 enabled (UART3)");
+        }
     }
-    s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
-    fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
-
-    // 关闭负载开启功能，已经上传功能
-    fz235_stop(s_fz235_fc);
-    fz235_load_off(s_fz235_fc);
-    wotest_set_fc_load_current( g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
-    // 设置默认负载电流
-    SYS_LOG_INF("FC FZ235 enabled");
 #endif
-
+    os_thread_sleep(1000);
+#if WOTEST_ENABLE_FZ235_ESC
+    /* 注册 ESC 负载 FZ235 (CH9434 #0, UART1) */
+    fz235_config_t esc_config = {
+        .ch9434_device_id = 0,
+        .uart_ch = 1,  /* UART1 */
+        .baudrate = 9600,
+        .buffer_size = 512,
+        .frame_timeout_ms = 0,
+    };
+    ret = fz235_manager_register_device(&esc_config);
+    if (ret < 0) {
+        SYS_LOG_WRN("Failed to register ESC FZ235: %d", ret);
+    } else {
+        s_fz235_esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
+        if (s_fz235_esc) {
+            fz235_set_callback(s_fz235_esc, _fz235_esc_callback, NULL);
+            fz235_stop(s_fz235_esc);
+            fz235_load_off(s_fz235_esc);
+            float esc_cur = g_cfg_app->wotest_reference.esc_load_current;
+            if (esc_cur <= 0) esc_cur = WOTEST_DEFAULT_ESC_LOAD_CURRENT;
+            wotest_set_esc_load_current(esc_cur);
+            SYS_LOG_INF("ESC FZ235 enabled (UART1)");
+        }
+    }
+#endif
+    
     /* 初始化 ADS1115 管理器 */
     ads1115_manager_init();
 
@@ -730,6 +789,14 @@ void wotest_deinit(void)
     }
 #endif
 
+#if WOTEST_ENABLE_FZ235_ESC
+    /* 停止 ESC FZ235 */
+    if (s_fz235_esc) {
+        fz235_stop(s_fz235_esc);
+        fz235_load_off(s_fz235_esc);
+    }
+#endif
+
     /* 停止 ADS1115 轮询线程 */
     g_ads_poll_running = false;
     os_thread_sleep(50);
@@ -753,6 +820,7 @@ int wotest_load_start(void)
         return WOTEST_ERR_COMM_FAIL;
     }
 #endif
+    os_thread_sleep(1000);
 #if WOTEST_ENABLE_FZ235_FC
     ret = fz235_start(s_fz235_fc);
     if (ret != FZ235_OK) {
@@ -760,6 +828,13 @@ int wotest_load_start(void)
         return WOTEST_ERR_COMM_FAIL;
     }
 #endif
+// #if WOTEST_ENABLE_FZ235_ESC
+//     ret = fz235_start(s_fz235_esc);
+//     if (ret != FZ235_OK) {
+//         SYS_LOG_WRN("Failed to start ESC load: %d", ret);
+//         return WOTEST_ERR_COMM_FAIL;
+//     }
+// #endif
     return WOTEST_OK;
 }
 int wotest_load_on(void)
@@ -805,7 +880,11 @@ int wotest_load_stop(void)
     fz235_stop(s_fz235_fc);
 #endif
 
-#if !WOTEST_ENABLE_FZ235_SERVO && !WOTEST_ENABLE_FZ235_FC
+#if WOTEST_ENABLE_FZ235_ESC
+    fz235_stop(s_fz235_esc);
+#endif
+
+#if !WOTEST_ENABLE_FZ235_SERVO && !WOTEST_ENABLE_FZ235_FC && !WOTEST_ENABLE_FZ235_ESC
     SYS_LOG_WRN("No FZ235 enabled");
     return WOTEST_ERR_NO_DEVICE;
 #endif
@@ -858,6 +937,61 @@ int wotest_set_fc_load_current(float current)
     (void)current;
     return WOTEST_ERR_NO_DEVICE;
 #endif
+}
+
+int wotest_set_esc_load_current(float current)
+{
+    if (!s_wotest_state.is_initialized) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+
+#if WOTEST_ENABLE_FZ235_ESC
+    return fz235_set_current(s_fz235_esc, current);
+#else
+    (void)current;
+    return WOTEST_ERR_NO_DEVICE;
+#endif
+}
+
+int wotest_load_esc_start(void)
+{
+    if (!s_wotest_state.is_initialized || !s_fz235_esc) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+    return fz235_start(s_fz235_esc);
+}
+
+int wotest_load_esc_stop(void)
+{
+    if (!s_wotest_state.is_initialized || !s_fz235_esc) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+    fz235_stop(s_fz235_esc);
+    return WOTEST_OK;
+}
+
+int wotest_esc_load_on(void)
+{
+    if (!s_wotest_state.is_initialized || !s_fz235_esc) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+    int ret = fz235_load_on(s_fz235_esc);
+    if (ret == FZ235_OK) {
+        SYS_LOG_INF("ESC load enabled");
+    }
+    return ret;
+}
+
+int wotest_esc_load_off(void)
+{
+    if (!s_wotest_state.is_initialized || !s_fz235_esc) {
+        return WOTEST_ERR_NOT_INIT;
+    }
+    int ret = fz235_load_off(s_fz235_esc);
+    if (ret == FZ235_OK) {
+        SYS_LOG_INF("ESC load disabled");
+    }
+    return ret;
 }
 
 int wotest_set_reference(wotest_item_t item, float value)

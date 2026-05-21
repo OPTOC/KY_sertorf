@@ -11,6 +11,7 @@
 #include "config/app_config.h"
 #include "os/os.h"
 #include "sys_log.h"
+#include "fz235/fz235.h"
 #include <math.h>
 #include <string.h>
 
@@ -28,16 +29,19 @@ static wotest_factory_state_t s_factory_state = {
     .current_item = 0,
     .item_start_time = 0,
     .send_count = 0,
-    .load_was_enabled = false,
-    .last_error_code = 0,
     .sample_count = 0,
     .item_passed = false,
+    .last_error_code = 0,
+    .esc_load_was_on = false,
+    .servo_load_was_on = false,
+    .fc_load_was_on = false,
 };
 
 /* 工厂测试配置 */
 static wotest_factory_config_t s_factory_config = {
-    .voltage_tolerance = 0.5f,        /* 电压容差 ±0.5V */
-    .current_tolerance_pct = 0.5f,    /* 电流容差 ±0.5 */
+    .voltage_tolerance = 0.5f,
+    .current_tolerance_pct = 0.5f,
+    .esc_load_current = 2.0f,
 };
 
 /* 初始化标志 */
@@ -64,9 +68,72 @@ static void _reset_state(void)
     s_factory_state.last_error_code = 0;
     s_factory_state.sample_count = 0;
     s_factory_state.item_passed = false;
+    s_factory_state.esc_load_was_on = false;
+    s_factory_state.servo_load_was_on = false;
+    s_factory_state.fc_load_was_on = false;
     s_pending_result_code = 0;
 
     SYS_LOG_DBG("Factory test state reset");
+}
+
+/**
+ * @brief 获取动态阶段1错误码
+ * @param item 失败的测试项 (4=TOTAL_VOLTAGE, 5=TOTAL_CURRENT)
+ * @return 错误码
+ */
+static uint8_t _get_dynamic_phase1_error_code(uint8_t item)
+{
+    return (item == WOTEST_TEST_ITEM_TOTAL_VOLTAGE)
+        ? WOTEST_RESULT_DYN1_FAIL_TOTAL_VOLTAGE
+        : WOTEST_RESULT_DYN1_FAIL_TOTAL_CURRENT;
+}
+
+/**
+ * @brief 获取动态阶段2错误码
+ * @param item 失败的测试项 (0-3)
+ * @return 错误码
+ */
+static uint8_t _get_dynamic_phase2_error_code(uint8_t item)
+{
+    static const uint8_t codes[] = {
+        WOTEST_RESULT_DYN2_FAIL_FC_VOLTAGE,
+        WOTEST_RESULT_DYN2_FAIL_FC_CURRENT,
+        WOTEST_RESULT_DYN2_FAIL_SERVO_VOLTAGE,
+        WOTEST_RESULT_DYN2_FAIL_SERVO_CURRENT,
+    };
+    return codes[item];
+}
+
+/**
+ * @brief 关闭所有负载
+ */
+static void _close_all_loads(void)
+{
+    extern fz235_device_t* fz235_manager_get_device(uint8_t id);
+    fz235_device_t *esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
+    fz235_device_t *servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+    fz235_device_t *fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+    if (esc) {
+        fz235_load_off(esc);
+        fz235_stop(esc);
+    }
+    if (servo) {
+        fz235_load_off(servo);
+        fz235_stop(servo);
+    }
+    if (fc) {
+        fz235_load_off(fc);
+        fz235_stop(fc);
+    }
+}
+
+static void _open_loads(void)
+{
+    extern fz235_device_t* fz235_manager_get_device(uint8_t id);
+    fz235_device_t *servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+    fz235_device_t *fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+    if (servo) { fz235_start(servo); fz235_load_on(servo); }
+    if (fc) { fz235_start(fc); fz235_load_on(fc); }
 }
 
 /**
@@ -138,17 +205,7 @@ static bool _is_current_item(wotest_test_item_t item)
  */
 static uint8_t _get_static_error_code(wotest_test_item_t item)
 {
-    return WOTEST_RESULT_STATIC_FAIL_FC_VOLTAGE + item;
-}
-
-/**
- * @brief 获取动态测试失败码
- * @param item 失败的测试项
- * @return 错误码
- */
-static uint8_t _get_dynamic_error_code(wotest_test_item_t item)
-{
-    return WOTEST_RESULT_DYNAMIC_FAIL_FC_VOLTAGE + item;
+    return (uint8_t)(WOTEST_RESULT_STATIC_FAIL_FC_VOLTAGE + item);
 }
 
 /**
@@ -160,11 +217,10 @@ static uint8_t _process_static_test(void)
     uint32_t now = os_get_sys_time();
     float measured = _get_measured_value(s_factory_state.current_item);
     float reference = s_factory_config.static_reference[s_factory_state.current_item];
-    bool is_current = _is_current_item(s_factory_state.current_item);
+    bool is_current_item = _is_current_item(s_factory_state.current_item);
 
-    /* 检查是否在容差范围内 */ // 跳过静态舵机飞控的电流检测
-    if (!_check_tolerance(measured, reference, is_current) && (s_factory_state.current_item != WOTEST_ITEM_FC_CURRENT && s_factory_state.current_item != WOTEST_ITEM_SERVO_CURRENT)) {
-        /* 当前采样点失败，标记该项失败 */
+    /* 检查是否在容差范围内 */
+    if (!_check_tolerance(measured, reference, is_current_item)) {
         s_factory_state.item_passed = false;
     }
 
@@ -189,23 +245,28 @@ static uint8_t _process_static_test(void)
             /* 移动到下一项 */
             s_factory_state.current_item++;
             if (s_factory_state.current_item >= WOTEST_TEST_ITEM_COUNT) {
-                /* 静态测试全部完成，准备进入动态测试 */
-                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST;
-                s_factory_state.current_item = 0;
+                /* 静态测试全部完成，准备进入动态测试阶段1 */
+                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1;
+                s_factory_state.current_item = 4;  /* 从 TOTAL_VOLTAGE 开始 */
                 s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
                 s_factory_state.sample_count = 0;
                 s_factory_state.item_passed = true;
 
-                SYS_LOG_INF("Static test all passed, entering dynamic test phase");
+                SYS_LOG_INF("Static test all passed, entering dynamic test phase 1 (ESC)");
 
-                /* 开启负载 */
-                wotest_load_on();
+                /* 启动 ESC 负载（开启上传 + 开启负载） */
+                extern int wotest_load_esc_start(void);
+                extern int wotest_set_esc_load_current(float current);
+                extern int wotest_esc_load_on(void);
+                wotest_load_esc_start();
+                wotest_set_esc_load_current(s_factory_config.esc_load_current);
+                wotest_esc_load_on();
 
                 /* 发送状态：静态测试全部完成 */
-                uart_screen_send_test_status(1,  /* phase=1 静态测试完成 */
-                                               WOTEST_TEST_ITEM_COUNT,  /* 全部通过 */
+                uart_screen_send_test_status(1,
+                                               WOTEST_TEST_ITEM_COUNT,
                                                0,
-                                               0,  /* 当前项重置为0 */
+                                               0,
                                                s_factory_state.send_count);
 
                 return WOTEST_RESULT_STATIC_PASS;
@@ -222,20 +283,18 @@ static uint8_t _process_static_test(void)
             SYS_LOG_WRN("Static test item %d failed (%.2f vs %.2f), error code: 0x%02X",
                         s_factory_state.current_item, measured, reference, error_code);
 
-            /* 关闭负载 */
-            wotest_load_off();
-            wotest_load_stop();
-            /* 发送状态：静态测试失败 测试结束*/
-            uart_screen_send_test_status(3,  
+            /* 关闭所有负载 */
+            _close_all_loads();
+
+            /* 发送状态：静态测试失败 */
+            uart_screen_send_test_status(5,
                                            s_factory_state.static_pass_count,
-                                           0,  /* 动态通过数 */
+                                           0,
                                            s_factory_state.current_item,
                                            s_factory_state.send_count);
 
-            /* 保存错误码到外部变量 */
+            /* 保存错误码 */
             s_pending_result_code = error_code;
-
-            /* 重置状态为空闲，准备下次测试 */
             _reset_state();
 
             return error_code;
@@ -246,18 +305,17 @@ static uint8_t _process_static_test(void)
 }
 
 /**
- * @brief 动态测试阶段处理
+ * @brief 动态测试阶段1处理（ESC 负载，仅测试总电压、总电流）
  * @return 需要发送的状态码，0表示无需发送
  */
-static uint8_t _process_dynamic_test(void)
+static uint8_t _process_dynamic_test_1(void)
 {
     uint32_t now = os_get_sys_time();
 
     /* 等待负载稳定 */
-    if (s_factory_state.item_start_time > now) {
+    if (now < s_factory_state.item_start_time) {
         s_factory_state.send_count++;
-        /* 发送测试进度状态 - 负载稳定中 */
-        uart_screen_send_test_status(2,  /* phase=2 动态测试 */
+        uart_screen_send_test_status(2,  /* phase=2 ESC动态测试 */
                                        s_factory_state.static_pass_count,
                                        s_factory_state.dynamic_pass_count,
                                        s_factory_state.current_item,
@@ -267,11 +325,10 @@ static uint8_t _process_dynamic_test(void)
 
     float measured = _get_measured_value(s_factory_state.current_item);
     float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
-    bool is_current = _is_current_item(s_factory_state.current_item);
+    bool is_current_item = _is_current_item(s_factory_state.current_item);
 
     /* 检查是否在容差范围内 */
-    if (!_check_tolerance(measured, reference, is_current)) {
-        /* 当前采样点失败，标记该项失败 */
+    if (!_check_tolerance(measured, reference, is_current_item)) {
         s_factory_state.item_passed = false;
     }
 
@@ -279,71 +336,172 @@ static uint8_t _process_dynamic_test(void)
     s_factory_state.send_count++;
 
     /* 发送测试进度状态 (10Hz) */
-    uart_screen_send_test_status(2,  /* phase=2 动态测试 */
+    uart_screen_send_test_status(2,
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
                                    s_factory_state.send_count);
 
     /* 检查是否完成2秒测试 */
-    if ((now - (s_factory_state.item_start_time - WOTEST_TEST_LOAD_STABLE_MS)) >= WOTEST_TEST_ITEM_DURATION_MS) {
+    if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
         if (s_factory_state.item_passed) {
             /* 当前项通过 */
             s_factory_state.dynamic_pass_count++;
-            SYS_LOG_INF("Dynamic test item %d passed (%.2f vs %.2f)",
+            SYS_LOG_INF("Dynamic phase1 item %d passed (%.2f vs %.2f)",
                         s_factory_state.current_item, measured, reference);
 
-            /* 移动到下一项 */
+            /* 移动到下一项（仅 TOTAL_VOLTAGE=4 和 TOTAL_CURRENT=5） */
             s_factory_state.current_item++;
             if (s_factory_state.current_item >= WOTEST_TEST_ITEM_COUNT) {
-                /* 动态测试全部完成，测试结束 */
+                /* 动态阶段1全部完成（2项），进入动态阶段2 */
+                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2;
+                s_factory_state.current_item = 0;  /* 从 FC_VOLTAGE 开始 */
+                s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
+                s_factory_state.sample_count = 0;
+                s_factory_state.item_passed = true;
 
-                SYS_LOG_INF("Dynamic test all passed, factory test completed");
+                SYS_LOG_INF("Dynamic phase1 passed, entering dynamic phase2 (FC/SER)");
 
-                /* 关闭负载 */
-                wotest_load_off();
-                wotest_load_stop();
-                /* 发送状态：全部测试完成 */
-                uart_screen_send_test_status(3,  /* phase=3 完成 */
-                                               WOTEST_TEST_ITEM_COUNT,
-                                               WOTEST_TEST_ITEM_COUNT,
-                                               0,  /* 当前项重置为0 */
+                /* 开启 FC + 舵机负载（ESC 先关闭） */
+                extern int wotest_esc_load_off(void);
+                wotest_esc_load_off();
+                vTaskDelay(pdMS_TO_TICKS(100));
+                _open_loads();
+
+                /* 发送状态：动态阶段1完成 */
+                uart_screen_send_test_status(2,
+                                               s_factory_state.static_pass_count,
+                                               s_factory_state.dynamic_pass_count,
+                                               0,
                                                s_factory_state.send_count);
 
-                /* 保存成功结果码 */
-                s_pending_result_code = WOTEST_RESULT_ALL_PASS;
-
-                /* 重置状态为空闲，准备下次测试 */
-                _reset_state();
-
-                return WOTEST_RESULT_ALL_PASS;
+                return WOTEST_RESULT_DYN1_PASS;
             } else {
                 /* 开始下一项测试 */
-                s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
+                s_factory_state.item_start_time = now;
                 s_factory_state.sample_count = 0;
                 s_factory_state.item_passed = true;
             }
         } else {
             /* 当前项失败，结束测试 */
-            uint8_t error_code = _get_dynamic_error_code(s_factory_state.current_item);
+            uint8_t error_code = _get_dynamic_phase1_error_code(s_factory_state.current_item);
 
-            SYS_LOG_WRN("Dynamic test item %d failed (%.2f vs %.2f), error code: 0x%02X",
+            SYS_LOG_WRN("Dynamic phase1 item %d failed (%.2f vs %.2f), error code: 0x%02X",
                         s_factory_state.current_item, measured, reference, error_code);
 
-            /* 关闭负载 */
-            wotest_load_off();
-            wotest_load_stop();
-            /* 发送状态：动态测试失败 测试结束*/
-            uart_screen_send_test_status(3,  
-                                           WOTEST_TEST_ITEM_COUNT,  /* 静态全部通过 */
+            /* 关闭所有负载 */
+            _close_all_loads();
+
+            /* 发送状态：动态阶段1失败 */
+            uart_screen_send_test_status(5,
+                                           s_factory_state.static_pass_count,
                                            s_factory_state.dynamic_pass_count,
                                            s_factory_state.current_item,
                                            s_factory_state.send_count);
 
-            /* 保存错误码到外部变量 */
+            /* 保存错误码 */
             s_pending_result_code = error_code;
+            _reset_state();
 
-            /* 重置状态为空闲，准备下次测试 */
+            return error_code;
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * @brief 动态测试阶段2处理（FC+舵机 负载，ESC 保持运行）
+ * @return 需要发送的状态码，0表示无需发送
+ */
+static uint8_t _process_dynamic_test_2(void)
+{
+    uint32_t now = os_get_sys_time();
+
+    /* 等待负载稳定 */
+    if (now < s_factory_state.item_start_time) {
+        s_factory_state.send_count++;
+        uart_screen_send_test_status(3,  /* phase=3 FC/SER动态测试 */
+                                       s_factory_state.static_pass_count,
+                                       s_factory_state.dynamic_pass_count,
+                                       s_factory_state.current_item,
+                                       s_factory_state.send_count);
+        return 0;
+    }
+
+    float measured = _get_measured_value(s_factory_state.current_item);
+    float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
+    bool is_current_item = _is_current_item(s_factory_state.current_item);
+
+    /* 检查是否在容差范围内 */
+    if (!_check_tolerance(measured, reference, is_current_item)) {
+        s_factory_state.item_passed = false;
+    }
+
+    s_factory_state.sample_count++;
+    s_factory_state.send_count++;
+
+    /* 发送测试进度状态 (10Hz) */
+    uart_screen_send_test_status(3,
+                                   s_factory_state.static_pass_count,
+                                   s_factory_state.dynamic_pass_count,
+                                   s_factory_state.current_item,
+                                   s_factory_state.send_count);
+
+    /* 检查是否完成2秒测试 */
+    if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
+        if (s_factory_state.item_passed) {
+            /* 当前项通过 */
+            s_factory_state.dynamic_pass_count++;
+            SYS_LOG_INF("Dynamic phase2 item %d passed (%.2f vs %.2f)",
+                        s_factory_state.current_item, measured, reference);
+
+            /* 移动到下一项（FC_VOLTAGE, FC_CURRENT, SERVO_VOLTAGE, SERVO_CURRENT） */
+            s_factory_state.current_item++;
+            if (s_factory_state.current_item >= 4) {
+                /* 全部测试完成！ */
+                SYS_LOG_INF("All factory tests passed!");
+
+                /* 关闭所有负载 */
+                _close_all_loads();
+
+                /* 发送状态：测试完成 */
+                uart_screen_send_test_status(4,
+                                               WOTEST_TEST_ITEM_COUNT,
+                                               WOTEST_TEST_ITEM_COUNT,
+                                               0,
+                                               s_factory_state.send_count);
+
+                /* 保存成功结果码 */
+                s_pending_result_code = WOTEST_RESULT_ALL_PASS;
+                _reset_state();
+
+                return WOTEST_RESULT_ALL_PASS;
+            } else {
+                /* 开始下一项测试 */
+                s_factory_state.item_start_time = now;
+                s_factory_state.sample_count = 0;
+                s_factory_state.item_passed = true;
+            }
+        } else {
+            /* 当前项失败，结束测试 */
+            uint8_t error_code = _get_dynamic_phase2_error_code(s_factory_state.current_item);
+
+            SYS_LOG_WRN("Dynamic phase2 item %d failed (%.2f vs %.2f), error code: 0x%02X",
+                        s_factory_state.current_item, measured, reference, error_code);
+
+            /* 关闭所有负载 */
+            _close_all_loads();
+
+            /* 发送状态：动态阶段2失败 */
+            uart_screen_send_test_status(5,
+                                           s_factory_state.static_pass_count,
+                                           s_factory_state.dynamic_pass_count,
+                                           s_factory_state.current_item,
+                                           s_factory_state.send_count);
+
+            /* 保存错误码 */
+            s_pending_result_code = error_code;
             _reset_state();
 
             return error_code;
@@ -369,6 +527,13 @@ int wotest_factory_init(void)
         s_factory_config.static_reference[i] = g_cfg_app->wotest_reference.reference[i];
         s_factory_config.dynamic_reference[i] = g_cfg_app->wotest_reference.dynamic_reference[i];
     }
+
+    /* 从 NVS 加载 ESC 负载电流 */
+    float esc_current = g_cfg_app->wotest_reference.esc_load_current;
+    if (esc_current <= 0) {
+        esc_current = WOTEST_DEFAULT_ESC_LOAD_CURRENT;
+    }
+    s_factory_config.esc_load_current = esc_current;
 
     _reset_state();
     s_factory_initialized = true;
@@ -408,14 +573,20 @@ int wotest_factory_start(void)
     /* 清除缓存，复位状态 */
     _reset_state();
 
-    /* 记录当前负载状态 */
-    const wotest_state_t *wotest_state = wotest_get_state();
-    s_factory_state.load_was_enabled = wotest_state ? wotest_state->load_enabled : false;
+    /* 记录当前各设备负载状态 */
+    extern fz235_device_t* fz235_manager_get_device(uint8_t id);
+    fz235_device_t *esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
+    fz235_device_t *servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+    fz235_device_t *fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+    s_factory_state.esc_load_was_on = esc && fz235_is_loading(esc);
+    s_factory_state.servo_load_was_on = servo && fz235_is_loading(servo);
+    s_factory_state.fc_load_was_on = fc && fz235_is_loading(fc);
 
-    /* 确保负载关闭（静态测试需要） */
-    if (s_factory_state.load_was_enabled) {
-        wotest_load_off();
-        os_thread_sleep(100); /* 等待负载关闭稳定 */
+    /* 确保所有负载关闭（静态测试需要无负载状态） */
+    if (s_factory_state.esc_load_was_on || s_factory_state.servo_load_was_on ||
+        s_factory_state.fc_load_was_on) {
+        _close_all_loads();
+        os_thread_sleep(100);
     }
 
     /* 进入静态测试阶段 */
@@ -434,11 +605,18 @@ void wotest_factory_stop(bool close_load)
         return;
     }
 
-    /* 恢复负载状态 */
+    /* 关闭所有负载 */
     if (close_load) {
-        wotest_load_off();
-    } else if (s_factory_state.load_was_enabled) {
-        wotest_load_on();
+        _close_all_loads();
+    } else {
+        /* 恢复各设备原始负载状态 */
+        extern fz235_device_t* fz235_manager_get_device(uint8_t id);
+        fz235_device_t *esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
+        fz235_device_t *servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+        fz235_device_t *fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+        if (esc && s_factory_state.esc_load_was_on) fz235_load_on(esc);
+        if (servo && s_factory_state.servo_load_was_on) fz235_load_on(servo);
+        if (fc && s_factory_state.fc_load_was_on) fz235_load_on(fc);
     }
 
     /* 复位状态 */
@@ -464,8 +642,11 @@ uint8_t wotest_factory_update(void)
         case WOTEST_FACTORY_PHASE_STATIC_TEST:
             return _process_static_test();
 
-        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST:
-            return _process_dynamic_test();
+        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1:
+            return _process_dynamic_test_1();
+
+        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2:
+            return _process_dynamic_test_2();
 
         case WOTEST_FACTORY_PHASE_COMPLETED:
         case WOTEST_FACTORY_PHASE_ERROR:
@@ -530,18 +711,20 @@ int wotest_factory_set_dynamic_references(const float values[6])
 bool wotest_factory_is_running(void)
 {
     return (s_factory_state.phase == WOTEST_FACTORY_PHASE_STATIC_TEST ||
-            s_factory_state.phase == WOTEST_FACTORY_PHASE_DYNAMIC_TEST);
+            s_factory_state.phase == WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1 ||
+            s_factory_state.phase == WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2);
 }
 
 const char* wotest_factory_phase_to_string(wotest_factory_phase_t phase)
 {
     switch (phase) {
-        case WOTEST_FACTORY_PHASE_IDLE:        return "IDLE";
-        case WOTEST_FACTORY_PHASE_STATIC_TEST: return "STATIC_TEST";
-        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST:return "DYNAMIC_TEST";
-        case WOTEST_FACTORY_PHASE_COMPLETED:   return "COMPLETED";
-        case WOTEST_FACTORY_PHASE_ERROR:       return "ERROR";
-        default:                                return "UNKNOWN";
+        case WOTEST_FACTORY_PHASE_IDLE:           return "IDLE";
+        case WOTEST_FACTORY_PHASE_STATIC_TEST:     return "STATIC_TEST";
+        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1:  return "DYNAMIC_TEST_1(ESC)";
+        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2:  return "DYNAMIC_TEST_2(FC/SER)";
+        case WOTEST_FACTORY_PHASE_COMPLETED:       return "COMPLETED";
+        case WOTEST_FACTORY_PHASE_ERROR:           return "ERROR";
+        default:                                    return "UNKNOWN";
     }
 }
 
@@ -549,8 +732,9 @@ const char* wotest_factory_result_to_string(uint8_t result)
 {
     switch (result) {
         case WOTEST_RESULT_IDLE:                      return "IDLE";
-        case WOTEST_RESULT_STATIC_PASS:               return "STATIC_PASS";
-        case WOTEST_RESULT_DYNAMIC_PASS:              return "DYNAMIC_PASS";
+        case WOTEST_RESULT_STATIC_PASS:                return "STATIC_PASS";
+        case WOTEST_RESULT_DYN1_PASS:                 return "DYN1_PASS";
+        case WOTEST_RESULT_DYN2_PASS:                 return "DYN2_PASS";
         case WOTEST_RESULT_ALL_PASS:                  return "ALL_PASS";
         case WOTEST_RESULT_STATIC_FAIL_FC_VOLTAGE:    return "STATIC_FAIL_FC_VOLTAGE";
         case WOTEST_RESULT_STATIC_FAIL_FC_CURRENT:    return "STATIC_FAIL_FC_CURRENT";
@@ -558,12 +742,29 @@ const char* wotest_factory_result_to_string(uint8_t result)
         case WOTEST_RESULT_STATIC_FAIL_SERVO_CURRENT: return "STATIC_FAIL_SERVO_CURRENT";
         case WOTEST_RESULT_STATIC_FAIL_TOTAL_VOLTAGE: return "STATIC_FAIL_TOTAL_VOLTAGE";
         case WOTEST_RESULT_STATIC_FAIL_TOTAL_CURRENT: return "STATIC_FAIL_TOTAL_CURRENT";
-        case WOTEST_RESULT_DYNAMIC_FAIL_FC_VOLTAGE:   return "DYNAMIC_FAIL_FC_VOLTAGE";
-        case WOTEST_RESULT_DYNAMIC_FAIL_FC_CURRENT:   return "DYNAMIC_FAIL_FC_CURRENT";
-        case WOTEST_RESULT_DYNAMIC_FAIL_SERVO_VOLTAGE:return "DYNAMIC_FAIL_SERVO_VOLTAGE";
-        case WOTEST_RESULT_DYNAMIC_FAIL_SERVO_CURRENT:return "DYNAMIC_FAIL_SERVO_CURRENT";
-        case WOTEST_RESULT_DYNAMIC_FAIL_TOTAL_VOLTAGE:return "DYNAMIC_FAIL_TOTAL_VOLTAGE";
-        case WOTEST_RESULT_DYNAMIC_FAIL_TOTAL_CURRENT:return "DYNAMIC_FAIL_TOTAL_CURRENT";
+        case WOTEST_RESULT_DYN1_FAIL_TOTAL_VOLTAGE:   return "DYN1_FAIL_TOTAL_VOLTAGE";
+        case WOTEST_RESULT_DYN1_FAIL_TOTAL_CURRENT:   return "DYN1_FAIL_TOTAL_CURRENT";
+        case WOTEST_RESULT_DYN2_FAIL_FC_VOLTAGE:      return "DYN2_FAIL_FC_VOLTAGE";
+        case WOTEST_RESULT_DYN2_FAIL_FC_CURRENT:      return "DYN2_FAIL_FC_CURRENT";
+        case WOTEST_RESULT_DYN2_FAIL_SERVO_VOLTAGE:   return "DYN2_FAIL_SERVO_VOLTAGE";
+        case WOTEST_RESULT_DYN2_FAIL_SERVO_CURRENT:   return "DYN2_FAIL_SERVO_CURRENT";
         default:                                      return "UNKNOWN";
     }
+}
+
+int wotest_factory_set_esc_load_current(float current)
+{
+    if (current <= 0 || current > 20.0f) {
+        return -1;
+    }
+    s_factory_config.esc_load_current = current;
+    /* 同时保存到 NVS */
+    extern int app_cfg_set_wotest_esc_load_current(float);
+    app_cfg_set_wotest_esc_load_current(current);
+    return 0;
+}
+
+float wotest_factory_get_esc_load_current(void)
+{
+    return s_factory_config.esc_load_current;
 }
