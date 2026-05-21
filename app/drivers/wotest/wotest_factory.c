@@ -157,9 +157,7 @@ static bool _check_tolerance(float measured, float reference, bool is_current)
     }
 
     float diff = fabsf(measured - reference);
-    SYS_LOG_WRN("Measured=%.2f, Reference=%.2f, Tolerance=%.2f, Diff=%.2f -> %s",
-                measured, reference, tolerance, diff,
-                (diff <= tolerance) ? "PASS" : "FAIL");
+    /* 只在测试结束时打印汇总，或者只打印失败情况，减少日志量 */
     return diff <= tolerance;
 }
 

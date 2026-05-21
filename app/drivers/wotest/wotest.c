@@ -422,12 +422,15 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
         }
 
         case UART_SCREEN_CMD_FACTORY_START: {
-            /* 启动工厂测试 */
+            /* 启动工厂测试
+             * 顺序：先启动 FZ235 设备，等待数据稳定，再启动工厂测试
+             * 这样 _process_static_test 开始时，数据已经有效 */
+            wotest_load_start();
+            os_thread_sleep(500);  /* 等待 FZ235 设备完成启动和数据稳定 */
             int ret = wotest_factory_start();
             if (ret != 0) {
                 SYS_LOG_WRN("Failed to start factory test");
             }
-            wotest_load_start();
             break;
         }
 
