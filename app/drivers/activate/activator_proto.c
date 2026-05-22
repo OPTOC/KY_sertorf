@@ -260,10 +260,10 @@ static int activator_send_raw(uint8_t opcode, uint8_t seq, const void *payload, 
         SYS_LOG_ERR("Port not initialized");
         return -1;
     }
-    SYS_LOG_INF("proto,TX frame: opcode=0x%02X seq=%u len=%u %02X%02X%02X%02X%02X%02X%02X%02X", opcode, seq, frame_len,
+    SYS_LOG_DBG("proto,TX frame: opcode=0x%02X seq=%u len=%u %02X%02X%02X%02X%02X%02X%02X%02X", opcode, seq, frame_len,
              frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[6], frame[7]);
     int ret = sb_data_port_write(s_proto_port, frame, frame_len, 0);
-    SYS_LOG_INF("sb_data_port_write ret=%d", ret);
+    SYS_LOG_DBG("sb_data_port_write ret=%d", ret);
     // Flush TX to ensure data actually goes out
     if (s_uart_num >= 0) {
         uart_wait_tx_done(s_uart_num, 100 / portTICK_PERIOD_MS);
@@ -587,6 +587,8 @@ static void parser_loop(void)
                 uint8_t *payload = (s_frame_body_len > 2) ? &s_frame[6] : NULL;
                 size_t  payload_len = (s_frame_body_len > 2) ? (s_frame_body_len - 2) : 0;
 
+                SYS_LOG_INF("Frame parsed: opcode=0x%02X seq=%u state=%d", opcode, seq, s_state);
+
                 // 立即处理（不在解析线程做耗时操作，只发响应，复杂逻辑在下面 switch）
                 switch (opcode) {
                     case ACTIVATOR_OP_HELLO:
@@ -654,6 +656,10 @@ static void activator_proto_thread(void *arg)
 {
     (void)arg;
     SYS_LOG_INF("ACTIVATOR proto thread started");
+
+    // 等待 UART 端口真正启动并准备好接收数据
+    // 避免在 UART DMA/中断完全就绪前就开始轮询导致首个命令丢失
+    os_thread_sleep(50);
 
     while (s_proto_running) {
         parser_loop();
@@ -816,7 +822,7 @@ int activator_proto_send_activation(
     free(json_str);
     return ret;
 }
-
+// ACTIVATION_SUCCESS 
 int activator_proto_send_activation_success(
     const char *device_id,
     const char *sn,

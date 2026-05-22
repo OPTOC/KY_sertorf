@@ -18,10 +18,10 @@
 
 // #define ACTIVATE_internal_KEY "coyifsx23fdxzad" // 内部加密KEY
 // #define ACTIVATE_external_KEY "qewq15484sdaffx" // 外部加密KEY
-#define ESPNOW_BROADCAST_CYCLE_S 5  // 广播周期，单位s
+#define ESPNOW_BROADCAST_CYCLE_S 1  // 广播周期，单位s
 #define ACTIVATE_CACHE_SIZE 5         // 最大缓存MAC+状态包数量
 
-#define APP_ACTIVATE_SEND_TO_APP  5000// 定义后，master在收到slave广播后会将状态发送给APP
+#define APP_ACTIVATE_SEND_TO_APP  2000// 定义后，master在收到slave广播后会将状态发送给APP
 //==============================================================================
 // 激活状态枚举
 //==============================================================================

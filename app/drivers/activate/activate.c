@@ -346,8 +346,9 @@ void factory_slave_thread(void *arg)
                                                     sizeof(activate_broadcast_data_t),
                                                     ESPNOW_BROADCAST_CYCLE_S);
                     os_thread_sleep(50); // 等待广播发出
+
+                    os_thread_sleep(6000);
                     espnow_slave_deinit();
-                    os_thread_sleep(1000);
                     esp_restart(); // 软复位
                     break;
                 }
