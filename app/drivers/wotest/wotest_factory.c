@@ -136,8 +136,25 @@ static void _open_loads(void)
     extern fz235_device_t* fz235_manager_get_device(uint8_t id);
     fz235_device_t *servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
     fz235_device_t *fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
-    if (servo) { fz235_start(servo); fz235_load_on(servo); }
-    if (fc) { fz235_start(fc); fz235_load_on(fc); }
+
+    /* FC/SERVO 在 wotest_load_start() 时已开启 streaming，
+     * 不需要重复发 "start"。这里只发 "on" 减少 SPI 争用。 */
+    if (servo) {
+        if (!fz235_is_uploading(servo)) {
+            fz235_start(servo);
+            os_thread_sleep(200);
+        }
+        fz235_load_on(servo);
+        os_thread_sleep(200);
+    }
+    if (fc) {
+        if (!fz235_is_uploading(fc)) {
+            fz235_start(fc);
+            os_thread_sleep(200);
+        }
+        fz235_load_on(fc);
+        os_thread_sleep(200);
+    }
 }
 
 /**
@@ -353,9 +370,11 @@ static uint8_t _process_dynamic_test_1(void)
     float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
     bool is_current_item = _is_current_item(s_factory_state.current_item);
 
-    /* 检查是否在容差范围内 */
+    /* 检查是否在容差范围内，累计通过/失败次数 */
     if (!_check_tolerance(measured, reference, is_current_item)) {
-        s_factory_state.item_passed = false;
+        s_factory_state.sample_fail_count++;
+    } else {
+        s_factory_state.sample_pass_count++;
     }
 
     s_factory_state.sample_count++;
@@ -385,19 +404,19 @@ static uint8_t _process_dynamic_test_1(void)
                 /* 动态阶段1全部完成（2项），进入动态阶段2 */
                 s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2;
                 s_factory_state.current_item = 0;  /* 从 FC_VOLTAGE 开始 */
-                s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
-                s_factory_state.sample_count = 0;
-                s_factory_state.sample_pass_count = 0;
-                s_factory_state.sample_fail_count = 0;
-                s_factory_state.item_passed = true;
-
-                SYS_LOG_INF("Dynamic phase1 passed, entering dynamic phase2 (FC/SER)");
+                s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
 
                 /* 开启 FC + 舵机负载（ESC 先关闭） */
                 extern int wotest_esc_load_off(void);
                 wotest_esc_load_off();
-                vTaskDelay(pdMS_TO_TICKS(100));
+                os_thread_sleep(200);
+
+                /* _open_loads() 耗时约 800ms，稳定时间从命令全部发完开始算 */
                 _open_loads();
+
+                /* 额外等待使负载完全稳定，然后设置稳定的 item_start_time */
+                os_thread_sleep(300);
+                s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
 
                 /* 发送状态：动态阶段1完成 */
                 uart_screen_send_test_status(2,

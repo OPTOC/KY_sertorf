@@ -14,7 +14,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 #define SYS_LOG_DOMAIN "FZ235"
 
 /* ============================================================================
@@ -224,54 +224,77 @@ static void _fz235_rx_work_handler(void *arg)
                 buf[r_size] = '\0';
                 SYS_LOG_DBG("Device %d size: %d received: %s ", device->device_id, r_size, (char *)buf);
 
-                /* 按字节处理，查找完整的帧（以换行符结尾） */
+                /* 逐字节处理，查找完整的数据帧
+                 * 注意：命令响应 "sucess"/"fail" 可能跨多个数据包到达，
+                 * 需要在累积过程中实时检测，避免响应丢失导致超时 */
                 for (int i = 0; i < r_size; i++) {
-                    /* 查找数据帧的结束符 */
-                    if (buf[i] == '\n' || buf[i] == '\r') {
+                    uint8_t ch = buf[i];
+
+                    /* 跳过换行符，继续处理已有数据 */
+                    if (ch == '\n' || ch == '\r') {
                         if (internal->rx_index > 0) {
                             internal->rx_buffer[internal->rx_index] = '\0';
-                            /* 根据数据内容判断数据类型 */
-                            int data_type = _fz235_identify_data_type(
-                                (char *)internal->rx_buffer, internal->rx_index);
+                            /* 在累积缓冲区中实时检测命令响应 */
+                            if (strncasecmp((char *)internal->rx_buffer,
+                                           FZ235_RESPONSE_SUCCESS,
+                                           strlen(FZ235_RESPONSE_SUCCESS)) == 0) {
+                                /* 命令响应已完整（实时数据帧可能也以换行结束，同一处理） */
+                                _fz235_parse_response(device, (char *)internal->rx_buffer,
+                                                    internal->rx_index);
+                            } else {
+                                /* 实时数据或保护消息 */
+                                int data_type = _fz235_identify_data_type(
+                                    (char *)internal->rx_buffer, internal->rx_index);
 
-                            switch (data_type) {
-                                case 1: /* 实时数据 */
-                                    _fz235_parse_realtime_data(device, (char *)internal->rx_buffer,
-                                                            internal->rx_index);
-                                    break;
+                                switch (data_type) {
+                                    case 1: /* 实时数据 */
+                                        _fz235_parse_realtime_data(device, (char *)internal->rx_buffer,
+                                                                internal->rx_index);
+                                        break;
 
-                                case 2: /* 命令响应 */
-                                    if (internal->response_pending) {
-                                        _fz235_parse_response(device, (char *)internal->rx_buffer,
-                                                            internal->rx_index);
-                                    }
-                                    break;
-
-                                case 3: /* 保护触发 */
-                                    if (device->protect_callback) {
-                                        fz235_protect_type_t type = _fz235_parse_protection_type(
-                                            (char *)internal->rx_buffer);
-                                        if ((int)type >= 0) {
-                                            SYS_LOG_WRN("Device %d: Protection triggered: %s",
-                                                    device->device_id, (char *)internal->rx_buffer);
-                                            device->protect_callback(device, type,
-                                                                device->callback_user_data);
+                                    case 3: /* 保护触发 */
+                                        if (device->protect_callback) {
+                                            fz235_protect_type_t type = _fz235_parse_protection_type(
+                                                (char *)internal->rx_buffer);
+                                            if ((int)type >= 0) {
+                                                SYS_LOG_WRN("Device %d: Protection triggered: %s",
+                                                        device->device_id, (char *)internal->rx_buffer);
+                                                device->protect_callback(device, type,
+                                                                    device->callback_user_data);
+                                            }
                                         }
-                                    }
-                                    break;
+                                        break;
 
-                                default:
-                                    /* 未知类型，忽略 */
-                                    break;
+                                    default:
+                                        break;
+                                }
                             }
-
                             internal->rx_index = 0;
                         }
                     } else {
-                        /* 累积数据到缓冲区 */
-                        if (internal->rx_index < sizeof(internal->rx_buffer) - 1) {
-                            internal->rx_buffer[internal->rx_index++] = buf[i];
-                        }
+                        /* 累积数据到缓冲区，同时实时检测命令响应 "sucess"/"fail" 的开头字符
+                 * 如果累积过程中已包含完整响应，立即处理（即使还没遇到换行符） */
+                if (internal->rx_index < sizeof(internal->rx_buffer) - 1) {
+                    internal->rx_buffer[internal->rx_index++] = ch;
+                }
+                /* 检测命令响应是否已完整（累积过程中实时检测，无需等换行符）
+                 * 响应 "sucess" 长度=5，逐字符累积时一旦 >=5 就检查
+                 * 响应 "fail" 长度=4，逐字符累积时一旦 >=4 就检查 */
+                if (internal->response_pending && internal->rx_index >= strlen(FZ235_RESPONSE_SUCCESS)) {
+                    internal->rx_buffer[internal->rx_index] = '\0';
+                    if (strncasecmp((char *)internal->rx_buffer,
+                                   FZ235_RESPONSE_SUCCESS,
+                                   strlen(FZ235_RESPONSE_SUCCESS)) == 0) {
+                        /* 响应已完整，立即处理 */
+                        _fz235_parse_response(device, (char *)internal->rx_buffer,
+                                            internal->rx_index);
+                        internal->rx_index = 0;
+                    }
+                }
+                /* 缓冲区满时强制重置（防止异常数据卡死） */
+                if (internal->rx_index >= sizeof(internal->rx_buffer) - 1) {
+                    internal->rx_index = 0;
+                }
                     }
                 }
 
@@ -531,67 +554,92 @@ int fz235_send_command(fz235_device_t *device,
         return FZ235_ERR_NOT_INITIALIZED;
     }
 
-    os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
+    /* 超时重试次数（避免无限重试） */
+#define FZ235_SEND_RETRY_MAX  2
 
-    /* 清空响应缓冲区 */
-    memset(internal->response_buffer, 0, sizeof(internal->response_buffer));
-    internal->response_pending = true;
-    internal->response_length = 0;
-
-    /* 发送命令（无需添加换行符，可重试一次） */
-    int ret = sb_data_port_write(internal->data_port, cmd, strlen(cmd), 0);
-    if (ret <= 0) {
-        SYS_LOG_WRN("Device %d: Failed to send command: %s, retrying...", device->device_id, cmd);
-        os_thread_sleep(50);
-        ret = sb_data_port_write(internal->data_port, cmd, strlen(cmd), 0);
-        if (ret <= 0) {
-            SYS_LOG_WRN("Device %d: Send command failed again: %s", device->device_id, cmd);
-            internal->response_pending = false;
-            os_mutex_unlock(&internal->lock);
-            return FZ235_ERR_COMM_FAIL;
-        }
-    }
-
-    SYS_LOG_DBG("Device %d: Sent command: %s", device->device_id, cmd);
-    os_mutex_unlock(&internal->lock);
-
-    /* 等待响应 - 独立线程会在后台读取并处理
-     * 在等待期间持续检查响应状态，避免长时间持锁导致其他线程阻塞 */
-    os_time_t start_time = os_get_sys_time();
-    while (1) {
+    for (int retry = 0; retry <= FZ235_SEND_RETRY_MAX; retry++) {
         os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
-        if (!internal->response_pending) {
-            /* 响应已收到，退出循环继续处理 */
-            break;
+
+        /* 清空响应缓冲区，重置响应状态 */
+        memset(internal->response_buffer, 0, sizeof(internal->response_buffer));
+        internal->response_pending = true;
+        internal->response_length = 0;
+
+        /* 在实时数据上传期间（多设备同时竞争 SPI），发送前短暂休眠减少碰撞概率 */
+        os_thread_sleep(5);
+
+        /* 发送命令（可重试一次） */
+        int ret = sb_data_port_write(internal->data_port, cmd, strlen(cmd), 0);
+        if (ret <= 0) {
+            SYS_LOG_WRN("Device %d: Failed to send command: %s, retrying...", device->device_id, cmd);
+            os_thread_sleep(50);
+            ret = sb_data_port_write(internal->data_port, cmd, strlen(cmd), 0);
+            if (ret <= 0) {
+                SYS_LOG_WRN("Device %d: Send command failed again: %s", device->device_id, cmd);
+                internal->response_pending = false;
+                os_mutex_unlock(&internal->lock);
+                return FZ235_ERR_COMM_FAIL;
+            }
         }
-        if (os_get_sys_time() - start_time >= timeout_ms) {
-            /* 超时，清除标志并退出 */
-            SYS_LOG_WRN("Device %d: Command timeout (cmd=%s)", device->device_id, cmd);
-            internal->response_pending = false;
-            os_mutex_unlock(&internal->lock);
-            return FZ235_ERR_TIMEOUT;
-        }
+
+        SYS_LOG_DBG("Device %d: Sent command: %s", device->device_id, cmd);
         os_mutex_unlock(&internal->lock);
-        os_thread_sleep(20);  /* 短暂休眠让出 CPU，减少竞争 */
+
+        /* 等待响应 - 独立 RX 线程在后台接收并处理数据
+         * 在轮询等待期间让出 CPU，减少与 RX 线程的竞争 */
+        os_time_t start_time = os_get_sys_time();
+        bool got_response = false;
+
+        while (1) {
+            os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
+            if (!internal->response_pending) {
+                /* 响应已到达（由 RX 线程通过 _fz235_parse_response 设置） */
+                got_response = true;
+                os_mutex_unlock(&internal->lock);
+                break;
+            }
+            if (os_get_sys_time() - start_time >= timeout_ms) {
+                /* 超时了，但不要立即返回。
+                 * 可能存在竞态：超时检查通过后，RX 线程刚好收到响应。
+                 * 这种情况极少发生，通过重试解决。 */
+                SYS_LOG_WRN("Device %d: Command timeout (cmd=%s, retry=%d/%d)",
+                            device->device_id, cmd, retry, FZ235_SEND_RETRY_MAX);
+                internal->response_pending = false;
+                os_mutex_unlock(&internal->lock);
+                break;  /* 退出等待循环，由外层 for 决定是否重试 */
+            }
+            os_mutex_unlock(&internal->lock);
+            os_thread_sleep(20);  /* 短暂休眠让出 CPU */
+        }
+
+        /* 收到响应则处理并返回 */
+        if (got_response) {
+            os_mutex_lock(&internal->lock, OS_WAIT_FOREVER);
+
+            /* 复制响应到用户缓冲区 */
+            if (response && resp_size > 0) {
+                uint32_t copy_len = (internal->response_length < resp_size - 1) ?
+                                    internal->response_length : resp_size - 1;
+                strncpy(response, internal->response_buffer, copy_len);
+                response[copy_len] = '\0';
+            }
+
+            /* 检查响应是否成功 */
+            ret = (strncasecmp(internal->response_buffer, FZ235_RESPONSE_SUCCESS,
+                               strlen(FZ235_RESPONSE_SUCCESS)) == 0) ? FZ235_OK : FZ235_ERR_COMM_FAIL;
+
+            os_mutex_unlock(&internal->lock);
+            return ret;
+        }
+
+        /* 超时：准备重试。短暂休眠让设备准备好接收下一条命令 */
+        os_thread_sleep(50);
     }
 
-    /* 此时已持有 internal->lock，response_pending 必定为 false，无需再检查 */
-
-    /* 复制响应到用户缓冲区 */
-    if (response && resp_size > 0) {
-        uint32_t copy_len = (internal->response_length < resp_size - 1) ?
-                            internal->response_length : resp_size - 1;
-        strncpy(response, internal->response_buffer, copy_len);
-        response[copy_len] = '\0';
-    }
-
-    /* 检查响应是否成功 */
-    ret = (strncasecmp(internal->response_buffer, FZ235_RESPONSE_SUCCESS,
-                       strlen(FZ235_RESPONSE_SUCCESS)) == 0) ? FZ235_OK : FZ235_ERR_COMM_FAIL;
-
-    os_mutex_unlock(&internal->lock);
-
-    return ret;
+    /* 全部重试耗尽，仍然超时 */
+    SYS_LOG_WRN("Device %d: Command failed after %d retries: %s",
+                device->device_id, FZ235_SEND_RETRY_MAX + 1, cmd);
+    return FZ235_ERR_TIMEOUT;
 }
 
 /* ============================================================================

@@ -19,6 +19,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "wotest_key.h"
+
+/* 前向声明，打破 wotest_factory.h 的循环依赖 */
+typedef struct wotest_factory_state_s wotest_factory_state_t;
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -312,7 +315,7 @@ void wotest_factory_stop(bool close_load);
  * @brief 获取工厂测试状态
  * @return 工厂测试状态指针
  */
-const wotest_factory_state_t* wotest_factory_get_state(void);
+const struct wotest_factory_state_s* wotest_factory_get_state(void);
 
 
 #ifdef __cplusplus

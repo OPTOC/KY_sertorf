@@ -17,6 +17,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "wotest.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,7 +75,7 @@ typedef enum {
 /* 时序参数 */
 #define WOTEST_TEST_ITEM_DURATION_MS     2000    /* 单项测试持续时间 2秒 */
 #define WOTEST_TEST_SAMPLE_PERIOD_MS     100     /* 采样周期 100ms (10Hz) */
-#define WOTEST_TEST_LOAD_STABLE_MS       500     /* 负载稳定等待时间 500ms */
+#define WOTEST_TEST_LOAD_STABLE_MS       1200    /* 负载稳定等待时间 1.2秒 */
 #define WOTEST_TEST_SAMPLES_PER_ITEM     (WOTEST_TEST_ITEM_DURATION_MS / WOTEST_TEST_SAMPLE_PERIOD_MS)  /* 20次采样 */
 
 /* 通过率判定参数 - 允许错误次数（宏定义，可调整） */
@@ -87,7 +88,7 @@ typedef enum {
 /**
  * @brief 工厂测试状态
  */
-typedef struct {
+typedef struct wotest_factory_state_s {
     wotest_factory_phase_t phase;       /* 当前测试阶段 */
     uint8_t static_pass_count;          /* 静态测试通过项数 (0-6) */
     uint8_t dynamic_pass_count;         /* 动态测试通过项数 (0-6) */
