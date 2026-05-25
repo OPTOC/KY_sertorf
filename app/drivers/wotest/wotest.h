@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include "wotest_key.h"
 
+#define CURRENT_COMPENSATION 0.73f   /* 电流补偿值 (A)，根据实际测量调整 */
 /* 前向声明，打破 wotest_factory.h 的循环依赖 */
 typedef struct wotest_factory_state_s wotest_factory_state_t;
 #ifdef __cplusplus

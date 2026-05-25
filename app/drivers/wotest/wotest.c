@@ -541,7 +541,7 @@ static void _ads1115_poll_thread(void *arg)
             if (ads1115_read_raw(s_ads1115, &raw_current) == ADS1115_OK) {
                 /* 过滤明显异常的 raw 值 */
                 if (raw_current >= ADC_RAW_MIN && raw_current <= ADC_RAW_MAX) {
-                    current = _ads1115_convert_to_current(raw_current);
+                    current = _ads1115_convert_to_current(raw_current) + CURRENT_COMPENSATION;
                     s_wotest_state.items[WOTEST_ITEM_TOTAL_CURRENT].measured =
                         lpf_2nd_update(&s_current_filter, current);
                 } else {
