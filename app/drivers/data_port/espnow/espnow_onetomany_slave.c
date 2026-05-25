@@ -263,8 +263,10 @@ static void Ordinary_task()
     while (s_espnow_slave.espnow_device.is_running)
     {
         if(os_get_sys_time() - slave_task_timer > 1000) {
-            // 周期性发送广播数据
-            if( slave_task_count % (s_espnow_slave.Broadcast_Cycle) == 0){
+            // 周期性发送广播数据（Broadcast_data_len为0时停止广播）
+            if (s_espnow_slave.Broadcast_data_len > 0 &&
+                s_espnow_slave.Broadcast_Cycle > 0 &&
+                (slave_task_count % s_espnow_slave.Broadcast_Cycle) == 0) {
                 if (send_data_packet(s_espnow_broadcast_mac, ESPNOW_MSG_TYPE_DATA,
                                             (uint8_t *)s_espnow_slave.Broadcast_data,
                                             s_espnow_slave.Broadcast_data_len) != ESP_OK) {
@@ -282,11 +284,20 @@ static void Ordinary_task()
 
 void espnow_slave_set_broadcast_data(uint8_t *data, uint16_t len, uint8_t cycle_s)
 {
+    if (data == NULL || len == 0) {
+        // 停止广播：清空数据并置周期为0
+        memset(s_espnow_slave.Broadcast_data, 0, sizeof(s_espnow_slave.Broadcast_data));
+        s_espnow_slave.Broadcast_data_len = 0;
+        s_espnow_slave.Broadcast_Cycle = 0;
+        printf("Broadcast stopped\n");
+        return;
+    }
+
     memset(s_espnow_slave.Broadcast_data, 0, sizeof(s_espnow_slave.Broadcast_data));
     memcpy(s_espnow_slave.Broadcast_data, data, len);
     s_espnow_slave.Broadcast_data_len = len;
     s_espnow_slave.Broadcast_Cycle = cycle_s;
-    printf("Set broadcast data success, len: %d, cycle: %d data %s\n", len, cycle_s, s_espnow_slave.Broadcast_data);
+    printf("Set broadcast data success, len: %d, cycle: %d\n", len, cycle_s);
 }
 // ESPNOW 从机函数
 void espnow_slave_init(bool enable_ordinary_task)

@@ -29,6 +29,7 @@ typedef enum {
     ACTIVATE_STATE_NOT_ACTIVATED  = 0x00,  // 未激活
     ACTIVATE_STATE_ACTIVATED      = 0x01,  // 已激活
     ACTIVATE_STATE_ACTIVATING     = 0x02,  // 正在激活（APP已允许，等待slave确认）
+    ACTIVATE_STATE_DUPLICATE_ERR  = 0x03,  // 重复激活错误（主机收到DUPLICATE后通知从机）
 } activate_state_t;
 
 // 产品ID与密钥映射表结构

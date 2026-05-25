@@ -99,3 +99,13 @@ int activator_proto_send_activation_success(
 //==============================================================================
 typedef void (*activator_activation_accepted_cb_t)(const char *device_id, uint8_t product_id);
 void activator_proto_set_activation_accepted_cb(activator_activation_accepted_cb_t cb);
+
+//==============================================================================
+// ACTIVATION_ACK(DUPLICATE) 回调
+// 当上位机回 DUPLICATE 时，协议层通过此回调通知应用层，以便应用层
+// 向 slave 设备发送错误通知，slave 收到后停止广播并红灯闪烁
+// deviceId: MAC 字符串，格式 "XX-XX-XX-XX-XX-XX"
+// product_id: 产品 ID
+//==============================================================================
+typedef void (*activator_activation_duplicate_cb_t)(const char *device_id, uint8_t product_id);
+void activator_proto_set_activation_duplicate_cb(activator_activation_duplicate_cb_t cb);

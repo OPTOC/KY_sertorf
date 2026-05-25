@@ -105,6 +105,17 @@ static int activate_cache_find(const uint8_t *mac, uint8_t product_id)
     return -1;
 }
 
+static int activate_cache_find_by_mac(const uint8_t *mac)
+{
+    for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
+        if (activate_master.cache[i].valid &&
+            memcmp(activate_master.cache[i].mac, mac, 6) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 /**
  * @brief 向缓存队列添加条目（FIFO，超出容量则覆盖最老的）
  */
@@ -371,6 +382,22 @@ void factory_slave_thread(void *arg)
                     break;
                 }
             }
+            // 情况3：收到master广播回来的重复激活错误（state=DUPLICATE_ERR），停止广播并红灯闪烁
+            else if (recv_data.state == ACTIVATE_STATE_DUPLICATE_ERR &&
+                     recv_data.product_id == activate_slave.broadcast_data.product_id) {
+                uint8_t dec_ext_mac[6];
+                const uint8_t *external_key = activate_slave.key_map ? activate_slave.key_map->external_key : NULL;
+                ky_aes_ctr_decrypt(recv_data.mac, MAC_ADDR_SIZE, dec_ext_mac,
+                                   external_key ? external_key : (uint8_t *)ACTIVATE_external_KEY_def);
+                if (memcmp(dec_ext_mac, activate_slave.broadcast_data.mac, MAC_ADDR_SIZE) == 0) {
+                    SYS_LOG_WRN("Slave received duplicate error! Stopping broadcast, blinking red");
+                    // 停止ESP-NOW广播
+                    espnow_slave_set_broadcast_data(NULL, 0, 0);
+                    // 红灯闪烁（亮1秒灭1秒）
+                    rf_rgb_color_change(0, RGB_COLOR_RAD);
+                    rf_rgb_update_cyle(0, 1000);
+                }
+            }
         } else {
             // 数据不完整时丢弃
             port_drain(activate_slave.espnow_slave_port);
@@ -537,6 +564,62 @@ int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t 
 }
 
 //==============================================================================
+// ACTIVATION_ACK(DUPLICATE) 回调实现
+// 当 Host PC 回 DUPLICATE 时，通过此回调向 slave 发送错误通知
+//==============================================================================
+static void activation_duplicate_cb(const char *device_id, uint8_t product_id)
+{
+    // 解析 device_id "XX-XX-XX-XX-XX-XX" 回 MAC
+    uint8_t mac[6];
+    unsigned int m0, m1, m2, m3, m4, m5;
+    if (sscanf(device_id, "%02X-%02X-%02X-%02X-%02X-%02X",
+               &m0, &m1, &m2, &m3, &m4, &m5) != 6) {
+        SYS_LOG_ERR("Failed to parse device_id: %s", device_id);
+        return;
+    }
+    mac[0] = (uint8_t)m0; mac[1] = (uint8_t)m1; mac[2] = (uint8_t)m2;
+    mac[3] = (uint8_t)m3; mac[4] = (uint8_t)m4; mac[5] = (uint8_t)m5;
+
+    // 查找缓存
+    int idx = activate_cache_find(mac, product_id);
+    if (idx < 0) {
+        idx = activate_cache_find_by_mac(mac);
+        if (idx < 0) {
+            SYS_LOG_WRN("Cache miss for DUPLICATE deviceId=%s product=0x%02X",
+                        device_id, product_id);
+            return;
+        }
+    }
+
+    SYS_LOG_INF("DUPLICATE -> sending error to slave product=0x%02X", product_id);
+
+    // 双重加密 MAC 并发送给 slave（state=ACTIVATE_STATE_DUPLICATE_ERR）
+    const product_key_map_t *key_map = get_key_map_by_product_id(product_id);
+    const uint8_t *internal_key = key_map ? key_map->internal_key : ACTIVATE_internal_KEY_def;
+    const uint8_t *external_key = key_map ? key_map->external_key : ACTIVATE_external_KEY_def;
+
+    uint8_t enc_int_mac[6];
+    uint8_t enc_ext_mac[6];
+    ky_aes_ctr_encrypt(mac, MAC_ADDR_SIZE, enc_int_mac, (uint8_t *)internal_key);
+    ky_aes_ctr_encrypt(enc_int_mac, MAC_ADDR_SIZE, enc_ext_mac, (uint8_t *)external_key);
+
+    activate_broadcast_data_t to_slave;
+    memcpy(to_slave.mac, enc_ext_mac, 6);
+    to_slave.product_id = product_id;
+    to_slave.state = ACTIVATE_STATE_DUPLICATE_ERR;
+
+    sb_data_port_write(activate_master.espnow_master_port,
+                       (uint8_t *)&to_slave, sizeof(to_slave), 0);
+
+    // 更新状态
+    activate_master.cache[idx].state = ACTIVATE_STATE_DUPLICATE_ERR;
+    activate_master.cache[idx].timestamp = os_get_sys_time();
+
+    SYS_LOG_INF("Duplicate error sent to slave: "MACSTR" product=0x%02X",
+                MAC2STR(mac), product_id);
+}
+
+//==============================================================================
 // ACTIVATION_ACK(ACCEPTED) 回调实现
 // 当 Host PC 回 ACCEPTED 时，通过此回调向 slave 发送激活许可
 //==============================================================================
@@ -620,6 +703,9 @@ int activate_master_init(void)
 
     // 注册 ACTIVATION_ACK ACCEPTED 回调
     activator_proto_set_activation_accepted_cb(activation_accepted_cb);
+
+    // 注册 ACTIVATION_ACK DUPLICATE 回调
+    activator_proto_set_activation_duplicate_cb(activation_duplicate_cb);
 
     return 0;
 }

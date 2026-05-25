@@ -52,6 +52,7 @@ static uint32_t s_last_heartbeat_tick = 0;    // 上次发 HEARTBEAT 的系统 t
 // ACTIVATION_ACK ACCEPTED 回调 + pending 表
 //==============================================================================
 static activator_activation_accepted_cb_t s_activation_accepted_cb = NULL;
+static activator_activation_duplicate_cb_t s_activation_duplicate_cb = NULL;
 
 // Pending ACTIVATION 表：记录每条 ACTIVATION 的 seq -> (mac, product_id)
 // 用于在 ACTIVATION_ACK ACCEPTED 时，通知应用层向对应 slave 发激活许可
@@ -216,6 +217,11 @@ static void pending_clear(void)
 void activator_proto_set_activation_accepted_cb(activator_activation_accepted_cb_t cb)
 {
     s_activation_accepted_cb = cb;
+}
+
+void activator_proto_set_activation_duplicate_cb(activator_activation_duplicate_cb_t cb)
+{
+    s_activation_duplicate_cb = cb;
 }
 
 //==============================================================================
@@ -434,7 +440,21 @@ static void handle_activation_ack(const uint8_t *payload, size_t len)
         }
         case ACTIVATOR_ACK_DUPLICATE:
             SYS_LOG_WRN("ACK DUPLICATE for MAC "MACSTR, MAC2STR(mac));
+            // 先获取 product_id，再移除
+            uint8_t dup_product_id = 0;
+            pending_find_by_mac(mac, &dup_product_id);
             pending_remove_by_mac(mac);
+            // 触发回调，通知应用层向对应 slave 发送错误通知（停止广播+红灯）
+            if (s_activation_duplicate_cb != NULL) {
+                SYS_LOG_WRN("Triggering duplicate callback for MAC "MACSTR" product_id=0x%02X",
+                            MAC2STR(mac), dup_product_id);
+                char device_id[18];
+                snprintf(device_id, sizeof(device_id),
+                         "%02X-%02X-%02X-%02X-%02X-%02X",
+                         mac[0], mac[1], mac[2],
+                         mac[3], mac[4], mac[5]);
+                s_activation_duplicate_cb(device_id, dup_product_id);
+            }
             break;
         case ACTIVATOR_ACK_QUOTA_REACHED:
             SYS_LOG_INF("ACK QUOTA_REACHED, transitioning to IDLE");
