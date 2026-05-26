@@ -387,6 +387,8 @@ static void key_sys_word_start(void)
 }
 void sertrf_key_init(void)
 {
+    // 初始化其他按键引脚
+    pin_cfg_output(&g_cfg_board->usb_switch);
     
     key_instance_declare(&key1, 1, gpio_key_read, gpio_key_init, gpio_key_deinit, (cfg_board_pin_io_t* )&g_cfg_board->key_mode_switch);
 
@@ -453,10 +455,12 @@ void hard_reset_set(uint8_t value)
 #if (USB_ENABLE)
 void usb_switch_off(void)
 {
+    SYS_LOG_DBG("USB switch off\n");
     pin_set_valid(&g_cfg_board->usb_switch, 0);
 }
 void usb_switch_on(void)
 {
+    SYS_LOG_DBG("USB switch on\n");
     pin_set_valid(&g_cfg_board->usb_switch, 1);
 }
 #endif 
