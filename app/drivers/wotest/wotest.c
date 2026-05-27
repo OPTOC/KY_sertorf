@@ -643,8 +643,14 @@ int wotest_init(void)
         s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
         if (s_fz235_servo) {
             fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
-            fz235_stop(s_fz235_servo);
-            fz235_load_off(s_fz235_servo);
+            if (fz235_stop(s_fz235_servo) != 0) {
+                SYS_LOG_WRN("FZ235 SERVO stop failed");
+                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
+            }
+            if (fz235_load_off(s_fz235_servo) != 0) {
+                SYS_LOG_WRN("FZ235 SERVO load off failed");
+                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
+            }
             wotest_set_servo_load_current(g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
             SYS_LOG_INF("Servo FZ235 enabled (UART2)");
         }
@@ -668,8 +674,14 @@ int wotest_init(void)
         s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
         if (s_fz235_fc) {
             fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
-            fz235_stop(s_fz235_fc);
-            fz235_load_off(s_fz235_fc);
+            if (fz235_stop(s_fz235_fc) != 0) {
+                SYS_LOG_WRN("FZ235 FC stop failed");
+                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
+            }
+            if (fz235_load_off(s_fz235_fc) != 0) {
+                SYS_LOG_WRN("FZ235 FC load off failed");
+                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
+            }
             wotest_set_fc_load_current(g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
             SYS_LOG_INF("FC FZ235 enabled (UART3)");
         }
@@ -693,8 +705,14 @@ int wotest_init(void)
         s_fz235_esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
         if (s_fz235_esc) {
             fz235_set_callback(s_fz235_esc, _fz235_esc_callback, NULL);
-            fz235_stop(s_fz235_esc);
-            fz235_load_off(s_fz235_esc);
+            if (fz235_stop(s_fz235_esc) != 0) {
+                SYS_LOG_WRN("FZ235 ESC stop failed");
+                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
+            }
+            if (fz235_load_off(s_fz235_esc) != 0) {
+                SYS_LOG_WRN("FZ235 ESC load off failed");
+                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
+            }
             float esc_cur = g_cfg_app->wotest_reference.esc_load_current;
             if (esc_cur <= 0) esc_cur = WOTEST_DEFAULT_ESC_LOAD_CURRENT;
             wotest_set_esc_load_current(esc_cur);
