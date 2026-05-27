@@ -49,7 +49,7 @@ static cfg_app_t const s_cfg_app_default = {
         .reference = {5.0f, 0.5f, 12.0f, 1.0f, 12.0f, 2.0f},
         /* 动态测试参考值（开启负载后，通常电压略低） */
         .dynamic_reference = {4.8f, 0.5f, 11.5f, 1.0f, 11.5f, 2.0f},
-        .esc_load_current = 2.0f,
+        .esc_load_current = 1.0f,
         /* 静态容差值（每项独立，电压用绝对值V，电流用百分比） */
         .static_tolerance = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
         /* 动态容差值（每项独立，电压用绝对值V，电流用百分比） */

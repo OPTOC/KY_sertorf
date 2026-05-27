@@ -483,3 +483,9 @@ int uart_screen_send_dynamic_tolerance(const int16_t tolerance[6])
     }
     return _send_frame(UART_SCREEN_CMD_REQ_DYNAMIC_TOL, buf, 12);
 }
+
+int uart_screen_send_key_release(void)
+{
+    uint8_t data = 0;
+    return _send_frame(UART_SCREEN_CMD_KEY_RELEASE, &data, 1);
+}

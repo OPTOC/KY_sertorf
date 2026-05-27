@@ -46,6 +46,7 @@ extern "C" {
 #define UART_SCREEN_CMD_TEST_STATUS         0x50    /* 测试状态上报 */
 #define UART_SCREEN_CMD_TEST_RESULT         0x51    /* 测试结果上报 */
 #define UART_SCREEN_CMD_KEY_TRIGGER_MODE    0x52    /* 按键触发工厂测试模式状态通知 */
+#define UART_SCREEN_CMD_KEY_RELEASE         0x53    /* 按键松开通知 */
 
 /* 屏幕 -> MCU 命令 */
 #define UART_SCREEN_CMD_SET_LOAD            0x11    /* 设置负载电流 */
@@ -216,6 +217,12 @@ int uart_screen_send_static_tolerance(const int16_t tolerance[6]);
  * @return 0=成功, <0=失败
  */
 int uart_screen_send_dynamic_tolerance(const int16_t tolerance[6]);
+
+/**
+ * @brief 发送按键松开通知到屏幕
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_key_release(void);
 
 #ifdef __cplusplus
 }

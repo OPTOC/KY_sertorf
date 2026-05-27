@@ -152,7 +152,7 @@ typedef struct // 设备配置统一数据结构
         float dynamic_tolerance[6];    // 动态容差值（每项独立）
     } wotest_reference;
 
-    uint32_t reserve[4];  // 预留占位（新增 static_tolerance[6] + dynamic_tolerance[6]，保证参数总长度不变）
+    uint32_t reserve[4];  // 预留占位
 
     uint32_t crc32; // 校验数据（可放于任何位置）
 } cfg_app_t;

@@ -73,6 +73,10 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
     if (s_key_factory_trigger_mode && event == KEY_EVENT_PRESS_DOWN && !s_key_trigger_executed) {
         /* 标记已执行，防止按下期间重复触发 */
         s_key_trigger_executed = true;
+        
+        /* 通知串口屏幕按键触发模式状态 */
+        extern int uart_screen_send_key_trigger_mode(bool);
+        uart_screen_send_key_trigger_mode(1);
 
         /* 启动工厂测试 */
         extern int wotest_load_start(void);
@@ -84,15 +88,16 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
             SYS_LOG_WRN("Factory test start blocked: init errors=%d",
                         wotest_factory_get_init_error_count());
         }
-        /* 通知串口屏幕按键触发模式状态 */
-        extern int uart_screen_send_key_trigger_mode(bool);
-        uart_screen_send_key_trigger_mode(1);
         SYS_LOG_INF("Factory test triggered by key press!");
     }
 
     /* 按键松开时清除触发执行标志，允许下一次触发 */
     if (event == KEY_EVENT_PRESS_UP) {
         s_key_trigger_executed = false;
+        /* 通知屏幕按键已松开 */
+        extern int uart_screen_send_key_release(void);
+        uart_screen_send_key_release();
+        
     }
 }
 static void key_press_trigger_callback(uint8_t key_id, void *user_data)

@@ -165,6 +165,7 @@ WOTEST (Workplace Test) 是飞控电源板测试工装模块，用于自动化�
 | 0x50 | **TEST_STATUS** | 测试状态上报 | 详见下文 | 可变 |
 | 0x51 | **TEST_RESULT** | 测试结果上报 | uint8_t | 5 |
 | 0x52 | **KEY_TRIGGER_MODE** | 按键触发工厂测试模式状态通知 | uint8_t (0=关闭, 1=开启) | 5 |
+| 0x53 | **KEY_RELEASE** | 按键松开通知 | 无 | 4 |
 | 0x39 | **STATIC_TOL** | 静态容差值上报 | uint16_t[6] (×100) | 16 |
 | 0x3A | **DYNAMIC_TOL** | 动态容差值上报 | uint16_t[6] (×100) | 16 |
 

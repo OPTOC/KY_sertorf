@@ -743,7 +743,8 @@ int wotest_init(void)
                 SYS_LOG_WRN("FZ235 SERVO load off failed");
                 wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
             }
-            wotest_set_servo_load_current(g_cfg_app->wotest_reference.reference[WOTEST_ITEM_SERVO_CURRENT]);
+            /* 使用动态参考值中的舵机电流项 */
+            fz235_set_current(s_fz235_servo, g_cfg_app->wotest_reference.dynamic_reference[WOTEST_ITEM_SERVO_CURRENT]);
             SYS_LOG_INF("Servo FZ235 enabled (UART2)");
         }
     }
@@ -774,7 +775,8 @@ int wotest_init(void)
                 SYS_LOG_WRN("FZ235 FC load off failed");
                 wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
             }
-            wotest_set_fc_load_current(g_cfg_app->wotest_reference.reference[WOTEST_ITEM_FC_CURRENT]);
+            /* 使用动态参考值中的飞控电流项 */
+            fz235_set_current(s_fz235_fc, g_cfg_app->wotest_reference.dynamic_reference[WOTEST_ITEM_FC_CURRENT]);
             SYS_LOG_INF("FC FZ235 enabled (UART3)");
         }
     }
@@ -807,7 +809,7 @@ int wotest_init(void)
             }
             float esc_cur = g_cfg_app->wotest_reference.esc_load_current;
             if (esc_cur <= 0) esc_cur = WOTEST_DEFAULT_ESC_LOAD_CURRENT;
-            wotest_set_esc_load_current(esc_cur);
+            fz235_set_current(s_fz235_esc, esc_cur);
             SYS_LOG_INF("ESC FZ235 enabled (UART1)");
         }
     }
@@ -858,8 +860,8 @@ int wotest_init(void)
     }
     uart_screen_set_callback(_screen_cmd_callback);
 
-    /* 通知屏幕按键触发模式已开启 */
-    uart_screen_send_key_trigger_mode(true);
+    // /* 通知屏幕按键触发模式已开启 */
+    // uart_screen_send_key_trigger_mode(true);
 
     /* 10.5 初始化工厂测试模块 */
     ret = wotest_factory_init();
