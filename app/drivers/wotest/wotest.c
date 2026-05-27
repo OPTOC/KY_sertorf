@@ -422,7 +422,21 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
                     uart_screen_send_flag = 0;
                     uart_screen_send_static_dynamic_flag = 0;
                     SYS_LOG_DBG("0x03");
-                }
+                } else if(data[0] == 04){
+                    /* 开启 ESC 负载 */
+                    wotest_load_esc_start();
+                    wotest_esc_load_on();
+                    uart_screen_send_flag = 1;
+                    uart_screen_send_static_dynamic_flag = 0;
+                    SYS_LOG_DBG("0x04: ESC load on");
+                } else if(data[0] == 05){
+                    /* 关闭 ESC 负载 */
+                    wotest_esc_load_off();
+                    wotest_load_esc_stop();
+                    uart_screen_send_flag = 0;
+                    uart_screen_send_static_dynamic_flag = 0;
+                    SYS_LOG_DBG("0x05: ESC load off");
+                } 
             }
             break;
         }
