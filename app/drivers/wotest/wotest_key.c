@@ -84,6 +84,9 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
             SYS_LOG_WRN("Factory test start blocked: init errors=%d",
                         wotest_factory_get_init_error_count());
         }
+        /* 通知串口屏幕按键触发模式状态 */
+        extern int uart_screen_send_key_trigger_mode(bool);
+        uart_screen_send_key_trigger_mode(1);
         SYS_LOG_INF("Factory test triggered by key press!");
     }
 

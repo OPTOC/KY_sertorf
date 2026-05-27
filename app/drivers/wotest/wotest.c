@@ -790,6 +790,9 @@ int wotest_init(void)
     }
     uart_screen_set_callback(_screen_cmd_callback);
 
+    /* 通知屏幕按键触发模式已开启 */
+    uart_screen_send_key_trigger_mode(true);
+
     /* 10.5 初始化工厂测试模块 */
     ret = wotest_factory_init();
     if (ret != 0) {

@@ -450,3 +450,9 @@ int uart_screen_send_dynamic_reference(const uart_screen_reference_t *reference)
     /* 使用新命令 0x52 发送动态参考值 */
     return _send_frame(UART_SCREEN_CMD_REPORT_DYNAMIC_REF, buf, 12);
 }
+
+int uart_screen_send_key_trigger_mode(bool enabled)
+{
+    uint8_t data = enabled ? 1 : 0;
+    return _send_frame(UART_SCREEN_CMD_KEY_TRIGGER_MODE, &data, 1);
+}

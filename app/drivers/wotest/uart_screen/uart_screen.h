@@ -45,6 +45,7 @@ extern "C" {
 #define UART_SCREEN_CMD_REPORT_DYNAMIC_REF  0x05    /* 发送动态参考值 */
 #define UART_SCREEN_CMD_TEST_STATUS         0x50    /* 测试状态上报 */
 #define UART_SCREEN_CMD_TEST_RESULT         0x51    /* 测试结果上报 */
+#define UART_SCREEN_CMD_KEY_TRIGGER_MODE    0x52    /* 按键触发工厂测试模式状态通知 */
 
 /* 屏幕 -> MCU 命令 */
 #define UART_SCREEN_CMD_SET_LOAD            0x11    /* 设置负载电流 */
@@ -190,6 +191,13 @@ int uart_screen_send_test_status(uint8_t phase, uint8_t static_passed,
  * @return 0=成功, <0=失败
  */
 int uart_screen_send_dynamic_reference(const uart_screen_reference_t *reference);
+
+/**
+ * @brief 发送按键触发工厂测试模式状态到屏幕
+ * @param enabled 模式是否启用
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_key_trigger_mode(bool enabled);
 
 #ifdef __cplusplus
 }
