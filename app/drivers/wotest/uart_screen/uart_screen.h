@@ -58,6 +58,10 @@ extern "C" {
 #define UART_SCREEN_CMD_REQ_STATIC_REF      0x34    /* 获取静态参考值 */
 #define UART_SCREEN_CMD_REQ_DYNAMIC_REF     0x35    /* 获取动态参考值 */
 #define UART_SCREEN_CMD_FACTORY_START_KEY    0x36    /* 按键触发启动工厂测试（等效按键按下启动） */
+#define UART_SCREEN_CMD_SET_STATIC_TOL      0x37    /* 设置静态容差值 */
+#define UART_SCREEN_CMD_SET_DYNAMIC_TOL      0x38    /* 设置动态容差值 */
+#define UART_SCREEN_CMD_REQ_STATIC_TOL       0x39    /* 获取静态容差值 */
+#define UART_SCREEN_CMD_REQ_DYNAMIC_TOL      0x3A    /* 获取动态容差值 */
 
 /* 错误码定义 */
 #define UART_SCREEN_OK              0
@@ -198,6 +202,20 @@ int uart_screen_send_dynamic_reference(const uart_screen_reference_t *reference)
  * @return 0=成功, <0=失败
  */
 int uart_screen_send_key_trigger_mode(bool enabled);
+
+/**
+ * @brief 发送静态容差值到屏幕
+ * @param tolerance 容差值数组（×100，电压用V，电流用百分比）
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_static_tolerance(const int16_t tolerance[6]);
+
+/**
+ * @brief 发送动态容差值到屏幕
+ * @param tolerance 容差值数组（×100，电压用V，电流用百分比）
+ * @return 0=成功, <0=失败
+ */
+int uart_screen_send_dynamic_tolerance(const int16_t tolerance[6]);
 
 #ifdef __cplusplus
 }

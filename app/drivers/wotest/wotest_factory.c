@@ -41,8 +41,8 @@ static wotest_factory_state_t s_factory_state = {
 
 /* 工厂测试配置 */
 static wotest_factory_config_t s_factory_config = {
-    .voltage_tolerance = 1.0f,
-    .current_tolerance_pct = 0.5f,
+    .static_tolerance = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
+    .dynamic_tolerance = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
     .esc_load_current = 2.0f,
 };
 
@@ -220,22 +220,19 @@ static void _open_loads(void)
 
 /**
  * @brief 检查当前项是否在容差范围内
+ * @param item 测试项索引
  * @param measured 实测值
  * @param reference 参考值
- * @param is_current 是否为电流项
+ * @param is_static 是否为静态测试（true=静态，false=动态）
  * @return true=通过, false=失败
  */
-static bool _check_tolerance(float measured, float reference, bool is_current)
+static bool _check_tolerance(wotest_test_item_t item, float measured, float reference, bool is_static)
 {
-    float tolerance;
-    if (is_current) {
-        tolerance = reference * s_factory_config.current_tolerance_pct;
-    } else {
-        tolerance = s_factory_config.voltage_tolerance;
-    }
+    float tolerance = is_static
+        ? s_factory_config.static_tolerance[item]
+        : s_factory_config.dynamic_tolerance[item];
 
     float diff = fabsf(measured - reference);
-    /* 只在测试结束时打印汇总，或者只打印失败情况，减少日志量 */
     return diff <= tolerance;
 }
 
@@ -311,10 +308,9 @@ static uint8_t _process_static_test(void)
     uint32_t now = os_get_sys_time();
     float measured = _get_measured_value(s_factory_state.current_item);
     float reference = s_factory_config.static_reference[s_factory_state.current_item];
-    bool is_current_item = _is_current_item(s_factory_state.current_item);
 
     /* 检查是否在容差范围内，累计通过/失败次数 */
-    if (!_check_tolerance(measured, reference, is_current_item)) {
+    if (!_check_tolerance(s_factory_state.current_item, measured, reference, true)) {
         s_factory_state.sample_fail_count++;
     } else {
         s_factory_state.sample_pass_count++;
@@ -434,10 +430,9 @@ static uint8_t _process_dynamic_test_1(void)
 
     float measured = _get_measured_value(s_factory_state.current_item);
     float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
-    bool is_current_item = _is_current_item(s_factory_state.current_item);
 
     /* 检查是否在容差范围内，累计通过/失败次数 */
-    if (!_check_tolerance(measured, reference, is_current_item)) {
+    if (!_check_tolerance(s_factory_state.current_item, measured, reference, false)) {
         s_factory_state.sample_fail_count++;
     } else {
         s_factory_state.sample_pass_count++;
@@ -545,10 +540,9 @@ static uint8_t _process_dynamic_test_2(void)
 
     float measured = _get_measured_value(s_factory_state.current_item);
     float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
-    bool is_current_item = _is_current_item(s_factory_state.current_item);
 
     /* 检查是否在容差范围内，累计通过/失败次数 */
-    if (!_check_tolerance(measured, reference, is_current_item)) {
+    if (!_check_tolerance(s_factory_state.current_item, measured, reference, false)) {
         s_factory_state.sample_fail_count++;
     } else {
         s_factory_state.sample_pass_count++;
@@ -649,6 +643,8 @@ int wotest_factory_init(void)
     for (int i = 0; i < WOTEST_TEST_ITEM_COUNT; i++) {
         s_factory_config.static_reference[i] = g_cfg_app->wotest_reference.reference[i];
         s_factory_config.dynamic_reference[i] = g_cfg_app->wotest_reference.dynamic_reference[i];
+        s_factory_config.static_tolerance[i] = g_cfg_app->wotest_reference.static_tolerance[i];
+        s_factory_config.dynamic_tolerance[i] = g_cfg_app->wotest_reference.dynamic_tolerance[i];
     }
 
     /* 从 NVS 加载 ESC 负载电流 */
@@ -877,6 +873,34 @@ int wotest_factory_set_dynamic_references(const float values[6])
     for (int i = 0; i < 6; i++) {
         s_factory_config.dynamic_reference[i] = values[i];
     }
+    return 0;
+}
+
+int wotest_factory_set_static_tolerance(const float values[6])
+{
+    if (!values) {
+        return -1;
+    }
+    for (int i = 0; i < 6; i++) {
+        s_factory_config.static_tolerance[i] = values[i];
+    }
+    /* 保存到 NVS */
+    extern int app_cfg_set_wotest_static_tolerance(const float[6]);
+    app_cfg_set_wotest_static_tolerance(values);
+    return 0;
+}
+
+int wotest_factory_set_dynamic_tolerance(const float values[6])
+{
+    if (!values) {
+        return -1;
+    }
+    for (int i = 0; i < 6; i++) {
+        s_factory_config.dynamic_tolerance[i] = values[i];
+    }
+    /* 保存到 NVS */
+    extern int app_cfg_set_wotest_dynamic_tolerance(const float[6]);
+    app_cfg_set_wotest_dynamic_tolerance(values);
     return 0;
 }
 

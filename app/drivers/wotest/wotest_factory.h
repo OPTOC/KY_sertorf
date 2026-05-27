@@ -122,8 +122,8 @@ typedef struct wotest_factory_state_s {
 typedef struct {
     float static_reference[WOTEST_TEST_ITEM_COUNT];   /* 静态参考值 */
     float dynamic_reference[WOTEST_TEST_ITEM_COUNT];  /* 动态参考值 */
-    float voltage_tolerance;         /* 电压容差 (V) */
-    float current_tolerance_pct;     /* 电流容差百分比 */
+    float static_tolerance[WOTEST_TEST_ITEM_COUNT];    /* 静态容差值（每项独立） */
+    float dynamic_tolerance[WOTEST_TEST_ITEM_COUNT];   /* 动态容差值（每项独立） */
     float esc_load_current;           /* ESC 负载电流 (A) */
 } wotest_factory_config_t;
 
@@ -209,6 +209,20 @@ int wotest_factory_set_static_references(const float values[6]);
  * @return 0=成功, <0=失败
  */
 int wotest_factory_set_dynamic_references(const float values[6]);
+
+/**
+ * @brief 批量设置静态容差值
+ * @param values 6个容差值数组
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_static_tolerance(const float values[6]);
+
+/**
+ * @brief 批量设置动态容差值
+ * @param values 6个容差值数组
+ * @return 0=成功, <0=失败
+ */
+int wotest_factory_set_dynamic_tolerance(const float values[6]);
 
 /**
  * @brief 检查是否正在进行工厂测试

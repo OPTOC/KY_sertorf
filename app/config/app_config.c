@@ -667,3 +667,29 @@ int app_cfg_set_wotest_esc_load_current(float current)
     SYS_LOG_INF("wotest esc_load_current saved: %.2fA", current);
     return 0;
 }
+
+int app_cfg_set_wotest_static_tolerance(const float tolerance[6])
+{
+    if (!tolerance) {
+        return -1;
+    }
+    for (int i = 0; i < 6; i++) {
+        s_cfg_app.wotest_reference.static_tolerance[i] = tolerance[i];
+    }
+    app_cfg_do_save(0);
+    SYS_LOG_INF("wotest static tolerance saved");
+    return 0;
+}
+
+int app_cfg_set_wotest_dynamic_tolerance(const float tolerance[6])
+{
+    if (!tolerance) {
+        return -1;
+    }
+    for (int i = 0; i < 6; i++) {
+        s_cfg_app.wotest_reference.dynamic_tolerance[i] = tolerance[i];
+    }
+    app_cfg_do_save(0);
+    SYS_LOG_INF("wotest dynamic tolerance saved");
+    return 0;
+}

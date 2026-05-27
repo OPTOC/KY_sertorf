@@ -163,14 +163,12 @@ static void _update_test_status(void)
             reference = g_cfg_app->wotest_reference.reference[i];
         }
 
-        /* 计算容差（电流使用百分比，电压使用绝对值） */
+        /* 计算容差（使用 NVS 中存储的每项独立容差值） */
         float tolerance;
-        if (i == WOTEST_ITEM_SERVO_CURRENT ||
-            i == WOTEST_ITEM_FC_CURRENT ||
-            i == WOTEST_ITEM_TOTAL_CURRENT) {
-            tolerance = reference * WOTEST_CURRENT_TOLERANCE_PCT;
+        if (use_dynamic) {
+            tolerance = g_cfg_app->wotest_reference.dynamic_tolerance[i];
         } else {
-            tolerance = WOTEST_VOLTAGE_TOLERANCE_ABS;
+            tolerance = g_cfg_app->wotest_reference.static_tolerance[i];
         }
         item->tolerance = tolerance;
 
@@ -505,6 +503,62 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
             /* 获取动态参考值 */
             wotest_send_dynamic_reference();
             break;
+        }
+
+        case UART_SCREEN_CMD_SET_STATIC_TOL: {
+            /* 设置静态容差值: uint16_t[6] (大端, ×100) */
+            if (len == 12) {
+                float tolerance[6];
+                for (int i = 0; i < 6; i++) {
+                    uint16_t value = (data[i*2]) | (data[i*2+1] << 8);
+                    tolerance[i] = (float)value / 100.0f;
+                }
+                extern int wotest_factory_set_static_tolerance(const float[6]);
+                wotest_factory_set_static_tolerance(tolerance);
+            }
+            break;
+            SYS_LOG_WRN("Set static tolerance from screen");
+        }
+
+        case UART_SCREEN_CMD_SET_DYNAMIC_TOL: {
+            /* 设置动态容差值: uint16_t[6] (大端, ×100) */
+            if (len == 12) {
+                float tolerance[6];
+                for (int i = 0; i < 6; i++) {
+                    uint16_t value = (data[i*2]) | (data[i*2+1] << 8);
+                    tolerance[i] = (float)value / 100.0f;
+                }
+                extern int wotest_factory_set_dynamic_tolerance(const float[6]);
+                wotest_factory_set_dynamic_tolerance(tolerance);
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_REQ_STATIC_TOL: {
+            /* 获取静态容差值 */
+            {
+                int16_t tol[6];
+                for (int i = 0; i < 6; i++) {
+                    tol[i] = (int16_t)(g_cfg_app->wotest_reference.static_tolerance[i] * 100.0f);
+                }
+                extern int uart_screen_send_static_tolerance(const int16_t[6]);
+                uart_screen_send_static_tolerance(tol);
+            }
+            break;
+        }
+
+        case UART_SCREEN_CMD_REQ_DYNAMIC_TOL: {
+            /* 获取动态容差值 */
+            {
+                int16_t tol[6];
+                for (int i = 0; i < 6; i++) {
+                    tol[i] = (int16_t)(g_cfg_app->wotest_reference.dynamic_tolerance[i] * 100.0f);
+                }
+                extern int uart_screen_send_dynamic_tolerance(const int16_t[6]);
+                uart_screen_send_dynamic_tolerance(tol);
+            }
+            break;
+            SYS_LOG_WRN("Send dynamic tolerance to screen");
         }
 
         case UART_SCREEN_CMD_FACTORY_START_KEY: {

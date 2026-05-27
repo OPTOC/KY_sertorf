@@ -153,6 +153,10 @@ WOTEST (Workplace Test) 是飞控电源板测试工装模块，用于自动化�
 | 0x32 | **GET_TEST_STATUS** | 获取测试状态 | 无 | 4 |
 | 0x33 | **SET_STATIC_REF** | 设置静态参考值 | uint16_t[6] | 16 |
 | 0x36 | **FACTORY_TEST_START_KEY** | 按键触发启动工厂测试（等效按键按下启动） | 无 | 4 |
+| 0x37 | **SET_STATIC_TOL** | 设置静态容差值 | uint16_t[6] (×100) | 16 |
+| 0x38 | **SET_DYNAMIC_TOL** | 设置动态容差值 | uint16_t[6] (×100) | 16 |
+| 0x39 | **GET_STATIC_TOL** | 获取静态容差值 | 无 | 4 |
+| 0x3A | **GET_DYNAMIC_TOL** | 获取动态容差值 | 无 | 4 |
 
 #### MCU → 屏幕 新增命令
 
@@ -161,6 +165,8 @@ WOTEST (Workplace Test) 是飞控电源板测试工装模块，用于自动化�
 | 0x50 | **TEST_STATUS** | 测试状态上报 | 详见下文 | 可变 |
 | 0x51 | **TEST_RESULT** | 测试结果上报 | uint8_t | 5 |
 | 0x52 | **KEY_TRIGGER_MODE** | 按键触发工厂测试模式状态通知 | uint8_t (0=关闭, 1=开启) | 5 |
+| 0x39 | **STATIC_TOL** | 静态容差值上报 | uint16_t[6] (×100) | 16 |
+| 0x3A | **DYNAMIC_TOL** | 动态容差值上报 | uint16_t[6] (×100) | 16 |
 
 ### 3.3 测试状态帧格式（CMD=0x50）
 

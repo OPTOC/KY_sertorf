@@ -456,3 +456,30 @@ int uart_screen_send_key_trigger_mode(bool enabled)
     uint8_t data = enabled ? 1 : 0;
     return _send_frame(UART_SCREEN_CMD_KEY_TRIGGER_MODE, &data, 1);
 }
+
+int uart_screen_send_static_tolerance(const int16_t tolerance[6])
+{
+    if (!tolerance) {
+        return UART_SCREEN_ERR_PARAM;
+    }
+    uint8_t buf[12];
+    for (int i = 0; i < 6; i++) {
+        buf[i * 2] = (uint8_t)((uint16_t)tolerance[i] / 100);
+        buf[i * 2 + 1] = (uint8_t)((uint16_t)tolerance[i] % 100);
+    }
+    SYS_LOG_WRN("Send static tolerance to screen");
+    return _send_frame(UART_SCREEN_CMD_REQ_STATIC_TOL, buf, 12);
+}
+
+int uart_screen_send_dynamic_tolerance(const int16_t tolerance[6])
+{
+    if (!tolerance) {
+        return UART_SCREEN_ERR_PARAM;
+    }
+    uint8_t buf[12];
+    for (int i = 0; i < 6; i++) {
+        buf[i * 2] = (uint8_t)((uint16_t)tolerance[i] / 100);
+        buf[i * 2 + 1] = (uint8_t)((uint16_t)tolerance[i] % 100);
+    }
+    return _send_frame(UART_SCREEN_CMD_REQ_DYNAMIC_TOL, buf, 12);
+}

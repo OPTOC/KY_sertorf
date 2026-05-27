@@ -148,9 +148,11 @@ typedef struct // 设备配置统一数据结构
         float reference[6];             // 静态测试参考值（未开启负载）
         float dynamic_reference[6];     // 动态测试参考值（开启负载后）
         float esc_load_current;        // ESC 负载电流 (A)
+        float static_tolerance[6];      // 静态容差值（每项独立）
+        float dynamic_tolerance[6];    // 动态容差值（每项独立）
     } wotest_reference;
 
-    uint32_t reserve[16]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理,sizeof(cfg_app_t) = 484UL
+    uint32_t reserve[4];  // 预留占位（新增 static_tolerance[6] + dynamic_tolerance[6]，保证参数总长度不变）
 
     uint32_t crc32; // 校验数据（可放于任何位置）
 } cfg_app_t;
@@ -214,3 +216,5 @@ int app_cfg_set_bat_led_color(uint32_t color);
 int app_cfg_set_wotest_reference(const float reference[6]);         /* 设置工厂测试静态参考值 */
 int app_cfg_set_wotest_dynamic_reference(const float reference[6]);  /* 设置工厂测试动态参考值 */
 int app_cfg_set_wotest_esc_load_current(float current);              /* 设置 ESC 负载电流 */
+int app_cfg_set_wotest_static_tolerance(const float tolerance[6]);    /* 设置静态容差值 */
+int app_cfg_set_wotest_dynamic_tolerance(const float tolerance[6]);  /* 设置动态容差值 */
