@@ -286,6 +286,21 @@ static int _cmd_factory_status(sh_t *sh_hdl, int argc, char *argv[])
     sh_echo(sh_hdl, "Last Error Code: 0x%02X\r\n", state->last_error_code);
     sh_echo(sh_hdl, "ESC Load was: %s\r\n",
              state->esc_load_was_on ? "ON" : "OFF");
+
+    /* 显示初始化错误信息 */
+    uint8_t init_error_count = wotest_factory_get_init_error_count();
+    if (init_error_count > 0) {
+        sh_echo(sh_hdl, "Init Errors: %d\r\n", init_error_count);
+        uint8_t errors[WOTEST_MAX_INIT_ERRORS];
+        uint8_t count = wotest_factory_get_init_errors(errors, WOTEST_MAX_INIT_ERRORS);
+        for (uint8_t i = 0; i < count; i++) {
+            sh_echo(sh_hdl, "  [%d] 0x%02X (%s)\r\n", i, errors[i],
+                    wotest_factory_result_to_string(errors[i]));
+        }
+    } else {
+        sh_echo(sh_hdl, "Init Errors: none\r\n");
+    }
+
     sh_echo(sh_hdl, "=================================\r\n");
     return 0;
 }

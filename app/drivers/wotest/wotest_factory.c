@@ -52,9 +52,26 @@ static bool s_factory_initialized = false;
 /* 待发送的状态码 */
 static uint8_t s_pending_result_code = 0;
 
-/* ============================================================================
- * 私有函数
- * ============================================================================ */
+/* 初始化错误码数组（按优先级排序） */
+static uint8_t s_init_errors[WOTEST_MAX_INIT_ERRORS] = {0};
+static uint8_t s_init_error_count = 0;
+
+/* 多错误码发送索引 */
+static uint8_t s_init_error_send_index = 0;
+
+void wotest_factory_set_init_error(uint8_t error_code)
+{
+    /* 累计所有失败模块的错误码（去重） */
+    for (uint8_t i = 0; i < s_init_error_count; i++) {
+        if (s_init_errors[i] == error_code) {
+            return;  /* 已存在，跳过 */
+        }
+    }
+    if (s_init_error_count < WOTEST_MAX_INIT_ERRORS) {
+        s_init_errors[s_init_error_count++] = error_code;
+        SYS_LOG_WRN("Init error set: 0x%02X (total: %d)", error_code, s_init_error_count);
+    }
+}
 
 /**
  * @brief 复位工厂测试状态
@@ -75,7 +92,7 @@ static void _reset_state(void)
     s_factory_state.esc_load_was_on = false;
     s_factory_state.servo_load_was_on = false;
     s_factory_state.fc_load_was_on = false;
-    s_pending_result_code = 0;
+    /* 注意：不清除初始化错误数组，初始化失败状态需要保持 */
 
     SYS_LOG_DBG("Factory test state reset");
 }
@@ -619,6 +636,22 @@ void wotest_factory_deinit(void)
     }
 }
 
+/**
+ * @brief 按优先级排序初始化错误码（插入排序，数字越小优先级越高）
+ */
+static void _sort_init_errors(void)
+{
+    for (uint8_t i = 1; i < s_init_error_count; i++) {
+        uint8_t key = s_init_errors[i];
+        int8_t j = i - 1;
+        while (j >= 0 && s_init_errors[j] > key) {
+            s_init_errors[j + 1] = s_init_errors[j];
+            j--;
+        }
+        s_init_errors[j + 1] = key;
+    }
+}
+
 int wotest_factory_start(void)
 {
     if (!s_factory_initialized) {
@@ -628,6 +661,21 @@ int wotest_factory_start(void)
 
     if (s_factory_state.phase != WOTEST_FACTORY_PHASE_IDLE) {
         SYS_LOG_WRN("Factory test already running");
+        return -1;
+    }
+
+    /* 检查是否有初始化失败，如果有则阻止测试并发送错误码 */
+    if (s_init_error_count > 0) {
+        /* 按优先级排序 */
+        _sort_init_errors();
+        /* 设置待发送的初始化失败码 */
+        s_pending_result_code = WOTEST_RESULT_INIT_FAIL_MULTI;
+        s_init_error_send_index = 0;
+        SYS_LOG_WRN("Cannot start factory test: %d device(s) init failed, errors:",
+                    s_init_error_count);
+        for (uint8_t i = 0; i < s_init_error_count; i++) {
+            SYS_LOG_WRN("  Init error[%d]: 0x%02X", i, s_init_errors[i]);
+        }
         return -1;
     }
 
@@ -694,9 +742,27 @@ uint8_t wotest_factory_update(void)
 
     /* 如果有待发送的结果码，优先返回 */
     if (s_pending_result_code != 0) {
+        /* 多错误码发送模式：逐个发送排序后的错误码 */
+        if (s_pending_result_code == WOTEST_RESULT_INIT_FAIL_MULTI) {
+            if (s_init_error_send_index < s_init_error_count) {
+                uint8_t code = s_init_errors[s_init_error_send_index++];
+                return code;
+            } else {
+                /* 所有错误码已发送完毕，清除状态 */
+                s_pending_result_code = 0;
+                s_init_error_send_index = 0;
+                return 0;
+            }
+        }
+        /* 单错误码直接返回并清除 */
         uint8_t code = s_pending_result_code;
         s_pending_result_code = 0;
         return code;
+    }
+
+    /* 空闲状态无需处理 */
+    if (s_factory_state.phase == WOTEST_FACTORY_PHASE_IDLE) {
+        return 0;
     }
 
     switch (s_factory_state.phase) {
@@ -809,6 +875,12 @@ const char* wotest_factory_result_to_string(uint8_t result)
         case WOTEST_RESULT_DYN2_FAIL_FC_CURRENT:      return "DYN2_FAIL_FC_CURRENT";
         case WOTEST_RESULT_DYN2_FAIL_SERVO_VOLTAGE:   return "DYN2_FAIL_SERVO_VOLTAGE";
         case WOTEST_RESULT_DYN2_FAIL_SERVO_CURRENT:   return "DYN2_FAIL_SERVO_CURRENT";
+        case WOTEST_RESULT_INIT_FAIL_MULTI:           return "INIT_FAIL_MULTI";
+        case WOTEST_RESULT_INIT_FAIL_CH9434:          return "INIT_FAIL_CH9434";
+        case WOTEST_RESULT_INIT_FAIL_FZ235_SERVO:     return "INIT_FAIL_FZ235_SERVO";
+        case WOTEST_RESULT_INIT_FAIL_FZ235_FC:        return "INIT_FAIL_FZ235_FC";
+        case WOTEST_RESULT_INIT_FAIL_FZ235_ESC:      return "INIT_FAIL_FZ235_ESC";
+        case WOTEST_RESULT_INIT_FAIL_ADS1115:         return "INIT_FAIL_ADS1115";
         default:                                      return "UNKNOWN";
     }
 }
@@ -828,4 +900,34 @@ int wotest_factory_set_esc_load_current(float current)
 float wotest_factory_get_esc_load_current(void)
 {
     return s_factory_config.esc_load_current;
+}
+
+uint8_t wotest_factory_get_init_error_count(void)
+{
+    return s_init_error_count;
+}
+
+bool wotest_factory_has_init_errors(void)
+{
+    return s_init_error_count > 0;
+}
+
+uint8_t wotest_factory_get_init_errors(uint8_t *errors, uint8_t max_len)
+{
+    if (!errors || max_len == 0) {
+        return 0;
+    }
+    uint8_t count = s_init_error_count < max_len ? s_init_error_count : max_len;
+    for (uint8_t i = 0; i < count; i++) {
+        errors[i] = s_init_errors[i];
+    }
+    return count;
+}
+
+void wotest_factory_clear_init_errors(void)
+{
+    memset(s_init_errors, 0, sizeof(s_init_errors));
+    s_init_error_count = 0;
+    s_init_error_send_index = 0;
+    s_pending_result_code = 0;
 }

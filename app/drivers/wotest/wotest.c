@@ -429,7 +429,10 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
             os_thread_sleep(500);  /* 等待 FZ235 设备完成启动和数据稳定 */
             int ret = wotest_factory_start();
             if (ret != 0) {
-                SYS_LOG_WRN("Failed to start factory test");
+                /* 工厂测试启动失败（可能存在初始化错误）
+                 * 错误码会在 wotest_factory_update() 中通过 poll 线程发送 */
+                SYS_LOG_WRN("Factory test start blocked: init errors=%d",
+                            wotest_factory_get_init_error_count());
             }
             break;
         }
@@ -603,6 +606,7 @@ int wotest_init(void)
     ret = ch9434_manager_register(&ch9434_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register CH9434: %d", ret);
+        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_CH9434);
         return WOTEST_ERR_NO_DEVICE;
     }
 
@@ -634,6 +638,7 @@ int wotest_init(void)
     ret = fz235_manager_register_device(&servo_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register servo FZ235: %d", ret);
+        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
     } else {
         s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
         if (s_fz235_servo) {
@@ -658,6 +663,7 @@ int wotest_init(void)
     ret = fz235_manager_register_device(&fc_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register FC FZ235: %d", ret);
+        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
     } else {
         s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
         if (s_fz235_fc) {
@@ -682,6 +688,7 @@ int wotest_init(void)
     ret = fz235_manager_register_device(&esc_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register ESC FZ235: %d", ret);
+        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
     } else {
         s_fz235_esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
         if (s_fz235_esc) {
@@ -713,7 +720,8 @@ int wotest_init(void)
     ret = ads1115_manager_register_device(&ads_config);
     if (ret < 0) {
         SYS_LOG_WRN("Failed to register ADS1115: %d", ret);
-        return WOTEST_ERR_NO_DEVICE;
+        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_ADS1115);
+        // return WOTEST_ERR_NO_DEVICE;
     }
     s_ads1115 = ads1115_manager_get_device(WOTEST_ADS1115_ID);
 
@@ -730,7 +738,7 @@ int wotest_init(void)
                           NULL, 4096, OS_PRIORITY_NORMAL);
     if (ret != OS_OK) {
         SYS_LOG_WRN("Failed to create ADS1115 poll thread");
-        return WOTEST_ERR_COMM_FAIL;
+        // return WOTEST_ERR_COMM_FAIL;
     }
 
     /* 10. 初始化串口屏幕 */

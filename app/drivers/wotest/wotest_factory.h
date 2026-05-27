@@ -59,7 +59,17 @@ typedef enum {
     WOTEST_RESULT_DYN2_FAIL_FC_CURRENT     = 0x31,  /* 动态阶段2-飞控电流失败 */
     WOTEST_RESULT_DYN2_FAIL_SERVO_VOLTAGE  = 0x32,  /* 动态阶段2-舵机电压失败 */
     WOTEST_RESULT_DYN2_FAIL_SERVO_CURRENT  = 0x33,  /* 动态阶段2-舵机电流失败 */
+    /* 初始化失败错误码（优先级从高到低，数字越小优先级越高） */
+    WOTEST_RESULT_INIT_FAIL_CH9434         = 0xE0,  /* CH9434 初始化失败 */
+    WOTEST_RESULT_INIT_FAIL_FZ235_SERVO   = 0xE1,  /* FZ235 舵机初始化失败 */
+    WOTEST_RESULT_INIT_FAIL_FZ235_FC      = 0xE2,  /* FZ235 飞控初始化失败 */
+    WOTEST_RESULT_INIT_FAIL_FZ235_ESC     = 0xE3,  /* FZ235 ESC 初始化失败 */
+    WOTEST_RESULT_INIT_FAIL_ADS1115       = 0xE4,  /* ADS1115 初始化失败 */
+    WOTEST_RESULT_INIT_FAIL_MULTI         = 0xEF,  /* 多个初始化失败（详见错误列表） */
 } wotest_factory_result_t;
+
+/* 初始化错误码最大数量 */
+#define WOTEST_MAX_INIT_ERRORS  5
 
 /* 测试项索引 */
 typedef enum {
@@ -232,6 +242,37 @@ int wotest_factory_set_esc_load_current(float current);
  * @return ESC 负载电流值 (A)
  */
 float wotest_factory_get_esc_load_current(void);
+
+/**
+ * @brief 设置初始化失败错误码（累计所有失败模块）
+ * @param error_code 错误码
+ */
+void wotest_factory_set_init_error(uint8_t error_code);
+
+/**
+ * @brief 获取累计的初始化错误数量
+ * @return 错误数量
+ */
+uint8_t wotest_factory_get_init_error_count(void);
+
+/**
+ * @brief 检查是否存在初始化错误
+ * @return true=有错误, false=无错误
+ */
+bool wotest_factory_has_init_errors(void);
+
+/**
+ * @brief 获取错误列表（按优先级排序）
+ * @param errors 输出错误码数组
+ * @param max_len 数组最大长度
+ * @return 实际错误数量
+ */
+uint8_t wotest_factory_get_init_errors(uint8_t *errors, uint8_t max_len);
+
+/**
+ * @brief 清除所有初始化错误
+ */
+void wotest_factory_clear_init_errors(void);
 
 #ifdef __cplusplus
 }
