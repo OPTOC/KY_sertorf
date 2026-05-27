@@ -56,6 +56,7 @@ extern "C" {
 #define UART_SCREEN_CMD_SET_STATIC_REF      0x33    /* 设置静态参考值 */
 #define UART_SCREEN_CMD_REQ_STATIC_REF      0x34    /* 获取静态参考值 */
 #define UART_SCREEN_CMD_REQ_DYNAMIC_REF     0x35    /* 获取动态参考值 */
+#define UART_SCREEN_CMD_FACTORY_START_KEY    0x36    /* 按键触发启动工厂测试（等效按键按下启动） */
 
 /* 错误码定义 */
 #define UART_SCREEN_OK              0

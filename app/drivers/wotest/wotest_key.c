@@ -6,7 +6,12 @@
 #include "os/os.h"
 #include "../../config/board_config.h"
 #include "../led_strip/led_strip.h"
+#include "wotest_factory.h"
 uint8_t key_flag = 1;
+// 按键触发工厂测试模式标志
+static bool s_key_factory_trigger_mode = false;
+// 按键触发已执行标志（防止按下期间重复触发）
+static bool s_key_trigger_executed = false;
 // 创建按键类
 static key_instance_t key1;
 // 需要设置的回调函数
@@ -33,6 +38,7 @@ static bool gpio_key_read(void *user_data)
 static void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
 {
     SYS_LOG_INF("[Key %d] Event: %s\n", key_id, key_event_to_string(event));
+
     // 关闭按键指示灯
     if(event >= KEY_EVENT_SINGLE_CLICK ){
 
@@ -62,6 +68,29 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
         default:
             break;
     }
+
+     /* 按键触发工厂测试模式处理 */
+    if (s_key_factory_trigger_mode && event == KEY_EVENT_PRESS_DOWN && !s_key_trigger_executed) {
+        /* 标记已执行，防止按下期间重复触发 */
+        s_key_trigger_executed = true;
+
+        /* 启动工厂测试 */
+        extern int wotest_load_start(void);
+        extern int wotest_factory_start(void);
+        wotest_load_start();
+        os_thread_sleep(500);
+        int ret = wotest_factory_start();
+        if (ret != 0) {
+            SYS_LOG_WRN("Factory test start blocked: init errors=%d",
+                        wotest_factory_get_init_error_count());
+        }
+        SYS_LOG_INF("Factory test triggered by key press!");
+    }
+
+    /* 按键松开时清除触发执行标志，允许下一次触发 */
+    if (event == KEY_EVENT_PRESS_UP) {
+        s_key_trigger_executed = false;
+    }
 }
 static void key_press_trigger_callback(uint8_t key_id, void *user_data)
 {
@@ -90,6 +119,22 @@ static void key_sys_word_start(void)
     os_work_create(&work_handler_key_sys, "work_key_sys", _key_sys_work, NULL, OS_PRIORITY_LOWEST);
     os_work_submit(default_os_work_q_hdl, &work_handler_key_sys, 500);
 }
+void key_clear_events(void)
+{
+    key_single_click = false;
+    key_press_down = false;
+    key_press_up = false;
+}
+
+void key_set_factory_trigger_mode(bool enable)
+{
+    s_key_factory_trigger_mode = enable;
+    s_key_trigger_executed = false;  /* 重置触发标志 */
+    if (enable) {
+        SYS_LOG_INF("Key factory trigger mode enabled, waiting for key press...");
+    }
+}
+
 void sertrf_key_init(void)
 {
     // 初始化其他IO输出

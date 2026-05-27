@@ -68,6 +68,10 @@ static os_thread_t s_screen_thread;
 static bool g_screen_poll_running = false;
 static bool uart_screen_send_flag = 0; // 是否发送上传请求
 static bool uart_screen_send_static_dynamic_flag = 0;
+/* 按键触发工厂测试模式标志（由 0x36 命令设置） */
+static bool g_key_trigger_factory_mode = true;
+/* 上一次工厂测试阶段（用于检测状态变化） */
+static wotest_factory_phase_t s_last_factory_phase = WOTEST_FACTORY_PHASE_IDLE;
 /* ============================================================================
  * 私有函数
  * ============================================================================ */
@@ -301,7 +305,17 @@ static void _screen_poll_thread(void *arg)
                 // 发送测试结果到串口屏幕
                 uart_screen_send_test_result(result_code);
             }
-            
+
+            /* 检测工厂测试状态变化：运行时 → 结束 */
+            if (s_last_factory_phase != WOTEST_FACTORY_PHASE_IDLE) {
+                const wotest_factory_state_t *factory_state = wotest_factory_get_state();
+                if (factory_state->phase == WOTEST_FACTORY_PHASE_IDLE) {
+                    /* 工厂测试已结束，保持按键触发模式开启状态 */
+                    SYS_LOG_INF("Factory test ended, key trigger mode remains enabled");
+                }
+            }
+            s_last_factory_phase = wotest_factory_get_state()->phase;
+
             last_update = now;
         }
 
@@ -490,6 +504,16 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
         case UART_SCREEN_CMD_REQ_DYNAMIC_REF: {
             /* 获取动态参考值 */
             wotest_send_dynamic_reference();
+            break;
+        }
+
+        case UART_SCREEN_CMD_FACTORY_START_KEY: {
+            /* 按键触发工厂测试模式标志
+             * 设置后，等待物理按键按下才真正启动工厂测试
+             * 物理按键按下触发逻辑在 key_event_callback 中处理 */
+            g_key_trigger_factory_mode = true;
+            extern void key_set_factory_trigger_mode(bool);
+            key_set_factory_trigger_mode(true);
             break;
         }
 

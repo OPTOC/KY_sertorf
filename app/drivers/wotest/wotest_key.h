@@ -15,6 +15,15 @@
 
 extern bool key_single_click,key_press_down,key_press_up;
 /**
+ * @brief 清除按键事件标志
+ */
+void key_clear_events(void);
+
+/**
+ * @brief 设置按键触发工厂测试模式（内部使用）
+ */
+void key_set_factory_trigger_mode(bool enable);
+/**
  * @brief 设置boot按键输出
  */
 void boot_set(uint8_t value);
