@@ -74,6 +74,50 @@ void wotest_factory_set_init_error(uint8_t error_code)
 }
 
 /**
+ * @brief 计算测试进度值（基于阶段、当前项和采样进度，稳定不累加）
+ * @param phase 测试阶段
+ * @param current_item 当前测试项索引
+ * @param sample_count 当前项采样计数
+ * @param static_passed 静态已通过项数
+ * @param dynamic_passed 动态已通过项数
+ * @return 进度值 (0~100)
+ *
+ * 进度计算规则（平滑百分比方式）：
+ * - phase=1 (静态): 0% ~ 50%，每项约 8%，单项内平滑递增
+ * - phase=2 (动态阶段1): 50% ~ 60%
+ * - phase=3 (动态阶段2): 60% ~ 100%
+ * - phase=4 (完成): 100%
+ * - phase=5 (失败): 100%
+ */
+static uint16_t _calc_progress(wotest_factory_phase_t phase, uint8_t current_item,
+                               uint8_t sample_count,
+                               uint8_t static_passed, uint8_t dynamic_passed)
+{
+    /* 每项的采样次数 */
+    const uint16_t samples_per_item = WOTEST_TEST_SAMPLES_PER_ITEM;
+
+    switch (phase) {
+        case WOTEST_FACTORY_PHASE_STATIC_TEST:
+            /* 静态：0% ~ 50%，每项 8%，单项内采样进度 */
+            return static_passed * 8 + (sample_count * 8) / samples_per_item;
+        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1:
+            /* 动态阶段1：50% ~ 60%，2项，每项 5% */
+            return 50 + dynamic_passed * 5 + (sample_count * 5) / samples_per_item;
+        case WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2:
+            /* 动态阶段2：60% ~ 100%，4项，每项 10%
+             * 注意：dynamic_passed 在阶段2中是当前阶段的通过项数（0~4）
+             * 不能用累计值，需要用 current_item 代替 */
+            return 60 + current_item * 10 + (sample_count * 10) / samples_per_item;
+        case WOTEST_FACTORY_PHASE_COMPLETED:
+            return 100;
+        case WOTEST_FACTORY_PHASE_ERROR:
+            return 100;
+        default:
+            return 0;
+    }
+}
+
+/**
  * @brief 复位工厂测试状态
  */
 static void _reset_state(void)
@@ -277,14 +321,15 @@ static uint8_t _process_static_test(void)
     }
 
     s_factory_state.sample_count++;
-    s_factory_state.send_count++;
 
     /* 发送测试进度状态 (10Hz) */
     uart_screen_send_test_status(1,  /* phase=1 静态测试 */
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
-                                   s_factory_state.send_count);
+                                   _calc_progress(s_factory_state.phase, s_factory_state.current_item,
+                                                  s_factory_state.sample_count,
+                                                  s_factory_state.static_pass_count, s_factory_state.dynamic_pass_count));
 
     /* 检查是否完成2秒测试 */
     if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
@@ -300,14 +345,6 @@ static uint8_t _process_static_test(void)
             /* 移动到下一项 */
             s_factory_state.current_item++;
             if (s_factory_state.current_item >= WOTEST_TEST_ITEM_COUNT) {
-                /* 静态测试全部完成，准备进入动态测试阶段1 */
-                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1;
-                s_factory_state.current_item = 4;  /* 从 TOTAL_VOLTAGE 开始 */
-                s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
-                s_factory_state.sample_count = 0;
-                s_factory_state.sample_pass_count = 0;
-                s_factory_state.sample_fail_count = 0;
-                s_factory_state.item_passed = true;
 
                 SYS_LOG_INF("Static test all passed, entering dynamic test phase 1 (ESC)");
 
@@ -319,12 +356,23 @@ static uint8_t _process_static_test(void)
                 wotest_set_esc_load_current(s_factory_config.esc_load_current);
                 wotest_esc_load_on();
 
+                os_thread_sleep(2000);  /* 确保状态发送完成 ,并等待负载启动*/
+
+                /* 静态测试全部完成，准备进入动态测试阶段1 */
+                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1;
+                s_factory_state.current_item = 4;  /* 从 TOTAL_VOLTAGE 开始 */
+                s_factory_state.item_start_time = now + WOTEST_TEST_LOAD_STABLE_MS;
+                s_factory_state.sample_count = 0;
+                s_factory_state.sample_pass_count = 0;
+                s_factory_state.sample_fail_count = 0;
+                s_factory_state.item_passed = true;
+
                 /* 发送状态：静态测试全部完成 */
                 uart_screen_send_test_status(1,
                                                WOTEST_TEST_ITEM_COUNT,
                                                0,
                                                0,
-                                               s_factory_state.send_count);
+                                               _calc_progress(WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1, 0, 0, WOTEST_TEST_ITEM_COUNT, 0));
 
                 return WOTEST_RESULT_STATIC_PASS;
             } else {
@@ -351,7 +399,7 @@ static uint8_t _process_static_test(void)
                                            s_factory_state.static_pass_count,
                                            0,
                                            s_factory_state.current_item,
-                                           s_factory_state.send_count);
+                                           _calc_progress(WOTEST_FACTORY_PHASE_COMPLETED, 0, 0, WOTEST_TEST_ITEM_COUNT, 0));
 
             /* 保存错误码 */
             s_pending_result_code = error_code;
@@ -374,12 +422,13 @@ static uint8_t _process_dynamic_test_1(void)
 
     /* 等待负载稳定 */
     if (now < s_factory_state.item_start_time) {
-        s_factory_state.send_count++;
         uart_screen_send_test_status(2,  /* phase=2 ESC动态测试 */
                                        s_factory_state.static_pass_count,
                                        s_factory_state.dynamic_pass_count,
                                        s_factory_state.current_item,
-                                       s_factory_state.send_count);
+                                       _calc_progress(s_factory_state.phase, s_factory_state.current_item,
+                                                       s_factory_state.sample_count,
+                                                       s_factory_state.static_pass_count, s_factory_state.dynamic_pass_count));
         return 0;
     }
 
@@ -395,14 +444,15 @@ static uint8_t _process_dynamic_test_1(void)
     }
 
     s_factory_state.sample_count++;
-    s_factory_state.send_count++;
 
     /* 发送测试进度状态 (10Hz) */
     uart_screen_send_test_status(2,
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
-                                   s_factory_state.send_count);
+                                   _calc_progress(s_factory_state.phase, s_factory_state.current_item,
+                                                   s_factory_state.sample_count,
+                                                   s_factory_state.static_pass_count, s_factory_state.dynamic_pass_count));
 
     /* 检查是否完成2秒测试 */
     if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
@@ -418,10 +468,7 @@ static uint8_t _process_dynamic_test_1(void)
             /* 移动到下一项（仅 TOTAL_VOLTAGE=4 和 TOTAL_CURRENT=5） */
             s_factory_state.current_item++;
             if (s_factory_state.current_item >= WOTEST_TEST_ITEM_COUNT) {
-                /* 动态阶段1全部完成（2项），进入动态阶段2 */
-                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2;
-                s_factory_state.current_item = 0;  /* 从 FC_VOLTAGE 开始 */
-                s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
+                
 
                 /* 开启 FC + 舵机负载（ESC 先关闭） */
                 extern int wotest_esc_load_off(void);
@@ -435,12 +482,20 @@ static uint8_t _process_dynamic_test_1(void)
                 os_thread_sleep(300);
                 s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
 
+                os_thread_sleep(2000);  /* 确保状态发送完成 ,并等待负载启动*/
+
+                /* 动态阶段1全部完成（2项），进入动态阶段2 */
+                s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2;
+                s_factory_state.current_item = 0;  /* 从 FC_VOLTAGE 开始 */
+                s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
+                s_factory_state.sample_count = 0;  /* 清零采样计数 */
+
                 /* 发送状态：动态阶段1完成 */
                 uart_screen_send_test_status(2,
                                                s_factory_state.static_pass_count,
                                                s_factory_state.dynamic_pass_count,
                                                0,
-                                               s_factory_state.send_count);
+                                               _calc_progress(WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2, 0, 0, WOTEST_TEST_ITEM_COUNT, 0));
 
                 return WOTEST_RESULT_DYN1_PASS;
             } else {
@@ -467,7 +522,7 @@ static uint8_t _process_dynamic_test_1(void)
                                            s_factory_state.static_pass_count,
                                            s_factory_state.dynamic_pass_count,
                                            s_factory_state.current_item,
-                                           s_factory_state.send_count);
+                                           _calc_progress(WOTEST_FACTORY_PHASE_COMPLETED, 0, 0, WOTEST_TEST_ITEM_COUNT, 0));
 
             /* 保存错误码 */
             s_pending_result_code = error_code;
@@ -488,17 +543,6 @@ static uint8_t _process_dynamic_test_2(void)
 {
     uint32_t now = os_get_sys_time();
 
-    /* 等待负载稳定 */
-    if (now < s_factory_state.item_start_time) {
-        s_factory_state.send_count++;
-        uart_screen_send_test_status(3,  /* phase=3 FC/SER动态测试 */
-                                       s_factory_state.static_pass_count,
-                                       s_factory_state.dynamic_pass_count,
-                                       s_factory_state.current_item,
-                                       s_factory_state.send_count);
-        return 0;
-    }
-
     float measured = _get_measured_value(s_factory_state.current_item);
     float reference = s_factory_config.dynamic_reference[s_factory_state.current_item];
     bool is_current_item = _is_current_item(s_factory_state.current_item);
@@ -511,14 +555,15 @@ static uint8_t _process_dynamic_test_2(void)
     }
 
     s_factory_state.sample_count++;
-    s_factory_state.send_count++;
 
     /* 发送测试进度状态 (10Hz) */
     uart_screen_send_test_status(3,
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
-                                   s_factory_state.send_count);
+                                   _calc_progress(s_factory_state.phase, s_factory_state.current_item,
+                                                   s_factory_state.sample_count,
+                                                   s_factory_state.static_pass_count, s_factory_state.dynamic_pass_count));
 
     /* 检查是否完成2秒测试 */
     if (now - s_factory_state.item_start_time >= WOTEST_TEST_ITEM_DURATION_MS) {
@@ -545,7 +590,7 @@ static uint8_t _process_dynamic_test_2(void)
                                                WOTEST_TEST_ITEM_COUNT,
                                                WOTEST_TEST_ITEM_COUNT,
                                                0,
-                                               s_factory_state.send_count);
+                                               _calc_progress(WOTEST_FACTORY_PHASE_COMPLETED, 0, 0, WOTEST_TEST_ITEM_COUNT, 0));
 
                 /* 保存成功结果码 */
                 s_pending_result_code = WOTEST_RESULT_ALL_PASS;
@@ -576,7 +621,7 @@ static uint8_t _process_dynamic_test_2(void)
                                            s_factory_state.static_pass_count,
                                            s_factory_state.dynamic_pass_count,
                                            s_factory_state.current_item,
-                                           s_factory_state.send_count);
+                                           _calc_progress(WOTEST_FACTORY_PHASE_COMPLETED, 0, 0, WOTEST_TEST_ITEM_COUNT, 0));
 
             /* 保存错误码 */
             s_pending_result_code = error_code;
