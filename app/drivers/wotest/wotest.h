@@ -86,6 +86,8 @@ extern "C" {
 // #define WOTEST_VOLTAGE_DIVIDER_RATIO       (WOTEST_VOLTAGE_DIVIDER_RATIO_R0+WOTEST_VOLTAGE_DIVIDER_RATIO_R1)/WOTEST_VOLTAGE_DIVIDER_RATIO_R1   /* 分压比 */
 #define WOTEST_VOLTAGE_DIVIDER_RATIO       11.05    // APM电压增益
 #define WOTEST_CURRENT_SENSE_GAIN          51.0f   // APM电流增益
+
+#define WOTEST_INIT_TIMEOUT_MS              12000   /* 初始化超时时间 (ms) */
 // mini APM 数据        
 /*
     未开负载    
@@ -252,6 +254,12 @@ void wotest_get_calibration(wotest_calib_t *calib);
  * @return true=已初始化, false=未初始化
  */
 bool wotest_is_initialized(void);
+
+/**
+ * @brief 检查初始化是否完全成功（用于开启工厂测试模式）
+ * @return true=初始化成功，可开启工厂测试模式, false=初始化未完成或失败
+ */
+bool wotest_init_completed(void);
 
 /**
  * @brief 发送静态参考值到屏幕

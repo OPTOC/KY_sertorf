@@ -77,6 +77,8 @@ static wotest_factory_phase_t s_last_factory_phase = WOTEST_FACTORY_PHASE_IDLE;
 static os_thread_t s_init_thread;
 /* 初始化运行标志 */
 static bool g_init_running = false;
+/* 初始化完成标志（仅当初始化成功才置true，用于开启工厂测试模式） */
+static bool g_init_completed = false;
 /* ============================================================================
  * 私有函数
  * ============================================================================ */
@@ -455,7 +457,12 @@ static void _screen_cmd_callback(uint8_t cmd, const uint8_t *data, uint8_t len)
         case UART_SCREEN_CMD_FACTORY_START: {
             /* 启动工厂测试
              * 顺序：先启动 FZ235 设备，等待数据稳定，再启动工厂测试
-             * 这样 _process_static_test 开始时，数据已经有效 */
+             * 这样 _process_static_test 开始时，数据已经有效
+             * 仅当初始化完全成功时才启动 */
+            if (!wotest_init_completed()) {
+                SYS_LOG_WRN("Cannot start factory test: init not completed");
+                break;
+            }
             wotest_load_start();
             os_thread_sleep(500);  /* 等待 FZ235 设备完成启动和数据稳定 */
             int ret = wotest_factory_start();
@@ -891,7 +898,7 @@ static void _init_thread(void *arg)
 
     /* step 13: 初始化完成，等待补齐15秒 */
     uint32_t elapsed = os_get_sys_time() - init_start_time;
-    uint32_t remain = (15000 > elapsed) ? (15000 - elapsed) : 0;
+    uint32_t remain = (WOTEST_INIT_TIMEOUT_MS > elapsed) ? (WOTEST_INIT_TIMEOUT_MS - elapsed) : 0;
     if (remain > 0) {
         os_thread_sleep(remain);
     }
@@ -900,6 +907,7 @@ static void _init_thread(void *arg)
     /* 成功：发送结果码0 */
     SYS_LOG_INF("Init completed successfully");
     uart_screen_send_test_result(0);
+    g_init_completed = true;
     goto _init_exit;
 
 _init_error:
@@ -920,8 +928,9 @@ void wotest_deinit(void)
 
     SYS_LOG_DBG("Deinitializing WOTEST module...");
 
-    /* 停止初始化线程 */
+    /* 停止初始化线程并重置完成标志 */
     g_init_running = false;
+    g_init_completed = false;
     os_thread_sleep(50);
 
     /* 停止串口屏幕发送线程 */
@@ -1163,6 +1172,7 @@ int wotest_init(void)
 
     /* 重置初始化状态 */
     g_init_running = true;
+    g_init_completed = false;
 
     /* 1. 先初始化串口屏幕（用于显示初始化进度） */
     int ret = uart_screen_init();
@@ -1245,4 +1255,9 @@ void wotest_get_calibration(wotest_calib_t *calib)
 bool wotest_is_initialized(void)
 {
     return s_wotest_state.is_initialized;
+}
+
+bool wotest_init_completed(void)
+{
+    return g_init_completed;
 }

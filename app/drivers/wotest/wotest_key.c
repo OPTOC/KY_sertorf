@@ -78,6 +78,13 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
         extern int uart_screen_send_key_trigger_mode(bool);
         uart_screen_send_key_trigger_mode(1);
 
+        /* 只有初始化完全成功时才启动工厂测试 */
+        extern bool wotest_init_completed(void);
+        if (!wotest_init_completed()) {
+            SYS_LOG_WRN("Cannot start factory test: init not completed");
+            return;
+        }
+
         /* 启动工厂测试 */
         extern int wotest_load_start(void);
         extern int wotest_factory_start(void);
