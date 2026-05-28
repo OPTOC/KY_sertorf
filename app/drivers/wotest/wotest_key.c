@@ -89,7 +89,7 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
         extern int wotest_load_start(void);
         extern int wotest_factory_start(void);
         wotest_load_start();
-        os_thread_sleep(500);
+        os_thread_sleep(2000);
         int ret = wotest_factory_start();
         if (ret != 0) {
             SYS_LOG_WRN("Factory test start blocked: init errors=%d",
@@ -104,7 +104,14 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
         /* 通知屏幕按键已松开 */
         extern int uart_screen_send_key_release(void);
         uart_screen_send_key_release();
-        
+
+        /* 如果工厂测试正在运行，则停止并复位 */
+        extern bool wotest_factory_is_running(void);
+        if (wotest_factory_is_running()) {
+            extern void wotest_factory_stop(bool);
+            wotest_factory_stop(true);
+            SYS_LOG_INF("Factory test stopped by key release");
+        }
     }
 }
 static void key_press_trigger_callback(uint8_t key_id, void *user_data)

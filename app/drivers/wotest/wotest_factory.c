@@ -17,6 +17,10 @@
 
 #define SYS_LOG_DOMAIN "wotest_factory"
 
+/* 进度状态发送节流：poll线程10Hz调用，每2次才发1次（降为5Hz） */
+#define FACTORY_SEND_STATUS(_phase, _static, _dynamic, _item, _progress) \
+    do { if (s_status_send_tick++ % 2 == 0) uart_screen_send_test_status(_phase, _static, _dynamic, _item, _progress); } while (0)
+
 /* ============================================================================
  * 私有变量
  * ============================================================================ */
@@ -58,6 +62,9 @@ static uint8_t s_init_error_count = 0;
 
 /* 多错误码发送索引 */
 static uint8_t s_init_error_send_index = 0;
+
+/* 进度状态发送节流（5Hz，poll线程10Hz调用时每2次才发1次） */
+static uint8_t s_status_send_tick = 0;
 
 void wotest_factory_set_init_error(uint8_t error_code)
 {
@@ -319,7 +326,7 @@ static uint8_t _process_static_test(void)
     s_factory_state.sample_count++;
 
     /* 发送测试进度状态 (10Hz) */
-    uart_screen_send_test_status(1,  /* phase=1 静态测试 */
+    FACTORY_SEND_STATUS(1,  /* phase=1 静态测试 */
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
@@ -364,7 +371,7 @@ static uint8_t _process_static_test(void)
                 s_factory_state.item_passed = true;
 
                 /* 发送状态：静态测试全部完成 */
-                uart_screen_send_test_status(1,
+                FACTORY_SEND_STATUS(1,
                                                WOTEST_TEST_ITEM_COUNT,
                                                0,
                                                0,
@@ -391,7 +398,7 @@ static uint8_t _process_static_test(void)
             _close_all_loads();
 
             /* 发送状态：静态测试失败 */
-            uart_screen_send_test_status(5,
+            FACTORY_SEND_STATUS(5,
                                            s_factory_state.static_pass_count,
                                            0,
                                            s_factory_state.current_item,
@@ -418,7 +425,7 @@ static uint8_t _process_dynamic_test_1(void)
 
     /* 等待负载稳定 */
     if (now < s_factory_state.item_start_time) {
-        uart_screen_send_test_status(2,  /* phase=2 ESC动态测试 */
+        FACTORY_SEND_STATUS(2,  /* phase=2 ESC动态测试 */
                                        s_factory_state.static_pass_count,
                                        s_factory_state.dynamic_pass_count,
                                        s_factory_state.current_item,
@@ -441,7 +448,7 @@ static uint8_t _process_dynamic_test_1(void)
     s_factory_state.sample_count++;
 
     /* 发送测试进度状态 (10Hz) */
-    uart_screen_send_test_status(2,
+    FACTORY_SEND_STATUS(2,
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
@@ -486,7 +493,7 @@ static uint8_t _process_dynamic_test_1(void)
                 s_factory_state.sample_count = 0;  /* 清零采样计数 */
 
                 /* 发送状态：动态阶段1完成 */
-                uart_screen_send_test_status(2,
+                FACTORY_SEND_STATUS(2,
                                                s_factory_state.static_pass_count,
                                                s_factory_state.dynamic_pass_count,
                                                0,
@@ -513,7 +520,7 @@ static uint8_t _process_dynamic_test_1(void)
             _close_all_loads();
 
             /* 发送状态：动态阶段1失败 */
-            uart_screen_send_test_status(5,
+            FACTORY_SEND_STATUS(5,
                                            s_factory_state.static_pass_count,
                                            s_factory_state.dynamic_pass_count,
                                            s_factory_state.current_item,
@@ -551,7 +558,7 @@ static uint8_t _process_dynamic_test_2(void)
     s_factory_state.sample_count++;
 
     /* 发送测试进度状态 (10Hz) */
-    uart_screen_send_test_status(3,
+    FACTORY_SEND_STATUS(3,
                                    s_factory_state.static_pass_count,
                                    s_factory_state.dynamic_pass_count,
                                    s_factory_state.current_item,
@@ -580,7 +587,7 @@ static uint8_t _process_dynamic_test_2(void)
                 _close_all_loads();
 
                 /* 发送状态：测试完成 */
-                uart_screen_send_test_status(4,
+                FACTORY_SEND_STATUS(4,
                                                WOTEST_TEST_ITEM_COUNT,
                                                WOTEST_TEST_ITEM_COUNT,
                                                0,
@@ -611,7 +618,7 @@ static uint8_t _process_dynamic_test_2(void)
             _close_all_loads();
 
             /* 发送状态：动态阶段2失败 */
-            uart_screen_send_test_status(5,
+            FACTORY_SEND_STATUS(5,
                                            s_factory_state.static_pass_count,
                                            s_factory_state.dynamic_pass_count,
                                            s_factory_state.current_item,
