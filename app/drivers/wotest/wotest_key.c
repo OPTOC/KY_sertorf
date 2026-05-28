@@ -9,7 +9,7 @@
 #include "wotest_factory.h"
 uint8_t key_flag = 1;
 // 按键触发工厂测试模式标志
-static bool s_key_factory_trigger_mode = false;
+static bool s_key_factory_trigger_mode = true; // 默认开启
 // 按键触发已执行标志（防止按下期间重复触发）
 static bool s_key_trigger_executed = false;
 // 创建按键类
@@ -73,7 +73,7 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
     if (s_key_factory_trigger_mode && event == KEY_EVENT_PRESS_DOWN && !s_key_trigger_executed) {
         /* 标记已执行，防止按下期间重复触发 */
         s_key_trigger_executed = true;
-        
+
         /* 通知串口屏幕按键触发模式状态 */
         extern int uart_screen_send_key_trigger_mode(bool);
         uart_screen_send_key_trigger_mode(1);

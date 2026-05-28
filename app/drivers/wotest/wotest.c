@@ -72,6 +72,11 @@ static bool uart_screen_send_static_dynamic_flag = 0;
 static bool g_key_trigger_factory_mode = true;
 /* 上一次工厂测试阶段（用于检测状态变化） */
 static wotest_factory_phase_t s_last_factory_phase = WOTEST_FACTORY_PHASE_IDLE;
+
+/* 初始化线程 */
+static os_thread_t s_init_thread;
+/* 初始化运行标志 */
+static bool g_init_running = false;
 /* ============================================================================
  * 私有函数
  * ============================================================================ */
@@ -665,27 +670,59 @@ static void _ads1115_poll_thread(void *arg)
  * 公共接口实现
  * ============================================================================ */
 
-int wotest_init(void)
+/**
+ * @brief 初始化线程（15秒周期，报告进度和错误）
+ * @param arg 用户数据
+ *
+ * 初始化流程（15个步骤，每步约1秒，对应进度 0~100）：
+ *  0: RGB LED 开启
+ *  1: 按键初始化
+ *  2: CH9434 初始化
+ *  3: FZ235 Servo 注册
+ *  4: FZ235 FC 注册
+ *  5: FZ235 ESC 注册
+ *  6: ADS1115 注册
+ *  7: 滤波器初始化
+ *  8: 默认参考值初始化
+ *  9: ADS1115 轮询线程启动
+ * 10: 串口屏幕命令回调注册
+ * 11: 工厂测试模块初始化
+ * 12: 屏幕轮询线程启动
+ * 13: 初始化完成
+ *
+ * 错误发生时：
+ * - 调用 INIT_ERR 宏，直接跳转到错误处理发送错误码
+ * - 立即发送错误码到屏幕
+ * - 清理已成功初始化的资源
+ */
+static void _init_thread(void *arg)
 {
-    if (s_wotest_state.is_initialized) {
-        SYS_LOG_WRN("WOTEST already initialized");
-        return WOTEST_OK;
-    }
+    (void)arg;
+    uint8_t error_code = 0;
+    uint32_t init_start_time = 0;
+    uint8_t current_step = 0;
 
-    SYS_LOG_INF("Initializing WOTEST module...");
+    SYS_LOG_INF("Init thread started");
+    init_start_time = os_get_sys_time();
 
-    int ret;
-    // 开启RGB灯
+    /* 进度：每步完成后更新，进度 = (current_step * 100) / 14 */
+    #define UPDATE_PROGRESS(step) \
+        do { uint8_t p = (step * 100) / 14; uart_screen_send_test_status(0, p, 0, 0, 0); } while(0)
+    #define INIT_ERR(code) \
+        do { error_code = (code); goto _init_error; } while(0)
+
+    /* step 0: RGB LED */
     rgb_led_word_start();
-    rf_rgb_color_change(0,RGB_COLOR_GREEN);
+    rf_rgb_color_change(0, RGB_COLOR_GREEN);
+    UPDATE_PROGRESS(1);
 
-    // 按键初始化
+    /* step 1: 按键初始化 */
     sertrf_key_init();
-#if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC || WOTEST_ENABLE_FZ235_ESC
-    /* 初始化 CH9434 设备管理器 */
-    ch9434_manager_init();
+    UPDATE_PROGRESS(2);
 
-    /* 注册 CH9434 SPI 设备 */
+    /* step 2: CH9434 初始化 */
+#if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC || WOTEST_ENABLE_FZ235_ESC
+    ch9434_manager_init();
     ch9434_spi_config_t ch9434_config = {
         .spi_host = SPI2_HOST,
         .sck_gpio = 17,
@@ -695,130 +732,112 @@ int wotest_init(void)
         .spi_freq = CH9434_DEFAULT_SPI_FREQ,
         .spi_mode = CH9434_DEFAULT_SPI_MODE,
     };
-    ret = ch9434_manager_register(&ch9434_config);
-    if (ret < 0) {
-        SYS_LOG_WRN("Failed to register CH9434: %d", ret);
-        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_CH9434);
-        return WOTEST_ERR_NO_DEVICE;
+    if (ch9434_manager_register(&ch9434_config) < 0) {
+        SYS_LOG_WRN("CH9434 register failed");
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_CH9434);
     }
-
-    /* 初始化 CH9434 时钟模式 */
     ch9434_init_clk_mode(CH9434_ENABLE, CH9434_ENABLE, 13);
-
-    /* 探测 CH9434 芯片 */
     ch9434_device_t *ch9434_dev = ch9434_manager_get_device(0);
     if (ch9434_dev && ch9434_probe(ch9434_dev) != CH9434_OK) {
         SYS_LOG_WRN("CH9434 probe failed");
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_CH9434);
     }
-
-    /* 初始化 sb_ch9434_port 端口层 */
     sb_ch9434_port_init();
-
-    /* 初始化 FZ235 管理器 */
     fz235_manager_init();
 #endif
+    UPDATE_PROGRESS(3);
 
+    /* step 3: FZ235 Servo 注册 */
 #if WOTEST_ENABLE_FZ235_SERVO
-    /* 注册舵机供电 FZ235 (CH9434 #0, UART2) */
     fz235_config_t servo_config = {
         .ch9434_device_id = 0,
-        .uart_ch = 2,  /* UART2 */
+        .uart_ch = 2,
         .baudrate = 9600,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
     };
-    ret = fz235_manager_register_device(&servo_config);
-    if (ret < 0) {
-        SYS_LOG_WRN("Failed to register servo FZ235: %d", ret);
-        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
-    } else {
-        s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
-        if (s_fz235_servo) {
-            fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
-            if (fz235_stop(s_fz235_servo) != 0) {
-                SYS_LOG_WRN("FZ235 SERVO stop failed");
-                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
-            }
-            if (fz235_load_off(s_fz235_servo) != 0) {
-                SYS_LOG_WRN("FZ235 SERVO load off failed");
-                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
-            }
-            /* 使用动态参考值中的舵机电流项 */
-            fz235_set_current(s_fz235_servo, g_cfg_app->wotest_reference.dynamic_reference[WOTEST_ITEM_SERVO_CURRENT]);
-            SYS_LOG_INF("Servo FZ235 enabled (UART2)");
+    if (fz235_manager_register_device(&servo_config) < 0) {
+        SYS_LOG_WRN("FZ235 SERVO register failed");
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
+    }
+    s_fz235_servo = fz235_manager_get_device(WOTEST_FZ235_SERVO_ID);
+    if (s_fz235_servo) {
+        fz235_set_callback(s_fz235_servo, _fz235_servo_callback, NULL);
+        if (fz235_stop(s_fz235_servo) != 0) {
+            SYS_LOG_WRN("FZ235 SERVO stop failed");
+            INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
         }
+        if (fz235_load_off(s_fz235_servo) != 0) {
+            SYS_LOG_WRN("FZ235 SERVO load off failed");
+            INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_SERVO);
+        }
+        fz235_set_current(s_fz235_servo, g_cfg_app->wotest_reference.dynamic_reference[WOTEST_ITEM_SERVO_CURRENT]);
     }
 #endif
-    os_thread_sleep(1000);
+    UPDATE_PROGRESS(4);
+
+    /* step 4: FZ235 FC 注册 */
 #if WOTEST_ENABLE_FZ235_FC
-    /* 注册飞控供电 FZ235 (CH9434 #0, UART3) */
     fz235_config_t fc_config = {
         .ch9434_device_id = 0,
-        .uart_ch = 3,  /* UART3 */
+        .uart_ch = 3,
         .baudrate = 9600,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
     };
-    ret = fz235_manager_register_device(&fc_config);
-    if (ret < 0) {
-        SYS_LOG_WRN("Failed to register FC FZ235: %d", ret);
-        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
-    } else {
-        s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
-        if (s_fz235_fc) {
-            fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
-            if (fz235_stop(s_fz235_fc) != 0) {
-                SYS_LOG_WRN("FZ235 FC stop failed");
-                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
-            }
-            if (fz235_load_off(s_fz235_fc) != 0) {
-                SYS_LOG_WRN("FZ235 FC load off failed");
-                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
-            }
-            /* 使用动态参考值中的飞控电流项 */
-            fz235_set_current(s_fz235_fc, g_cfg_app->wotest_reference.dynamic_reference[WOTEST_ITEM_FC_CURRENT]);
-            SYS_LOG_INF("FC FZ235 enabled (UART3)");
+    if (fz235_manager_register_device(&fc_config) < 0) {
+        SYS_LOG_WRN("FZ235 FC register failed");
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
+    }
+    s_fz235_fc = fz235_manager_get_device(WOTEST_FZ235_FC_ID);
+    if (s_fz235_fc) {
+        fz235_set_callback(s_fz235_fc, _fz235_fc_callback, NULL);
+        if (fz235_stop(s_fz235_fc) != 0) {
+            SYS_LOG_WRN("FZ235 FC stop failed");
+            INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
         }
+        if (fz235_load_off(s_fz235_fc) != 0) {
+            SYS_LOG_WRN("FZ235 FC load off failed");
+            INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_FC);
+        }
+        fz235_set_current(s_fz235_fc, g_cfg_app->wotest_reference.dynamic_reference[WOTEST_ITEM_FC_CURRENT]);
     }
 #endif
-    os_thread_sleep(1000);
+    UPDATE_PROGRESS(5);
+
+    /* step 5: FZ235 ESC 注册 */
 #if WOTEST_ENABLE_FZ235_ESC
-    /* 注册 ESC 负载 FZ235 (CH9434 #0, UART1) */
     fz235_config_t esc_config = {
         .ch9434_device_id = 0,
-        .uart_ch = 1,  /* UART1 */
+        .uart_ch = 1,
         .baudrate = 9600,
         .buffer_size = 512,
         .frame_timeout_ms = 0,
     };
-    ret = fz235_manager_register_device(&esc_config);
-    if (ret < 0) {
-        SYS_LOG_WRN("Failed to register ESC FZ235: %d", ret);
-        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
-    } else {
-        s_fz235_esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
-        if (s_fz235_esc) {
-            fz235_set_callback(s_fz235_esc, _fz235_esc_callback, NULL);
-            if (fz235_stop(s_fz235_esc) != 0) {
-                SYS_LOG_WRN("FZ235 ESC stop failed");
-                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
-            }
-            if (fz235_load_off(s_fz235_esc) != 0) {
-                SYS_LOG_WRN("FZ235 ESC load off failed");
-                wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
-            }
-            float esc_cur = g_cfg_app->wotest_reference.esc_load_current;
-            if (esc_cur <= 0) esc_cur = WOTEST_DEFAULT_ESC_LOAD_CURRENT;
-            fz235_set_current(s_fz235_esc, esc_cur);
-            SYS_LOG_INF("ESC FZ235 enabled (UART1)");
+    if (fz235_manager_register_device(&esc_config) < 0) {
+        SYS_LOG_WRN("FZ235 ESC register failed");
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
+    }
+    s_fz235_esc = fz235_manager_get_device(WOTEST_FZ235_ESC_ID);
+    if (s_fz235_esc) {
+        fz235_set_callback(s_fz235_esc, _fz235_esc_callback, NULL);
+        if (fz235_stop(s_fz235_esc) != 0) {
+            SYS_LOG_WRN("FZ235 ESC stop failed");
+            INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
         }
+        if (fz235_load_off(s_fz235_esc) != 0) {
+            SYS_LOG_WRN("FZ235 ESC load off failed");
+            INIT_ERR(WOTEST_RESULT_INIT_FAIL_FZ235_ESC);
+        }
+        float esc_cur = g_cfg_app->wotest_reference.esc_load_current;
+        if (esc_cur <= 0) esc_cur = WOTEST_DEFAULT_ESC_LOAD_CURRENT;
+        fz235_set_current(s_fz235_esc, esc_cur);
     }
 #endif
-    
-    /* 初始化 ADS1115 管理器 */
-    ads1115_manager_init();
+    UPDATE_PROGRESS(6);
 
-    /* 6. 注册 ADS1115 (I2C0, ADDR=0x48, SDA=6, SCL=7) */
+    /* step 6: ADS1115 注册 */
+    ads1115_manager_init();
     ads1115_config_t ads_config = {
         .i2c_num = 0,
         .dev_addr = 0x48,
@@ -829,59 +848,68 @@ int wotest_init(void)
         .dr = ADS1115_DR_128SPS,
         .continuous_mode = true,
     };
-    ret = ads1115_manager_register_device(&ads_config);
-    if (ret < 0) {
-        SYS_LOG_WRN("Failed to register ADS1115: %d", ret);
-        wotest_factory_set_init_error(WOTEST_RESULT_INIT_FAIL_ADS1115);
-        // return WOTEST_ERR_NO_DEVICE;
+    if (ads1115_manager_register_device(&ads_config) < 0) {
+        SYS_LOG_WRN("ADS1115 register failed");
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_ADS1115);
     }
     s_ads1115 = ads1115_manager_get_device(WOTEST_ADS1115_ID);
+    UPDATE_PROGRESS(7);
 
-    /* 7. 初始化滤波器 */
+    /* step 7: 滤波器初始化 */
     lpf_2nd_init(&s_voltage_filter, WOTEST_FILTER_CUTOFF_FREQ, WOTEST_FILTER_SAMPLE_RATE);
     lpf_2nd_init(&s_current_filter, WOTEST_FILTER_CUTOFF_FREQ, WOTEST_FILTER_SAMPLE_RATE);
+    UPDATE_PROGRESS(8);
 
-    /* 8. 初始化默认参考值和容差 */
+    /* step 8: 默认参考值初始化 */
     _init_default_references();
+    UPDATE_PROGRESS(9);
 
-    /* 9. 启动 ADS1115 轮询线程 (50Hz) */
+    /* step 9: ADS1115 轮询线程启动 */
     g_ads_poll_running = true;
-    ret = os_thread_create(&s_ads_thread, "ads_poll", _ads1115_poll_thread,
-                          NULL, 4096, OS_PRIORITY_NORMAL);
-    if (ret != OS_OK) {
+    if (os_thread_create(&s_ads_thread, "ads_poll", _ads1115_poll_thread,
+                          NULL, 4096, OS_PRIORITY_NORMAL) != OS_OK) {
         SYS_LOG_WRN("Failed to create ADS1115 poll thread");
-        // return WOTEST_ERR_COMM_FAIL;
     }
+    UPDATE_PROGRESS(10);
 
-    /* 10. 初始化串口屏幕 */
-    ret = uart_screen_init();
-    if (ret != 0) {
-        SYS_LOG_WRN("Failed to init UART screen (continuing anyway)");
-    }
+    /* step 10: 串口屏幕命令回调注册 */
     uart_screen_set_callback(_screen_cmd_callback);
+    UPDATE_PROGRESS(11);
 
-    // /* 通知屏幕按键触发模式已开启 */
-    // uart_screen_send_key_trigger_mode(true);
+    /* step 11: 工厂测试模块初始化 */
+    wotest_factory_init();
+    UPDATE_PROGRESS(12);
 
-    /* 10.5 初始化工厂测试模块 */
-    ret = wotest_factory_init();
-    if (ret != 0) {
-        SYS_LOG_WRN("Failed to init factory test module (continuing anyway)");
-    }
-
-    /* 11. 启动串口屏幕发送线程 (10Hz) */
+    /* step 12: 屏幕轮询线程启动 */
     g_screen_poll_running = true;
-    ret = os_thread_create(&s_screen_thread, "screen_poll", _screen_poll_thread,
-                          NULL, 4096, OS_PRIORITY_NORMAL);
-    if (ret != OS_OK) {
+    if (os_thread_create(&s_screen_thread, "screen_poll", _screen_poll_thread,
+                          NULL, 4096, OS_PRIORITY_NORMAL) != OS_OK) {
         SYS_LOG_WRN("Failed to create screen poll thread");
-        return WOTEST_ERR_COMM_FAIL;
+        INIT_ERR(WOTEST_RESULT_INIT_FAIL_CH9434);
     }
+    UPDATE_PROGRESS(13);
 
-    s_wotest_state.is_initialized = true;
-    SYS_LOG_INF("WOTEST module initialized");
+    /* step 13: 初始化完成，等待补齐15秒 */
+    uint32_t elapsed = os_get_sys_time() - init_start_time;
+    uint32_t remain = (15000 > elapsed) ? (15000 - elapsed) : 0;
+    if (remain > 0) {
+        os_thread_sleep(remain);
+    }
+    uart_screen_send_test_status(0, 100, 0, 0, 0);
 
-    return WOTEST_OK;
+    /* 成功：发送结果码0 */
+    SYS_LOG_INF("Init completed successfully");
+    uart_screen_send_test_result(0);
+    goto _init_exit;
+
+_init_error:
+    /* 失败：发送错误码 */
+    SYS_LOG_WRN("Init failed: error_code=0x%02X", error_code);
+    uart_screen_send_test_result(error_code);
+
+_init_exit:
+    g_init_running = false;
+    SYS_LOG_DBG("Init thread exited");
 }
 
 void wotest_deinit(void)
@@ -892,12 +920,17 @@ void wotest_deinit(void)
 
     SYS_LOG_DBG("Deinitializing WOTEST module...");
 
+    /* 停止初始化线程 */
+    g_init_running = false;
+    os_thread_sleep(50);
+
     /* 停止串口屏幕发送线程 */
     g_screen_poll_running = false;
     os_thread_sleep(50);
 
-    /* 反初始化工厂测试模块 */
-    wotest_factory_deinit();
+    /* 停止 ADS1115 轮询线程 */
+    g_ads_poll_running = false;
+    os_thread_sleep(50);
 
 #if WOTEST_ENABLE_FZ235_SERVO
     /* 停止舵机 FZ235 */
@@ -923,9 +956,8 @@ void wotest_deinit(void)
     }
 #endif
 
-    /* 停止 ADS1115 轮询线程 */
-    g_ads_poll_running = false;
-    os_thread_sleep(50);
+    /* 反初始化工厂测试模块 */
+    wotest_factory_deinit();
 
     /* 反初始化串口屏幕 */
     uart_screen_deinit();
@@ -1118,6 +1150,45 @@ int wotest_esc_load_off(void)
         SYS_LOG_INF("ESC load disabled");
     }
     return ret;
+}
+
+int wotest_init(void)
+{
+    if (s_wotest_state.is_initialized) {
+        SYS_LOG_WRN("WOTEST already initialized");
+        return WOTEST_OK;
+    }
+
+    SYS_LOG_INF("Initializing WOTEST module...");
+
+    /* 重置初始化状态 */
+    g_init_running = true;
+
+    /* 1. 先初始化串口屏幕（用于显示初始化进度） */
+    int ret = uart_screen_init();
+    if (ret != 0) {
+        SYS_LOG_WRN("Failed to init UART screen: %d", ret);
+        g_init_running = false;
+        return WOTEST_ERR_NO_DEVICE;
+    }
+    uart_screen_send_test_status(0, 0, 0, 0, 0);
+    os_thread_sleep(500);
+
+    /* 2. 启动初始化线程（15秒周期，逐步初始化并上报进度） */
+    ret = os_thread_create(&s_init_thread, "wotest_init", _init_thread,
+                           NULL, 8192, OS_PRIORITY_NORMAL);
+    if (ret != OS_OK) {
+        SYS_LOG_WRN("Failed to create init thread: %d", ret);
+        uart_screen_deinit();
+        g_init_running = false;
+        return WOTEST_ERR_COMM_FAIL;
+    }
+
+    /* 标记已初始化（init 线程完成剩余初始化） */
+    s_wotest_state.is_initialized = true;
+    SYS_LOG_INF("WOTEST init started (screen first, then init thread)");
+
+    return WOTEST_OK;
 }
 
 int wotest_set_reference(wotest_item_t item, float value)
