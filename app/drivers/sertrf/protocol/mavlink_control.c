@@ -103,24 +103,19 @@ void mavlik_packet_processing(mavlink_device_t* mavlink_device, mavlink_message_
         {
             // printf("MAVLINK_MSG_ID_BATTERY_STATUS\n");
             mavlink_msg_battery_status_decode(message, &(mavlink_device->current_messages.battery_status));
-            float volat_average = 0, volat_max = 0, volat_min = 65535; // 获取电池电压
-            for(uint8_t i = 0; i < 10; i++){
-                
-                // 获取平均电压
-                if(mavlink_device->current_messages.battery_status.voltages[i] >= 65535){
-                    volat_average /= i;
-                    break;
-                }
-                volat_average += mavlink_device->current_messages.battery_status.voltages[i] * 0.001; 
-                // 获取最大电压
-                if(mavlink_device->current_messages.battery_status.voltages[i] * 0.001 < volat_min)
-                    volat_min = mavlink_device->current_messages.battery_status.voltages[i] * 0.001;
-                // 获取最小电压
-                if(mavlink_device->current_messages.battery_status.voltages[i] * 0.001 > volat_max)
-                    volat_max = mavlink_device->current_messages.battery_status.voltages[i] * 0.001;
+            // 参考 INAV 电芯检测: voltages[0] 作为总电压(mV), 用 cellDetect 推电芯数, 输出单电芯电压
+            const uint32_t cell_detect_mV = 4250;   // 4.25V, INAV SETTING_VBAT_CELL_DETECT_VOLTAGE_DEFAULT
+            const uint32_t vbat_present_mV = 2200;  // 2.2V,  INAV VBATT_PRESENT_THRESHOLD
+            uint32_t vbat_mV = mavlink_device->current_messages.battery_status.voltages[0];
+            if (vbat_mV >= 65535) vbat_mV = 0;       // 无效值
+            float cell_voltage = 0.0f;
+            if (vbat_mV >= vbat_present_mV) {
+                uint8_t cell_count = (vbat_mV / cell_detect_mV) + 1;
+                if (cell_count == 7 || cell_count == 9 || cell_count == 11) cell_count++;  // 7S/9S/11S 修正为偶数
+                if (cell_count > 12) cell_count = 12;
+                cell_voltage = (vbat_mV / 1000.0f) / cell_count;
             }
-            // printf(" average voltage: %f, max voltage: %f, min voltage: %f\n", volat_average, volat_max, volat_min);
-            get_fc_powerStatus(volat_min, volat_max);
+            get_fc_powerStatus(cell_voltage, cell_voltage);
             break;
         }
 
