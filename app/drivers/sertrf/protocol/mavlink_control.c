@@ -103,17 +103,36 @@ void mavlik_packet_processing(mavlink_device_t* mavlink_device, mavlink_message_
         {
             // printf("MAVLINK_MSG_ID_BATTERY_STATUS\n");
             mavlink_msg_battery_status_decode(message, &(mavlink_device->current_messages.battery_status));
-            // 参考 INAV 电芯检测: voltages[0] 作为总电压(mV), 用 cellDetect 推电芯数, 输出单电芯电压
-            const uint32_t cell_detect_mV = 4250;   // 4.25V, INAV SETTING_VBAT_CELL_DETECT_VOLTAGE_DEFAULT
-            const uint32_t vbat_present_mV = 2200;  // 2.2V,  INAV VBATT_PRESENT_THRESHOLD
+            // 参考 INAV 电芯检测: voltages[0] 作为总电压(mV), 累积前 N 个样本取平均后推电芯数并锁定,
+            // 避免 5S/6S 等电压重叠区间误判
+            const uint32_t cell_detect_mV  = 4250;  // 4.25V, INAV SETTING_VBAT_CELL_DETECT_VOLTAGE_DEFAULT
+            const uint32_t vbat_present_mV  = 2200;  // 2.2V,  INAV VBATT_PRESENT_THRESHOLD
+            const uint8_t  cell_detect_samples = 5;  // 累积 5 个样本 (1Hz 时约 5s) 取平均
+            static uint8_t  locked_cell_count = 0;   // 0=未锁定
+            static uint32_t vbat_sum_mV = 0;
+            static uint8_t  vbat_sample_count = 0;
             uint32_t vbat_mV = mavlink_device->current_messages.battery_status.voltages[0];
             if (vbat_mV >= 65535) vbat_mV = 0;       // 无效值
             float cell_voltage = 0.0f;
             if (vbat_mV >= vbat_present_mV) {
-                uint8_t cell_count = (vbat_mV / cell_detect_mV) + 1;
-                if (cell_count == 7 || cell_count == 9 || cell_count == 11) cell_count++;  // 7S/9S/11S 修正为偶数
-                if (cell_count > 12) cell_count = 12;
-                cell_voltage = (vbat_mV / 1000.0f) / cell_count;
+                if (locked_cell_count == 0) {
+                    vbat_sum_mV += vbat_mV;
+                    vbat_sample_count++;
+                    if (vbat_sample_count >= cell_detect_samples) {
+                        uint32_t avg_mV = vbat_sum_mV / vbat_sample_count;
+                        uint8_t c = (avg_mV / cell_detect_mV) + 1;
+                        if (c == 7 || c == 9 || c == 11) c++;  // 7S/9S/11S 修正为偶数
+                        if (c > 12) c = 12;
+                        locked_cell_count = c;
+                    }
+                }
+                if (locked_cell_count > 0) {
+                    cell_voltage = (vbat_mV / 1000.0f) / locked_cell_count;
+                }
+            } else {
+                locked_cell_count = 0;                // 电池断开, 下次重新累积
+                vbat_sum_mV = 0;
+                vbat_sample_count = 0;
             }
             get_fc_powerStatus(cell_voltage, cell_voltage);
             break;
