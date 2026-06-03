@@ -268,25 +268,29 @@ void task_thread(void* arg)
                 if(sertrf.force_update) // 强烧模式，不管APP连接状态如何，都显示为正在升级
                     sertrf.fc_protocol_status = PROTOCOL_STATUS_IN_OTA;
 #if (CONFIG_IDF_TARGET_ESP32S3)
-                switch(sertrf.fc_protocol_status)
                 {
-                    case PROTOCOL_STATUS_OK:
-                        // rgb_color_change(1, sertrf.device.last_color);
-                        power_rgb_color_change(1, RGB_COLOR_ORANGE);
-                        break;
-                    case PROTOCOL_STATUS_NO_DATA:
-                        power_rgb_color_change(1, RGB_COLOR_RAD);
-                        break;
-                    case PROTOCOL_STATUS_TYPE_IDLE:
-                        power_rgb_color_change(1, RGB_COLOR_RAD);
-                        break;
-                    case PROTOCOL_STATUS_ANALYSIS_ERROR:
-                        power_rgb_color_change(1, RGB_COLOR_RAD);
-                        break;
-                    case PROTOCOL_STATUS_IN_OTA:
-                        power_rgb_color_change(1, RGB_COLOR_BLUE);
-                    default:
-                        break;
+                    // 4 颗电源灯同步显示协议状态：OK=橙、NO_DATA/IDLE/ERROR=红、OTA=蓝
+                    uint8_t protocol_color = RGB_COLOR_NONE;
+                    switch(sertrf.fc_protocol_status)
+                    {
+                        case PROTOCOL_STATUS_OK:
+                            protocol_color = RGB_COLOR_ORANGE;
+                            break;
+                        case PROTOCOL_STATUS_NO_DATA:
+                        case PROTOCOL_STATUS_TYPE_IDLE:
+                        case PROTOCOL_STATUS_ANALYSIS_ERROR:
+                            protocol_color = RGB_COLOR_RAD;
+                            break;
+                        case PROTOCOL_STATUS_IN_OTA:
+                            protocol_color = RGB_COLOR_BLUE;
+                            break;
+                        default:
+                            break;
+                    }
+                    uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
+                    for(uint8_t i = 0; i < led_count; i++){
+                        power_rgb_color_change(i, protocol_color);
+                    }
                 }
 #endif
 #if (CONFIG_IDF_TARGET_ESP32C3)
@@ -326,7 +330,12 @@ void task_thread(void* arg)
         else
         {
 #if (CONFIG_IDF_TARGET_ESP32S3)
-            power_rgb_color_change(1, RGB_COLOR_ORANGE);
+            {
+                uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
+                for(uint8_t i = 0; i < led_count; i++){
+                    power_rgb_color_change(i, RGB_COLOR_ORANGE);
+                }
+            }
 #endif
 #if (CONFIG_IDF_TARGET_ESP32C3)
             rf_rgb_color_change(1, RGB_COLOR_ORANGE);

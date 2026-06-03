@@ -4,6 +4,9 @@
 
 led_strip_t led_strip[RGB_CHAN_MAX_COUNT] = {0};
 
+// 电压降到 voltage_set_min 时，最后一颗灯保持的最低亮度（不全灭到 0）
+#define POWER_VOLTAGE_MIN_BRIGHTNESS  51  // ~20% 亮度
+
 
 // 初始化颜色种
 rgb_color_t rgb_color_none = {0,0,0,0,1,1,0,RGB_COLOR_NONE,1};                            // 无
@@ -566,6 +569,9 @@ static uint16_t s_power_default_cycle[RGB_MAX_COUNT] = {0};
 // 电源灯全局亮度因子 (0-255，默认全亮)
 static uint8_t  s_power_brightness = 255;
 
+// 从 RGB_COLOR 枚举解析出 (r,g,b) 原始 0-255 值
+static void _power_resolve_color(uint8_t color_type, uint8_t *r, uint8_t *g, uint8_t *b);
+
 void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue)
 {
     led_strip_set_rgb_pixel(&led_strip[1], ledChip_index, green, blue, red);
@@ -575,8 +581,10 @@ void power_rgb_color_change(uint8_t ledChip_index, uint8_t color)
 {
     if(ledChip_index >= led_strip[1].ledChip_count)
         return;
-    // 仅保存默认颜色，不直接驱动灯珠。
-    // 实际显示由 power_rgb_voltage_display 根据电压点亮数量 + 亮度因子完成。
+    // 只更新默认颜色，不立即驱动灯珠。
+    // 灯珠由 power_rgb_voltage_display 按"当前电压 + 默认颜色"统一绘制，
+    // 避免与电量显示互相覆盖（一会儿全亮、一会儿按电压亮）。
+    // 状态变化后最多延迟到下次飞控电压上报才可见。
     s_power_default_color[ledChip_index] = color;
 }
 
@@ -585,6 +593,7 @@ void power_update_cyle(uint8_t ledChip_index, uint16_t cyle)
     if(ledChip_index >= led_strip[1].ledChip_count)
         return;
     s_power_default_cycle[ledChip_index] = cyle;
+    rgb_update_cyle(&led_strip[1], ledChip_index, cyle);
 }
 
 void power_rgb_set_brightness(uint8_t brightness)
@@ -608,20 +617,15 @@ static void _power_resolve_color(uint8_t color_type, uint8_t *r, uint8_t *g, uin
     }
 }
 
+// 电压降到 voltage_set_min 时，最后一颗灯保持的最低亮度（不全灭到 0）
+// 宏定义见文件头部
+
 void power_rgb_voltage_display(float voltage)
 {
     // 计算每个灯与电源的比例值
     float voltage_set_max = 4.2, voltage_set_min = 3.3;
     float voltage_difference = voltage_set_max - voltage_set_min;               // 计算总差值
     float voltage_percent = voltage_difference / led_strip[1].ledChip_count;    // 计算每个灯从亮到灭的差值
-
-    // 低电压：所有灯红色警告（覆盖默认颜色）
-    if(voltage <= voltage_set_min){
-        for(int i = 0; i < led_strip[1].ledChip_count; i++){
-            led_strip_set_rgb_pixel(&led_strip[1], i, 0, 0, s_power_brightness);
-        }
-        return;
-    }
 
     for(int i = 0; i < led_strip[1].ledChip_count; i++){
         // 取该灯默认颜色，未设置时为 NONE（白色）
@@ -635,6 +639,30 @@ void power_rgb_voltage_display(float voltage)
         r = (r * s_power_brightness) / 255;
         g = (g * s_power_brightness) / 255;
         b = (b * s_power_brightness) / 255;
+
+        // i=0 是电压最低时最后剩下的那颗灯：永远保持最低亮度（不全灭）
+        if(i == 0){
+            uint8_t scale;
+            if(voltage >= voltage_set_min + voltage_percent){
+                // 电压够高，灯 0 全亮
+                scale = 255;
+            } else if(voltage >= voltage_set_min){
+                // 3.3V ~ (3.3+0.225)V 区间：渐变（不低于最低亮度）
+                float voltage_percent_value = voltage - voltage_set_min;
+                scale = (uint8_t)(255 * (voltage_percent_value / voltage_percent));
+                if(scale < POWER_VOLTAGE_MIN_BRIGHTNESS){
+                    scale = POWER_VOLTAGE_MIN_BRIGHTNESS;
+                }
+            } else {
+                // 低于 3.3V：保持最低亮度（不全灭）
+                scale = POWER_VOLTAGE_MIN_BRIGHTNESS;
+            }
+            led_strip_set_rgb_pixel(&led_strip[1], 0,
+                (g * scale) / 255,
+                (b * scale) / 255,
+                (r * scale) / 255);
+            continue;
+        }
 
         // 该灯不在电源显示范围内需要灭灯
         if(voltage < voltage_set_min + voltage_percent * i){
