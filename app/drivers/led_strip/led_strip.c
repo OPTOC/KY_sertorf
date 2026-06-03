@@ -559,65 +559,97 @@ void rf_rgb_Indicator_light_off(uint8_t ledChip_index)
 }
 #if (CONFIG_IDF_TARGET_ESP32S3)
 // 电量显示灯
+// 电源灯默认配置（由 power_rgb_color_change / power_update_cyle 设置）
+// 默认不改变颜色：未调用时 voltage_display 不应用任何颜色
+static uint8_t  s_power_default_color[RGB_MAX_COUNT] = {RGB_COLOR_NONE};
+static uint16_t s_power_default_cycle[RGB_MAX_COUNT] = {0};
+// 电源灯全局亮度因子 (0-255，默认全亮)
+static uint8_t  s_power_brightness = 255;
+
 void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue)
 {
     led_strip_set_rgb_pixel(&led_strip[1], ledChip_index, green, blue, red);
 }
-void power_update_cyle(uint8_t ledChip_index, uint16_t cyle)
-{
-    rgb_update_cyle(&led_strip[1], ledChip_index, cyle);
-}
+
 void power_rgb_color_change(uint8_t ledChip_index, uint8_t color)
 {
-    return;
-    rgb_color_change(&led_strip[1], ledChip_index, color);
+    if(ledChip_index >= led_strip[1].ledChip_count)
+        return;
+    // 仅保存默认颜色，不直接驱动灯珠。
+    // 实际显示由 power_rgb_voltage_display 根据电压点亮数量 + 亮度因子完成。
+    s_power_default_color[ledChip_index] = color;
+}
+
+void power_update_cyle(uint8_t ledChip_index, uint16_t cyle)
+{
+    if(ledChip_index >= led_strip[1].ledChip_count)
+        return;
+    s_power_default_cycle[ledChip_index] = cyle;
+}
+
+void power_rgb_set_brightness(uint8_t brightness)
+{
+    s_power_brightness = brightness;
+}
+
+// 从 RGB_COLOR 枚举解析出 (r,g,b) 原始 0-255 值
+static void _power_resolve_color(uint8_t color_type, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    switch(color_type){
+        case RGB_COLOR_RAD:    *r = 255; *g = 0;   *b = 0;   break;
+        case RGB_COLOR_ORANGE: *r = 255; *g = 80;  *b = 0;   break;
+        case RGB_COLOR_YELLOW: *r = 255; *g = 255; *b = 0;   break;
+        case RGB_COLOR_GREEN:  *r = 0;   *g = 255; *b = 0;   break;
+        case RGB_COLOR_BLUE:   *r = 0;   *g = 0;   *b = 255; break;
+        case RGB_COLOR_PURPLE: *r = 255; *g = 0;   *b = 255; break;
+        case RGB_COLOR_CYAN:   *r = 0;   *g = 255; *b = 255; break;
+        case RGB_COLOR_WHITE:
+        default:               *r = 255; *g = 255; *b = 255; break;
+    }
 }
 
 void power_rgb_voltage_display(float voltage)
-{   
+{
     // 计算每个灯与电源的比例值
     float voltage_set_max = 4.2, voltage_set_min = 3.3;
     float voltage_difference = voltage_set_max - voltage_set_min;               // 计算总差值
     float voltage_percent = voltage_difference / led_strip[1].ledChip_count;    // 计算每个灯从亮到灭的差值
-    // 分配颜色
-    static uint8_t color[3] = {1,1,1};
-    // 电量充足为白色
-    if(voltage > voltage_set_min + (voltage_difference * 0.5)){
-        color[0] = 1;
-        color[1] = 1;
-        color[2] = 1;
-        // 电量良好为黄色
-    } else if(voltage > voltage_set_min + (voltage_difference * 0.25)){
-        color[0] = 1;
-        color[1] = 1;
-        color[2] = 0;
-        // 电量不足为红色
-    } else {
-        color[0] = 1;
-        color[1] = 0;
-        color[2] = 0;
-    }
+
+    // 低电压：所有灯红色警告（覆盖默认颜色）
     if(voltage <= voltage_set_min){
-        rgb_color_change(&led_strip[1],0,RGB_COLOR_RAD);
-        // rgb_update_cyle(&led_strip[1],0,50);
-        return ;
-    } else {
-        rgb_color_change(&led_strip[1],1,RGB_COLOR_NONE);
+        for(int i = 0; i < led_strip[1].ledChip_count; i++){
+            led_strip_set_rgb_pixel(&led_strip[1], i, 0, 0, s_power_brightness);
+        }
+        return;
     }
 
     for(int i = 0; i < led_strip[1].ledChip_count; i++){
-        
+        // 取该灯默认颜色，未设置时为 NONE（白色）
+        uint8_t color_type = s_power_default_color[i];
+        if(color_type == RGB_COLOR_NONE || color_type == RGB_COLOR_OFF){
+            color_type = RGB_COLOR_WHITE;
+        }
+        uint8_t r, g, b;
+        _power_resolve_color(color_type, &r, &g, &b);
+        // 应用全局亮度因子
+        r = (r * s_power_brightness) / 255;
+        g = (g * s_power_brightness) / 255;
+        b = (b * s_power_brightness) / 255;
+
         // 该灯不在电源显示范围内需要灭灯
         if(voltage < voltage_set_min + voltage_percent * i){
             led_strip_set_rgb_pixel(&led_strip[1], i, 0, 0, 0);
         } else if(voltage < voltage_set_min + voltage_percent * (i + 1)) {
+            // 边界灯：渐变亮度（电压比例）
             float voltage_percent_value = voltage - (voltage_set_min + voltage_percent * i);
-
-            uint8_t color_value = 255 * (voltage_percent_value / voltage_percent);
-
-            led_strip_set_rgb_pixel(&led_strip[1], i, color_value * color[1], color_value * color[2], color_value * color[0]);
+            uint8_t scale = (uint8_t)(255 * (voltage_percent_value / voltage_percent));
+            led_strip_set_rgb_pixel(&led_strip[1], i,
+                (g * scale) / 255,
+                (b * scale) / 255,
+                (r * scale) / 255);
         } else {
-            led_strip_set_rgb_pixel(&led_strip[1], i, 255  * color[1], 255 * color[2], 255 * color[0]);
+            // 完全亮起
+            led_strip_set_rgb_pixel(&led_strip[1], i, g, b, r);
         }
     }
 }

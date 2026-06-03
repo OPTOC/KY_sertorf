@@ -28,3 +28,6 @@ clean:
 
 help:
 	@echo "Usage: make run PORT=/dev/ttyUSB0 BAUD=115200"
+
+
+# ./activate_tester --port=/dev/ttyUSB1 --baud=115200

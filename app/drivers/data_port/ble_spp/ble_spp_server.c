@@ -282,7 +282,7 @@ static esp_gatts_attr_db_t const spp_gatt_db[SPP_IDX_NB] = {
     [SPP_IDX_SPP_DATA_NTF_CFG] =                                                                                                // Client characteristic configuration UUID 0X2902
     {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&character_client_config_uuid, ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE, // 访问权限
                            sizeof(uint16_t), sizeof(spp_data_notify_ccc), (uint8_t *)spp_data_notify_ccc}},
-#ifdef SUPPORT_HEARTBEAT
+#ifdef SUPPORT_HEARTBEAT    
     // SPP -  Heart beat characteristic Declaration
     [SPP_IDX_SPP_HEARTBEAT_CHAR] =
         {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&character_declaration_uuid, ESP_GATT_PERM_READ, // 特征值声明的类型 0X2803

@@ -161,4 +161,5 @@ void rf_rgb_Indicator_light_off(uint8_t ledChip_index);
 void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint8_t blue);
 void power_update_cyle(uint8_t ledChip_index, uint16_t cyle);
 void power_rgb_color_change(uint8_t ledChip_index, uint8_t color);
+void power_rgb_set_brightness(uint8_t brightness);
 void power_rgb_voltage_display(float voltage);
