@@ -730,8 +730,12 @@ void power_rgb_voltage_display(float voltage)
                     scale = POWER_VOLTAGE_MIN_BRIGHTNESS;
                 }
             } else {
-                // 低于 3.3V：保持最低亮度（不全灭）
-                scale = POWER_VOLTAGE_MIN_BRIGHTNESS;
+                // 低于 3.3V：低电量警告——100% 亮度红色（覆盖默认颜色）
+                _power_resolve_color(RGB_COLOR_RAD, &r, &g, &b);
+                r = (r * s_power_brightness) / 255;
+                g = (g * s_power_brightness) / 255;
+                b = (b * s_power_brightness) / 255;
+                scale = 255;  // 100% 亮度常亮（警告）
             }
             led_strip_set_rgb_pixel(&led_strip[1], 0,
                 (g * scale) / 255,
