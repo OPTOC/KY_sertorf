@@ -15,6 +15,8 @@
 
 sertrf_t sertrf = {0};
 
+static void upgrade_timeout_recover(uint8_t is_ota);
+
 void sertrf_init(void)
 {
     uint8_t res = 0;
@@ -299,6 +301,18 @@ void task_thread(void* arg)
             static size_t end_time = 0;
             if(start_time - end_time > 2000)
             {
+                // 升级超时检测
+                uint32_t now = os_get_sys_time();
+                if (sertrf.otau.flag) {
+                    if (now - sertrf.last_app_upgrade_msg_time > OTA_UPGRADE_TIMEOUT_MS) {
+                        upgrade_timeout_recover(1);
+                    }
+                } else if (sertrf.firmware_update_flag) {
+                    if (now - sertrf.last_app_upgrade_msg_time > FC_ISP_UPGRADE_TIMEOUT_MS) {
+                        upgrade_timeout_recover(0);
+                    }
+                }
+
                 sertrf.fc_protocol_status = get_protocol_status();
 
                 if(sertrf.force_update) // 强烧模式，不管APP连接状态如何，都显示为正在升级
@@ -595,9 +609,13 @@ int resend_get_length(void)
 {
     return app_device_get_rx_length(&sertrf.device);
 }
-void resend_user_parse(void *resend_device) 
+void resend_user_parse(void *resend_device)
 {
     resend_device_t* resend_parse = (resend_device_t*)resend_device;
+    // 升级期间收到任意 APP 命令即刷新超时时间戳
+    if (sertrf.otau.flag || sertrf.firmware_update_flag) {
+        sertrf.last_app_upgrade_msg_time = os_get_sys_time();
+    }
     switch(resend_parse->rx_frame.cmd)
     {
         case RESEND_CMD_SET_PARAM:
@@ -647,6 +665,7 @@ void resend_user_parse(void *resend_device)
         case RESEND_CMD_OTA_START:
         {
             sertrf.otau.flag = 1;
+            sertrf.last_app_upgrade_msg_time = os_get_sys_time(); // 启动升级超时计时
             //设置协议状态，为了后续灯颜色变化
             protocol_set_message_status(MESSAGE_OTA);
             // if(!sertrf.resend_device.status.resend_flag)
@@ -703,6 +722,7 @@ void resend_user_parse(void *resend_device)
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_FC_ISP_START:
+            sertrf.last_app_upgrade_msg_time = os_get_sys_time(); // 启动升级超时计时
 
 #if STMISP_ENABLE
             if(!ispbaudRatePairingErasesMemory()){ 
@@ -1234,6 +1254,37 @@ void firmware_parameter_reser()
     sertrf.firmware_update_flag = 0;
 }
 /*************************DFU固件烧录函数结束*******************************/
+static void upgrade_timeout_recover(uint8_t is_ota)
+{
+    SYS_LOG_WRN("upgrade timeout (is_ota=%d), recover state", is_ota);
+
+    if (is_ota) {
+        sertrf.otau.flag = 0;
+        app_send_error_code(SERTRF_ERROR_OTA_TIMEOUT);
+    } else {
+        sertrf.firmware_update_flag = 0;
+        app_send_error_code(SERTRF_ERROR_FC_ISP_TIMEOUT);
+    }
+    sertrf.force_update = 0; // 强刷模式一并退出
+
+    // 重置数据处理状态机
+    sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+
+    // 恢复 LED 状态(task_thread 后续循环会按连接状态重画)
+    protocol_set_message_status(MESSAGE_IDLE);
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    power_rgb_set_force_full(false); // 退出 force_full,恢复电源灯电压渐变
+#endif
+
+    // 清空缓冲区残留
+    rb_reset(&sertrf.data_handle_buffer);
+
+    // OTA 启动时关闭了飞控数据通路,需要重新打开
+    // FC ISP 路径下 embedded_device 可能被切到 USB/ISP,不能贸然 start
+    if (is_ota) {
+        sb_data_port_start(sertrf.device.embedded_device);
+    }
+}
 void print_run_stats(void) {
     static char buf[1024];
     vTaskGetRunTimeStats(buf);

@@ -19,6 +19,9 @@
 
 #define DATA_HANDLE_BUFFER_SIZE 4096
 
+#define OTA_UPGRADE_TIMEOUT_MS       10000  // OTA 升级时,10s 未收到 APP 数据视为失败
+#define FC_ISP_UPGRADE_TIMEOUT_MS    10000  // 飞控固件升级时,10s 未收到 APP 数据视为失败
+
 #define RF_OFF_COLOR RGB_COLOR_OFF                             //关闭射频灯的颜色指示
 #define WIFI_AP_COLOR RGB_COLOR_WHITE                           //连接WIFI AP模式指示
 #define WIFI_STA_COLOR RGB_COLOR_PURPLE                         //连接WIFI STA模式指示
@@ -53,6 +56,7 @@ typedef enum
     SERTRF_ERROR_OTA_INIT = 10,                 // ota初始化失败
     SERTRF_ERROR_OTA_DATA,                      // ota数据传输异常
     SERTRF_ERROR_OTA_END,                       // ota 结束异常
+    SERTRF_ERROR_OTA_TIMEOUT,                   // ota 升级超时(APP 长时间无响应)
 
     SERTRF_ERROR_FC_ISP_UART_TYPE = 30,         // 飞控ISP 无法识别其协议
     SERTRF_ERROR_FC_ISP_UART_DATA,              // 飞控ISP 无法收到其数据
@@ -60,6 +64,7 @@ typedef enum
     SERTRF_ERROR_FC_ISP_DATA,                   // 飞控ISP 写数据失败
     SERTRF_ERROR_FC_ISP_LEN_FAIL,               // 飞控ISP 写数据长度错误
     SERTRF_ERROR_FC_ISP_GO,                     // 飞控ISP 跳转应用层失败
+    SERTRF_ERROR_FC_ISP_TIMEOUT,                // 飞控ISP 升级超时(APP 长时间无响应)
 
     SERTRF_ERROR_FC_DFU_UART_TYPE = 40,         // 飞控DFU 无法识别其协议
     SERTRF_ERROR_FC_DFU_UART_DATA,              // 飞控DFU 无法收到其数据
@@ -119,6 +124,8 @@ typedef struct
     uint8_t firmware_update_flag;
     uint32_t firmware_update_data_count_ble; // 收到ble发送过来的数据次数
     uint32_t firmware_update_data_count_write; // 收到ble发送过来的数据次数
+
+    uint32_t last_app_upgrade_msg_time; // 升级期间最后收到 APP 消息的时间戳(ms),用于超时判定
 }sertrf_t;
 
 typedef struct __attribute__((packed))
