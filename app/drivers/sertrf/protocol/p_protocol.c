@@ -3,7 +3,7 @@
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 
 protocol_t protocol;
 
@@ -261,7 +261,7 @@ void get_fc_powerStatus(float voltage_min, float voltage_max)
 {
     protocol.parse_data.power.voltage_min = voltage_min;
     protocol.parse_data.power.voltage_max = voltage_max;
-    SYS_LOG_INF("voltage_min = %f, voltage_max = %f\n", protocol.parse_data.power.voltage_min, protocol.parse_data.power.voltage_max);
+    SYS_LOG_DBG("voltage_min = %f, voltage_max = %f\n", protocol.parse_data.power.voltage_min, protocol.parse_data.power.voltage_max);
 #if (CONFIG_IDF_TARGET_ESP32S3)
     power_rgb_voltage_display(protocol.parse_data.power.voltage_min);
 #endif

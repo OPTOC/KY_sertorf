@@ -1,4 +1,6 @@
 #include "sertrf.h"
+#include "driver/uart.h"
+#include "hal/uart_ll.h"
 
 //设置日志打印类型
 #ifdef CONFIG_SYS_LOG_LEVEL
@@ -129,31 +131,62 @@ void embedded_thread(void* arg)
             }
         }
 #if USB_ENABLE
-        // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
-        if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
-            // 开启USB连接
-            usb_switch_on();
-            // 需要先关闭到UART的连接，否则缓存放会溢出
-            sb_data_port_stop(sertrf.device.init_device.uart_port);
-            // 切换到USB连接
-            uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
-            // 重新识别协议
-            set_protocol_type(PROTOCOL_IDLE);
-            if(res != DEVICE_OK){
-                SYS_LOG_WRN("embedded device choice error");
+        // usb_switch_mode_e mode = app_cfg_get_usb_switch_mode();
+        usb_switch_mode_e mode = USB_SWITCH_MODE_5S_NO_DATA;
+        if (mode == USB_SWITCH_MODE_APP_CTRL) {
+            // 模式1：默认保持串口，仅在收到 RESEND_CMD_FC_USB_ON 时才切 USB(BLE断开时回 UART)
+            if (sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART) {
+                sb_data_port_start(sertrf.device.init_device.uart_port);
+                embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
+                set_protocol_type(PROTOCOL_IDLE);
+                usb_switch_off();
             }
-        }else if(sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART){
-            // 开启串口连接
-            sb_data_port_start(sertrf.device.init_device.uart_port);
-            // 切换到UART连接
-            uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
-            // 重新识别协议
-            set_protocol_type(PROTOCOL_IDLE);
-            if(res != DEVICE_OK){
-                SYS_LOG_WRN("embedded device choice error");
+        } else if (mode == USB_SWITCH_MODE_5S_NO_DATA) {
+            // 模式2：BLE 连接后,若飞控协议未识别则切 USB 让 APP 接管
+            extern protocol_t protocol;
+            if (sertrf.device.connect_pc == CONNECT_BLE) {
+                if (sertrf.device.embedded_device_type == DATA_PORT_TYPE_UART
+                    && protocol.pro_type == PROTOCOL_IDLE) {
+                    // 协议未识别,切 USB 让 APP 通过 USB 直连飞控
+                    usb_switch_on();
+                    sb_data_port_stop(sertrf.device.init_device.uart_port);
+                    embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
+                    set_protocol_type(PROTOCOL_IDLE);
+                }
+            } else if (sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART) {
+                // BLE 断开,回 UART
+                sb_data_port_start(sertrf.device.init_device.uart_port);
+                embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
+                set_protocol_type(PROTOCOL_IDLE);
+                usb_switch_off();
             }
-            // 断开USB连接
-            usb_switch_off();
+        } else {
+            // 模式3(默认):BLE 一连上就切 USB,断开回 UART
+            if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
+                // 开启USB连接
+                usb_switch_on();
+                // 需要先关闭到UART的连接,否则缓存放会溢出
+                sb_data_port_stop(sertrf.device.init_device.uart_port);
+                // 切换到USB连接
+                uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
+                // 重新识别协议
+                set_protocol_type(PROTOCOL_IDLE);
+                if(res != DEVICE_OK){
+                    SYS_LOG_WRN("embedded device choice error");
+                }
+            }else if(sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART){
+                // 开启串口连接
+                sb_data_port_start(sertrf.device.init_device.uart_port);
+                // 切换到UART连接
+                uint8_t res = embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_UART);
+                // 重新识别协议
+                set_protocol_type(PROTOCOL_IDLE);
+                if(res != DEVICE_OK){
+                    SYS_LOG_WRN("embedded device choice error");
+                }
+                // 断开USB连接
+                usb_switch_off();
+            }
         }
 #endif
         // printf_chill_time(10,1000);
@@ -187,7 +220,10 @@ void pc_thread(void* arg)
                     sertrf.device.ble_one_connect_flag = 0;
                 }
                 else if(!sertrf.firmware_update_flag && !sertrf.force_update && !sertrf.otau.flag)
+                {
                     embedded_device_write(&sertrf.device, data, pc_size);
+                }
+                    
                 free(data);
             }
         }
@@ -583,6 +619,19 @@ void resend_user_parse(void *resend_device)
             break;
         case RESEND_CMD_GET_MAC:
 
+            break;
+        
+        case RESEND_CMD_FC_USB_ON:
+#if USB_ENABLE
+            // 仅在当前 embedded 是串口时执行切换，避免与自动切换逻辑冲突
+            if (sertrf.device.embedded_device_type == DATA_PORT_TYPE_UART)
+            {
+                usb_switch_on();
+                sb_data_port_stop(sertrf.device.init_device.uart_port);
+                embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB);
+                set_protocol_type(PROTOCOL_IDLE);
+            }
+#endif
             break;
         case RESEND_CMD_OTA_GET_PARAM:
         {

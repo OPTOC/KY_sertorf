@@ -60,6 +60,13 @@ typedef struct __packed // 由 APP 通过命令设置， WIFI 部分的透传设
     uint32_t uartBaudRate;                                  // 串口透传波特率
 } cfg_app_wifi_setting_t;
 
+typedef enum // BLE 连接后 embedded 切换到 USB 的策略
+{
+    USB_SWITCH_MODE_BLE_CONNECTED = 0, // 模式3（默认）: BLE 一连上就切 USB，与旧 NVS 数据 reserve[21]=0 兼容
+    USB_SWITCH_MODE_APP_CTRL = 1,      // 模式1: 默认保持串口，仅当 APP 发送 RESEND_CMD_FC_USB_ON 才切 USB
+    USB_SWITCH_MODE_5S_NO_DATA = 2,    // 模式2: BLE 连上后,若飞控协议未识别则切 USB 让 APP 接管
+} usb_switch_mode_e;
+
 typedef struct // 设备配置统一数据结构
 {
     uint32_t version; // 配置版本，修改 APP_CONFIG_DATA_VER 的值后， nvs 已同步的数据被恢复到默认值
@@ -143,7 +150,9 @@ typedef struct // 设备配置统一数据结构
     uint8_t ble_mac_index;     // 记录当前通过 BLE 连接过的 APP 的 MAC 地址的序号
     uint8_t ble_mac_tab[6][6]; // 记录当前通过 BLE 连接过的 APP 的 MAC 地址, 6 个 MAC 地址，每个 MAC 地址 6 字节,判断是否 APP 设备连接,用于决定是否停止对飞控状态监测
 
-    uint32_t reserve[22]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理
+    uint32_t reserve[21]; // 预留占位,下次更改时保证参数总长度不变,如超过预留长度后则当作新数据处理
+    uint8_t usb_switch_mode; // @ref usb_switch_mode_e, 占原 reserve[22] 的最后一个 uint32_t 位置, 默认 0
+    uint8_t reserve_pad[3];  // 字节对齐,保持 cfg_app_t 总大小与旧版本一致(NVS CRC 兼容)
 
     uint32_t boot_count; // 启动次数
 
@@ -205,6 +214,9 @@ int app_cfg_set_factory_activation_value(uint8_t value,const uint8_t mac[6]);
 int app_cfg_set_user_activation_value(uint8_t value);
 
 int app_cfg_set_bat_led_color(uint32_t color);
+
+usb_switch_mode_e app_cfg_get_usb_switch_mode(void);
+int app_cfg_set_usb_switch_mode(usb_switch_mode_e mode);
 
 uint32_t app_cfg_get_boot_count(void);
 void app_cfg_inc_boot_count(void);

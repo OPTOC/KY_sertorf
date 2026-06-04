@@ -610,6 +610,27 @@ int app_cfg_set_bat_led_color(uint32_t color)
     return 0;
 }
 
+usb_switch_mode_e app_cfg_get_usb_switch_mode(void)
+{
+    if (s_cfg_app.usb_switch_mode > USB_SWITCH_MODE_5S_NO_DATA)
+    {
+        return USB_SWITCH_MODE_BLE_CONNECTED; // 非法值回退到默认
+    }
+    return (usb_switch_mode_e)s_cfg_app.usb_switch_mode;
+}
+
+int app_cfg_set_usb_switch_mode(usb_switch_mode_e mode)
+{
+    if ((uint8_t)mode > USB_SWITCH_MODE_5S_NO_DATA)
+    {
+        SYS_LOG_WRN("invalid usb_switch_mode: %d", (uint8_t)mode);
+        return -1;
+    }
+    s_cfg_app.usb_switch_mode = (uint8_t)mode;
+    app_cfg_do_save(100);
+    return 0;
+}
+
 uint32_t app_cfg_get_boot_count(void)
 {
     return s_cfg_app.boot_count;

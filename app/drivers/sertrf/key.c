@@ -432,6 +432,10 @@ void sertrf_key_init(void)
 {
     // 初始化其他按键引脚
     pin_cfg_output(&g_cfg_board->usb_switch);
+#if (USB_ENABLE)
+    // 默认关闭 USB 物理开关
+    usb_switch_off();
+#endif
     
     key_instance_declare(&key1, 1, gpio_key_read, gpio_key_init, gpio_key_deinit, (cfg_board_pin_io_t* )&g_cfg_board->key_mode_switch);
 
