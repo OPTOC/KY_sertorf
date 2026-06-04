@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include "led_strip_encoder.h"
@@ -162,4 +163,6 @@ void power_rgb_set_color(uint8_t ledChip_index, uint8_t red, uint8_t green, uint
 void power_update_cyle(uint8_t ledChip_index, uint16_t cyle);
 void power_rgb_color_change(uint8_t ledChip_index, uint8_t color);
 void power_rgb_set_brightness(uint8_t brightness);
+void power_rgb_set_force_full(bool force_full);
+void power_rgb_set_key_active(bool active);
 void power_rgb_voltage_display(float voltage);

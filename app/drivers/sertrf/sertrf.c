@@ -270,7 +270,9 @@ void task_thread(void* arg)
 #if (CONFIG_IDF_TARGET_ESP32S3)
                 {
                     // 4 颗电源灯同步显示协议状态：OK=橙、NO_DATA/IDLE/ERROR=红、OTA=蓝
+                    // OK 时按电压渐变显示电量；其他状态 4 颗全亮闪烁
                     uint8_t protocol_color = RGB_COLOR_NONE;
+                    uint16_t protocol_cycle = 888;  // 888=不闪烁
                     switch(sertrf.fc_protocol_status)
                     {
                         case PROTOCOL_STATUS_OK:
@@ -280,16 +282,20 @@ void task_thread(void* arg)
                         case PROTOCOL_STATUS_TYPE_IDLE:
                         case PROTOCOL_STATUS_ANALYSIS_ERROR:
                             protocol_color = RGB_COLOR_RAD;
+                            protocol_cycle = 500;  // 500ms 闪烁
                             break;
                         case PROTOCOL_STATUS_IN_OTA:
                             protocol_color = RGB_COLOR_BLUE;
+                            protocol_cycle = 100;  // 100ms 闪烁
                             break;
                         default:
                             break;
                     }
+                    power_rgb_set_force_full(sertrf.fc_protocol_status != PROTOCOL_STATUS_OK);
                     uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
                     for(uint8_t i = 0; i < led_count; i++){
                         power_rgb_color_change(i, protocol_color);
+                        power_update_cyle(i, protocol_cycle);
                     }
                 }
 #endif
@@ -331,9 +337,12 @@ void task_thread(void* arg)
         {
 #if (CONFIG_IDF_TARGET_ESP32S3)
             {
+                // 提示用灯：4 颗全亮橙色（不闪烁）
+                power_rgb_set_force_full(true);
                 uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
                 for(uint8_t i = 0; i < led_count; i++){
                     power_rgb_color_change(i, RGB_COLOR_ORANGE);
+                    power_update_cyle(i, 888);  // 不闪烁
                 }
             }
 #endif

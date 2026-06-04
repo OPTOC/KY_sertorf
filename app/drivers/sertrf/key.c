@@ -328,10 +328,16 @@ static bool gpio_key_read(void *user_data)
 static void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
 {
     SYS_LOG_INF("[Key %d] Event: %s\n", key_id, key_event_to_string(event));
-    // 关闭按键指示灯
+    // 关闭按键指示灯（单击/双击时关闭）
     if(event >= KEY_EVENT_SINGLE_CLICK ){
+#if (CONFIG_IDF_TARGET_ESP32S3)
+        rf_rgb_Indicator_light_off(0);
+        power_rgb_set_key_active(false);
+        power_rgb_set_force_full(false);
+#elif (CONFIG_IDF_TARGET_ESP32C3)
         rf_rgb_Indicator_light_off(0);
         rf_rgb_Indicator_light_off(1);
+#endif
     }
     // 根据不同事件执行相应操作
     switch (event) {
@@ -356,18 +362,55 @@ static void key_event_callback(uint8_t key_id, key_event_t event, void *user_dat
 static void key_press_trigger_callback(uint8_t key_id, void *user_data)
 {
     SYS_LOG_INF("[Key %d] Press triggered!\n", key_id);
-    
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 888);
+    // S3: 4 颗电源灯同步显示青色常亮（force_full 模式）
+    // 优先级最高：按键提示期间 task_thread 协议状态色不能覆盖
+    // 注意：必须先设 force_full 和颜色（避开 s_key_active 保护），再激活保护
+    // 否则 power_rgb_color_change 会因 s_key_active==true 跳过写 expression
+    power_rgb_set_force_full(true);
+    uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
+    for(uint8_t i = 0; i < led_count; i++){
+        power_rgb_color_change(i, RGB_COLOR_CYAN);
+        power_update_cyle(i, 888);  // 888=不闪烁，常亮
+    }
+    power_rgb_set_key_active(true);  // 最后激活保护（防止 task_thread 抢占）
+#elif (CONFIG_IDF_TARGET_ESP32C3)
+    // C3: 2 颗 rf 通道灯显示青色常亮
     rf_rgb_Indicator_light_on(1, RGB_COLOR_CYAN, 888);
     rf_rgb_Indicator_light_on(0, RGB_COLOR_CYAN, 888);
+#endif
 }
 static void key_long_press_trigger_callback(uint8_t key_id, void *user_data)
 {
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    rf_rgb_Indicator_light_on(0, RGB_COLOR_YELLOW, 50);
+    // S3 长按：4 颗电源灯同步显示黄色 50ms 闪烁（force_full 模式）
+    // 长按时 s_key_active 已是 true（按下时设的），power_rgb_color_change
+    // 会跳过写 expression。需要先关再开，让 color_change 正常写 YELLOW。
+    // workqueue 单线程顺序执行，set_key_active(false) 和 set_key_active(true)
+    // 之间不会被其他 work 打断，安全。
+    power_rgb_set_key_active(false);
+    power_rgb_set_force_full(true);
+    uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
+    for(uint8_t i = 0; i < led_count; i++){
+        power_rgb_color_change(i, RGB_COLOR_YELLOW);
+        power_update_cyle(i, 50);
+    }
+    power_rgb_set_key_active(true);
+#elif (CONFIG_IDF_TARGET_ESP32C3)
+    // C3 长按：2 颗 rf 通道灯黄色 50ms 闪烁
     rf_rgb_Indicator_light_on(0, RGB_COLOR_YELLOW, 50);
     rf_rgb_Indicator_light_on(1, RGB_COLOR_YELLOW, 50);
+#endif
 }
 static void key_long_press_release_callback(uint8_t key_id, uint32_t press_duration, void *user_data)
 {
-    // rf_rgb_Indicator_light_off(0);
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    // S3 长按释放：切回按电压模式
+    power_rgb_set_key_active(false);
+    power_rgb_set_force_full(false);
+#endif
 }
 
 // 按键工作队列

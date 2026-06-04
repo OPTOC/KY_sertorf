@@ -4,6 +4,13 @@
 
 led_strip_t led_strip[RGB_CHAN_MAX_COUNT] = {0};
 
+// 保护 led_strip_pixels[] + RMT 通道并发访问
+// _rgb_led_work (workqueue, Prio 4) 和 task_thread (Prio 3) 都可能调用
+// led_strip_set_rgb_pixel，不加锁会同时改 led_strip_pixels 缓冲 + 同时
+// 在 RMT 队列上提交，导致数据竞争 + 活锁 (rmt_tx_wait_all_done 互相等不到)
+static os_mutex_t s_led_strip_mutex;
+static bool s_led_strip_mutex_inited = false;
+
 // 电压降到 voltage_set_min 时，最后一颗灯保持的最低亮度（不全灭到 0）
 #define POWER_VOLTAGE_MIN_BRIGHTNESS  51  // ~20% 亮度
 
@@ -60,7 +67,12 @@ void led_strip_rgb_init()
         ESP_ERROR_CHECK(rmt_enable(led_strip[i].led_chan));
         // 赋值灯珠数量
         led_strip[i].ledChip_count = g_cfg_board->led_total.rgb_one_led[i].led_count;
-        
+
+    }
+    // 创建互斥锁（只创建一次）
+    if(!s_led_strip_mutex_inited){
+        os_mutex_create(&s_led_strip_mutex);
+        s_led_strip_mutex_inited = true;
     }
     // 设置默认启动色
     // rgb_color_change(&led_strip[0],0,RGB_COLOR_GREEN);
@@ -76,11 +88,23 @@ void led_strip_rgb_init()
 
 void led_strip_set_rgb_pixel(led_strip_t* led_strip, uint8_t ledChip_index, uint8_t green, uint8_t blue, uint8_t red)
 {
+    if(!s_led_strip_mutex_inited){
+        // 初始化未完成：灯珠未就绪，直接返回（不应发生）
+        return;
+    }
+    // 保护 led_strip_pixels 写入 + RMT 提交不被并发打断
+    os_mutex_lock(&s_led_strip_mutex, OS_WAIT_FOREVER);
     led_strip->led_strip_pixels[0 + ledChip_index * 3] = green;
     led_strip->led_strip_pixels[1 + ledChip_index * 3] = red;
     led_strip->led_strip_pixels[2 + ledChip_index * 3] = blue;
-    ESP_ERROR_CHECK(rmt_transmit(led_strip->led_chan, led_strip->led_encoder, led_strip->led_strip_pixels, sizeof(led_strip->led_strip_pixels), &led_strip->tx_config));
-    ESP_ERROR_CHECK(rmt_tx_wait_all_done(led_strip->led_chan, portMAX_DELAY));
+    // 只发送实际灯珠数 (ledChip_count*3)，不要多发 "幽灵灯" 字节
+    ESP_ERROR_CHECK(rmt_transmit(led_strip->led_chan, led_strip->led_encoder,
+        led_strip->led_strip_pixels,
+        led_strip->ledChip_count * 3,
+        &led_strip->tx_config));
+    // 改用有限超时，避免 RMT 故障时永久等待（导致另一线程活锁占满 CPU）
+    ESP_ERROR_CHECK(rmt_tx_wait_all_done(led_strip->led_chan, pdMS_TO_TICKS(100)));
+    os_mutex_unlock(&s_led_strip_mutex);
 }
 
 void rgb_led_word_start(void)
@@ -568,6 +592,15 @@ static uint8_t  s_power_default_color[RGB_MAX_COUNT] = {RGB_COLOR_NONE};
 static uint16_t s_power_default_cycle[RGB_MAX_COUNT] = {0};
 // 电源灯全局亮度因子 (0-255，默认全亮)
 static uint8_t  s_power_brightness = 255;
+// 强制全亮模式：true=4 颗全亮（按默认颜色，用于报错/升级/提示）；
+//                false=按电压渐变（用于正常 OK 状态）
+// 默认 true：启动后未设置前保守显示
+static bool     s_power_force_full = true;
+// 最近一次上报的电压（用于 power_rgb_set_force_full 立即重画）
+static float    s_current_voltage = 0.0f;
+// 按键活动标志：true=按键提示显示中，power_rgb_set_force_full/color_change
+//              拒绝覆盖（防止 task_thread 把协议状态色强加给按键提示）
+static bool     s_key_active = false;
 
 // 从 RGB_COLOR 枚举解析出 (r,g,b) 原始 0-255 值
 static void _power_resolve_color(uint8_t color_type, uint8_t *r, uint8_t *g, uint8_t *b);
@@ -581,17 +614,53 @@ void power_rgb_color_change(uint8_t ledChip_index, uint8_t color)
 {
     if(ledChip_index >= led_strip[1].ledChip_count)
         return;
-    // 只更新默认颜色，不立即驱动灯珠。
-    // 灯珠由 power_rgb_voltage_display 按"当前电压 + 默认颜色"统一绘制，
-    // 避免与电量显示互相覆盖（一会儿全亮、一会儿按电压亮）。
-    // 状态变化后最多延迟到下次飞控电压上报才可见。
+    // 更新默认颜色（按电压模式用 + release 后立即生效）
     s_power_default_color[ledChip_index] = color;
+    // 按键活动期间：只更新默认色，不写 expression，避免被 task_thread
+    // 协议状态色覆盖按键提示
+    if(s_key_active){
+        return;
+    }
+    // 强制全亮模式：同时写入 expression，让 _rgb_led_work 闪烁任务接管
+    // 按电压模式：不写 expression（保持 NONE），闪烁任务不工作
+    //            否则闪烁任务会用 51 亮度的 expression 覆盖按电压 255 亮度绘制
+    if(s_power_force_full){
+        rgb_color_change(&led_strip[1], ledChip_index, color);
+    }
+}
+
+void power_rgb_set_key_active(bool active)
+{
+    s_key_active = active;
+}
+
+void power_rgb_set_force_full(bool force_full)
+{
+    // 按键活动期间：拒绝切回按电压模式（保护按键提示不被抢占）
+    if(s_key_active && !force_full){
+        return;
+    }
+    s_power_force_full = force_full;
+    if(!force_full){
+        // 切换到按电压模式：关闭闪烁任务对本通道的影响
+        for(int i = 0; i < led_strip[1].ledChip_count; i++){
+            led_strip[1].expression[i].color_type = RGB_COLOR_NONE;
+        }
+    }
+    // 立即按当前模式 + 当前电压重画，让状态变化立即可见
+    power_rgb_voltage_display(s_current_voltage);
 }
 
 void power_update_cyle(uint8_t ledChip_index, uint16_t cyle)
 {
     if(ledChip_index >= led_strip[1].ledChip_count)
         return;
+    // 按键活动期间：不更新 cycle（防止 task_thread 把常亮改为闪烁）
+    // 例如按键按下时设 cycle=888（常亮），task_thread 2 秒后设 cycle=500
+    // （错误码 500ms 闪烁），会把按键提示变成"慢闪"
+    if(s_key_active){
+        return;
+    }
     s_power_default_cycle[ledChip_index] = cyle;
     rgb_update_cyle(&led_strip[1], ledChip_index, cyle);
 }
@@ -622,6 +691,13 @@ static void _power_resolve_color(uint8_t color_type, uint8_t *r, uint8_t *g, uin
 
 void power_rgb_voltage_display(float voltage)
 {
+    s_current_voltage = voltage;
+    // 强制全亮模式：由闪烁任务 (_rgb_led_work) 驱动灯珠，
+    // 本函数不绘制，避免与闪烁逻辑冲突
+    if(s_power_force_full){
+        return;
+    }
+
     // 计算每个灯与电源的比例值
     float voltage_set_max = 4.2, voltage_set_min = 3.3;
     float voltage_difference = voltage_set_max - voltage_set_min;               // 计算总差值
