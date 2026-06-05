@@ -438,7 +438,7 @@ static void handle_activation_ack(const uint8_t *payload, size_t len)
             pending_remove_by_mac(mac);
             break;
         }
-        case ACTIVATOR_ACK_DUPLICATE:
+        case ACTIVATOR_ACK_DUPLICATE: {
             SYS_LOG_WRN("ACK DUPLICATE for MAC "MACSTR, MAC2STR(mac));
             // 先获取 product_id，再移除
             uint8_t dup_product_id = 0;
@@ -456,6 +456,7 @@ static void handle_activation_ack(const uint8_t *payload, size_t len)
                 s_activation_duplicate_cb(device_id, dup_product_id);
             }
             break;
+        }
         case ACTIVATOR_ACK_QUOTA_REACHED:
             SYS_LOG_INF("ACK QUOTA_REACHED, transitioning to IDLE");
             pending_clear();

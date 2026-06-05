@@ -1,5 +1,15 @@
 # 激活链路需求文档
 
+> **⚠️ 重要：本文档已过时**
+>
+> 实际代码已从「UART 二进制帧（0xFA/0xFB）」迁移到 **cJSON + 0xAA55 帧头的 ACTIVATOR 协议**。
+> 当前实现请参考：
+> - 协议规范：[ACTIVATOR_PROTOCOL.md](./ACTIVATOR_PROTOCOL.md)
+> - 实现代码：[activator_proto.c](./activator_proto.c) / [activator_proto.h](./activator_proto.h)
+>
+> 本文件仅保留**原始设计背景**与**加密/密钥流向图**（这些概念仍然有效），
+> 不要再依据第 2 节的帧格式 / 第 4 节的 APP 命令字实现新功能。
+
 ## 1. 整体流程架构
 
 ```

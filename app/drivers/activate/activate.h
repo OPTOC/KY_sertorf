@@ -89,6 +89,7 @@ typedef struct {
     bool valid;
     bool activation_sent;       // ACTIVATION 帧已发送给 Host PC
     uint32_t activation_sent_ts; // 发送时的时间戳（用于超时清理）
+    bool activation_success_sent; // ACTIVATION_SUCCESS 帧已发送给 Host PC（避免重复）
 } activate_cache_entry_t;
 
 typedef struct

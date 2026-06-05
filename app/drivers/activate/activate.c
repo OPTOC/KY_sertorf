@@ -105,6 +105,22 @@ static int activate_cache_find(const uint8_t *mac, uint8_t product_id)
     return -1;
 }
 
+/**
+ * @brief 加锁版查找（调用方需在临界区外使用；返回值仅在锁内有效）
+ * @note  本函数假设调用者已经持有 s_cache_spinlock
+ */
+static int activate_cache_find_locked(const uint8_t *mac, uint8_t product_id)
+{
+    for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
+        if (activate_master.cache[i].valid &&
+            activate_master.cache[i].product_id == product_id &&
+            memcmp(activate_master.cache[i].mac, mac, 6) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static int activate_cache_find_by_mac(const uint8_t *mac)
 {
     for (int i = 0; i < ACTIVATE_CACHE_SIZE; i++) {
@@ -289,7 +305,10 @@ int activate_slave_init(void)
     // 将数据存入到广播数据结构中
     memcpy(activate_slave.broadcast_data.mac, activate_slave.efuse_mac_encrypt, MAC_ADDR_SIZE);
     activate_slave.broadcast_data.product_id = product_id_match(&g_cfg_app->product_id[0]);
-    activate_slave.broadcast_data.state = ACTIVATE_STATE_NOT_ACTIVATED; // 默认未激活
+    // 若本机已激活，广播数据状态直接设为 ACTIVATED
+    activate_slave.broadcast_data.state = g_cfg_app->factory_activation
+                                         ? ACTIVATE_STATE_ACTIVATED
+                                         : ACTIVATE_STATE_NOT_ACTIVATED;
     // 初始化ESP-NOW从机  开启循环广播加密后的MAC地址 周期是1s
     espnow_slave_init(true);
     espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data), sizeof(activate_broadcast_data_t), ESPNOW_BROADCAST_CYCLE_S);
@@ -313,10 +332,17 @@ int activate_slave_init(void)
 void factory_slave_thread(void *arg)
 {
     SYS_LOG_INF("factory_slave_thread start");
-    uint8_t prev_state = ACTIVATE_STATE_NOT_ACTIVATED;
 
     while (activate_slave.espnow_slave_port == NULL) {
         os_thread_sleep(10);
+    }
+
+    // 已激活的设备：定期广播 ACTIVATED 状态供 master 感知，不进入接收循环
+    if (g_cfg_app->factory_activation) {
+        SYS_LOG_INF("Already activated, keep broadcasting ACTIVATED state");
+        while (true) {
+            os_thread_sleep(1000);
+        }
     }
 
     // 接收数据
@@ -350,7 +376,6 @@ void factory_slave_thread(void *arg)
                     app_cfg_set_factory_activation_value(true, dec_ext_mac);
                     rf_rgb_color_change(0, RGB_COLOR_YELLOW);
                     rf_rgb_update_cyle(0, 1000);
-                    prev_state = ACTIVATE_STATE_ACTIVATED;
                     activate_slave.broadcast_data.state = ACTIVATE_STATE_ACTIVATED;
                     // 立即广播一次激活成功状态
                     espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data),
@@ -401,16 +426,6 @@ void factory_slave_thread(void *arg)
         } else {
             // 数据不完整时丢弃
             port_drain(activate_slave.espnow_slave_port);
-        }
-
-        // 如果状态已激活（boot阶段之前已激活），继续广播激活状态后退出
-        if (g_cfg_app->factory_activation && prev_state == ACTIVATE_STATE_NOT_ACTIVATED) {
-            prev_state = ACTIVATE_STATE_ACTIVATED;
-            activate_slave.broadcast_data.state = ACTIVATE_STATE_ACTIVATED;
-            // 激活成功后继续广播一次，然后退出
-            espnow_slave_set_broadcast_data((uint8_t *)(&activate_slave.broadcast_data),
-                                            sizeof(activate_broadcast_data_t),
-                                            ESPNOW_BROADCAST_CYCLE_S);
         }
 
         os_thread_sleep(1);
@@ -496,9 +511,16 @@ int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t 
 
     if (bd->state == ACTIVATE_STATE_NOT_ACTIVATED) {
         // slave 广播未激活状态 → 发送 ACTIVATION 到 Host PC
-        // 先查找缓存，检查是否已发送过（避免重复）
-        int existing_idx = activate_cache_find(real_mac, bd->product_id);
+        // 先加锁查缓存，检查是否已发送过（避免重复）
+        bool need_send = true;
+        portENTER_CRITICAL(&s_cache_spinlock);
+        int existing_idx = activate_cache_find_locked(real_mac, bd->product_id);
         if (existing_idx >= 0 && activate_master.cache[existing_idx].activation_sent) {
+            need_send = false;
+        }
+        portEXIT_CRITICAL(&s_cache_spinlock);
+
+        if (!need_send) {
             SYS_LOG_DBG("ACTIVATION already sent for "MACSTR", skipping",
                         MAC2STR(real_mac));
             return 0;
@@ -525,38 +547,64 @@ int espnow_slave_data_cb(const uint8_t *mac_addr, const uint8_t *data, uint16_t 
         if (ret > 0) {
             SYS_LOG_INF("ACTIVATION sent for "MACSTR" deviceId=%s",
                         MAC2STR(real_mac), device_id);
-            // 加入缓存并标记
+            // 加入缓存（在 cache_add 内部已加锁）
             activate_cache_add(real_mac, bd->product_id, ACTIVATE_STATE_NOT_ACTIVATED);
-            int idx = activate_cache_find(real_mac, bd->product_id);
+            // 加锁标记已发送
+            portENTER_CRITICAL(&s_cache_spinlock);
+            int idx = activate_cache_find_locked(real_mac, bd->product_id);
             if (idx >= 0) {
                 activate_master.cache[idx].activation_sent = true;
                 activate_master.cache[idx].activation_sent_ts = os_get_sys_time();
             }
+            portEXIT_CRITICAL(&s_cache_spinlock);
         } else {
             SYS_LOG_WRN("ACTIVATION send failed for "MACSTR, MAC2STR(real_mac));
         }
     }
     else if (bd->state == ACTIVATE_STATE_ACTIVATED) {
         // slave 广播激活成功状态 → 发送 ACTIVATION_SUCCESS 到 Host PC
-        int existing_idx = activate_cache_find(real_mac, bd->product_id);
-        if (existing_idx >= 0 && activate_master.cache[existing_idx].activation_sent) {
-            char device_id[18];
-            mac_to_hex_str(real_mac, device_id, sizeof(device_id));
+        // 注：使用独立 activation_success_sent 标志，不再依赖 activation_sent，
+        //     避免 2 秒超时清理把上报机会吞掉
+        bool need_send = true;
+        portENTER_CRITICAL(&s_cache_spinlock);
+        int existing_idx = activate_cache_find_locked(real_mac, bd->product_id);
+        if (existing_idx >= 0 && activate_master.cache[existing_idx].activation_success_sent) {
+            need_send = false;
+        }
+        portEXIT_CRITICAL(&s_cache_spinlock);
 
-            char fw_ver[32];
-            get_firmware_version_str(fw_ver, sizeof(fw_ver));
+        if (!need_send) {
+            SYS_LOG_DBG("ACTIVATION_SUCCESS already sent for "MACSTR", skipping",
+                        MAC2STR(real_mac));
+            return 0;
+        }
 
-            activator_proto_send_activation_success(
-                device_id,
-                NULL,
-                fw_ver,
-                NULL,
-                NULL,
-                NULL);
+        char device_id[18];
+        mac_to_hex_str(real_mac, device_id, sizeof(device_id));
 
+        char fw_ver[32];
+        get_firmware_version_str(fw_ver, sizeof(fw_ver));
+
+        int ret = activator_proto_send_activation_success(
+            device_id,
+            NULL,
+            fw_ver,
+            NULL,
+            NULL,
+            NULL);
+
+        if (ret > 0) {
             SYS_LOG_INF("ACTIVATION_SUCCESS sent for "MACSTR, MAC2STR(real_mac));
-            // 标记为已上报（不再重发）
-            activate_master.cache[existing_idx].activation_sent = false;
+            // 标记为已上报（不再重发）：补一条记录后加锁更新标志
+            activate_cache_add(real_mac, bd->product_id, ACTIVATE_STATE_ACTIVATED);
+            portENTER_CRITICAL(&s_cache_spinlock);
+            int idx = activate_cache_find_locked(real_mac, bd->product_id);
+            if (idx >= 0) {
+                activate_master.cache[idx].activation_success_sent = true;
+            }
+            portEXIT_CRITICAL(&s_cache_spinlock);
+        } else {
+            SYS_LOG_WRN("ACTIVATION_SUCCESS send failed for "MACSTR, MAC2STR(real_mac));
         }
     }
 
