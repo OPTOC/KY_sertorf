@@ -112,6 +112,24 @@ static int _set_crc(const void *struct_base, size_t struct_length, uint32_t *crc
 }
 
 /**
+ * @brief 执行一次 NVS 写入并返回错误码
+ *
+ * 与 _work_handler_save 共享同一份保存逻辑，但返回 NVS 写入结果。
+ * 用于关键路径同步保存并捕获错误。
+ *
+ * @return int @ref esp_err_t
+ */
+static int _do_nvs_save(void)
+{
+    _set_crc(&s_cfg_app, sizeof(s_cfg_app), &s_cfg_app.crc32);
+    int ret = nvs_set_blob(g_nvs_hdl, _NVS_KEY_BKUP, &s_cfg_app, sizeof(s_cfg_app));
+    if (ret == ESP_OK) {
+        ret = nvs_set_blob(g_nvs_hdl, _NVS_KEY_MAIN, &s_cfg_app, sizeof(s_cfg_app));
+    }
+    return ret;
+}
+
+/**
  * @brief 立即执行保存 配置数据 到 nvs 的动作
  *
  * @param arg
@@ -580,11 +598,11 @@ int app_cfg_set_factory_activation_value(uint8_t value, const uint8_t mac[6])
     s_cfg_app.factory_activation = value;
     if(mac != NULL)
         memcpy(s_cfg_app.factory_activation_mac, mac, 6);
-    else 
+    else
         memset(s_cfg_app.factory_activation_mac, 0, 6);
-    app_cfg_do_save(100);
-    // 保存后应该重启
-    return 0;
+    // 关键路径：取消挂起的延迟保存，同步等待 NVS 写入完成，透传错误码
+    os_work_suspend(&s_work_hdl_save);
+    return _do_nvs_save();
 }
 int app_cfg_set_user_activation_value(uint8_t value)
 {
