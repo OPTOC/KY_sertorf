@@ -5,7 +5,7 @@
 static cfg_board_t const s_cfg_board_default = {
     .firmware_str = PRODUCT_ID,
     .platform_str = CONFIG_IDF_TARGET,
-    .board_name = "CoreWing_Extender_SE",
+    .board_name = "sertrf_esp32s3",
 
     /* 数据透传串口 */
     .uart_fc = {
@@ -23,28 +23,26 @@ static cfg_board_t const s_cfg_board_default = {
 
     .led_total = {
         .rgb_one_led[0].pin = 9,
-        .rgb_one_led[0].led_count = 2,  // 无线状态灯
-
+        .rgb_one_led[0].led_count = 1,  // 无线状态灯
         .rgb_one_led[1].pin = 4,
         .rgb_one_led[1].led_count = 4,  // 飞控电源状态灯
 
         .rgb_one_pin_count = 2,
     },
 
-    .key_mode_switch = {.pin  = 0,.en_lev = 1},
-    .fc_boot = {.pin = 0, .en_lev = 0},
-    .fc_reset = {.pin = ~0, .en_lev = 1},
+    .key_mode_switch = {.pin  = 6,.en_lev = 1},
+    .fc_boot = {.pin = 6, .en_lev = 0},  
+    .fc_reset = {.pin = ~0, .en_lev = 0}, 
+    .usb_switch = {.pin = 18, .en_lev = 1},
 
-    .usb_switch = {.pin = 0, .en_lev = 1},
-
-    .fc_reset_mode = 0,
+    .fc_reset_mode = 0, // 飞控复位模式，0表示软复位 1表示硬复位
 
     .hardware_version = 0x01,
     .software_version = 0x02,
     .product_identification = 0xc3,
     .equipment_manufacturer = 0x32,
 
-    .enableModuleTerminal = 0, // 关闭 shell 终端功能
+    .enableModuleTerminal = 1, // 开启 shell 终端功能
 };
 
 #endif

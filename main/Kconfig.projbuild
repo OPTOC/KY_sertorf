@@ -38,6 +38,9 @@ menu "APP 配置"
 		
 		config BOARD_NAME_EXTESE_ESP32C3
 		bool "发布版 CoreWing Wireless USB Extender SE"
+		
+		config BOARD_NAME_EXTESE_ESP32S3
+		bool "发布版 CoreWing Wireless USB Extender SE S3"
 
 		config BOARD_NAME_ACTIVATION_ESP32S3
 		bool "激活工具 S3"
