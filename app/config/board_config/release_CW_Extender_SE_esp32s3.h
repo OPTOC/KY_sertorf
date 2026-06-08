@@ -9,7 +9,7 @@ static cfg_board_t const s_cfg_board_default = {
 
     /* 数据透传串口 */
     .uart_fc = {
-        .pin_txd = {8, _GPIO_DIR_OUT, _GPIO_PUD_PULL_UP},
+        .pin_txd = {26, _GPIO_DIR_OUT, _GPIO_PUD_PULL_UP},
         .pin_rxd = {21, _GPIO_DIR_IN, _GPIO_PUD_PULL_UP},
         .id = UART_NUM_1,
         .irq_prior = 24,

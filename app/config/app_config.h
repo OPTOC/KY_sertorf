@@ -62,9 +62,9 @@ typedef struct __packed // 由 APP 通过命令设置， WIFI 部分的透传设
 
 typedef enum // BLE 连接后 embedded 切换到 USB 的策略
 {
-    USB_SWITCH_MODE_BLE_CONNECTED = 0, // 模式3（默认）: BLE 一连上就切 USB，与旧 NVS 数据 reserve[21]=0 兼容
-    USB_SWITCH_MODE_APP_CTRL = 1,      // 模式1: 默认保持串口，仅当 APP 发送 RESEND_CMD_FC_USB_ON 才切 USB
-    USB_SWITCH_MODE_5S_NO_DATA = 2,    // 模式2: BLE 连上后,若飞控协议未识别则切 USB 让 APP 接管
+    USB_SWITCH_MODE_5S_NO_DATA  = 0, // 模式1: BLE 连上后,若飞控协议未识别则切 USB 让 APP 接管 
+    USB_SWITCH_MODE_APP_CTRL = 1,      // 模式2: 默认保持串口，仅当 APP 发送 RESEND_CMD_FC_USB_ON 才切 USB
+    USB_SWITCH_MODE_BLE_CONNECTED = 2,    // 模式3（默认）: BLE 一连上就切 USB，与旧 NVS 数据 reserve[21]=0 兼容
 } usb_switch_mode_e;
 
 typedef struct // 设备配置统一数据结构
