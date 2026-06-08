@@ -50,6 +50,7 @@ typedef enum
     RESEND_CMD_FC_ISP_END = 0x023,       // 飞控ISP结束包
 
     RESEND_CMD_FC_USB_ON = 0x030,        // 开启FC连接USB
+    RESEND_CMD_STATUS = 0x031,           // 设备状态通知包(模块主动发送)
 }resend_cmd_type_e;
 //  帧解析状态
 typedef enum
@@ -168,6 +169,21 @@ int resend_recv_data(resend_device_t *resend_device, int timeout);
  */
 int resend_parse_data(resend_device_t *resend_device);
 
+
+// 设备状态码(模块通过 RESEND_CMD_STATUS 主动通知 APP)
+typedef enum
+{
+    DEVICE_STATUS_IDLE = 0,           // 空闲
+    DEVICE_STATUS_DFU_STARTED = 1,    // 进入 DFU 烧录模式
+    // 后续可拓展:DEVICE_STATUS_OTA_STARTED, DEVICE_STATUS_FC_ISP_STARTED 等
+} device_status_e;
+
+// 设备状态包(4 字节,packed)
+typedef struct __attribute__((packed))
+{
+    uint8_t status;                   // @ref device_status_e
+    uint8_t reserved[3];              // 预留,固定 0
+} device_status_t;
 
 /* 接口函数 */
 int resend_send(void* data, uint16_t len, int timeout);
