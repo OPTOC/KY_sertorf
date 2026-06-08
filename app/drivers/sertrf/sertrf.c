@@ -6,7 +6,7 @@
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 
 #ifdef SYS_LOG_DOMAIN
 #undef SYS_LOG_DOMAIN
@@ -16,6 +16,12 @@
 sertrf_t sertrf = {0};
 
 static void upgrade_timeout_recover(uint8_t is_ota);
+int app_send_device_status(uint8_t status);
+#if (CONFIG_IDF_TARGET_ESP32S3)
+// S3 板：根据 sertrf.fc_protocol_status 设置 4 颗电源灯颜色和闪烁
+// 被 task_thread 2 秒一次循环调用，也被 OTA/DFU 进入路径立即调用（不等 2 秒）
+static void sertrf_apply_protocol_color_s3(void);
+#endif
 
 void sertrf_init(void)
 {
@@ -115,8 +121,18 @@ void embedded_thread(void* arg)
 {
     while(true)
     {
+        // 升级/强刷期间 embedded 端口可能正在被切换或已被 stop(pipe 句柄随时失效),
+        // 这里不再访问 embedded 端口,避免与 app_thread 切换 USB 的动作产生跨线程竞态
+        // (表现为 k_pipe_get_valid_size pipe_handle invalid 警告)。
+        // 数据通路由 OTA/DFU/ISP 路径自行接管。
+        if(sertrf.firmware_update_flag || sertrf.force_update || sertrf.otau.flag)
+        {
+            os_thread_sleep(1);
+            continue;
+        }
+
         uint32_t embedded_size = embedded_device_get_rx_length(&sertrf.device);
-        if(embedded_size > 0 && !sertrf.firmware_update_flag && !sertrf.force_update)
+        if(embedded_size > 0)
         {
             uint8_t *data = malloc(embedded_size);
             if (!data) {
@@ -308,7 +324,9 @@ void task_thread(void* arg)
                         upgrade_timeout_recover(1);
                     }
                 } else if (sertrf.firmware_update_flag) {
-                    if (now - sertrf.last_app_upgrade_msg_time > FC_ISP_UPGRADE_TIMEOUT_MS) {
+                    // 飞控升级时，APP需要持续发送升级数据，如果长时间没有收到APP的升级数据，则认为升级异常，进行超时恢复
+                    if ((now - sertrf.last_app_upgrade_msg_time > FC_ISP_UPGRADE_TIMEOUT_MS &&  sertrf.mode_status.task_state == DATA_HANDLE_ISP_DATA )
+                        || (now - sertrf.last_app_upgrade_msg_time > FC_ISP_UPGRADE_TIMEOUT_MS * 6) ){
                         upgrade_timeout_recover(0);
                     }
                 }
@@ -318,36 +336,7 @@ void task_thread(void* arg)
                 if(sertrf.force_update) // 强烧模式，不管APP连接状态如何，都显示为正在升级
                     sertrf.fc_protocol_status = PROTOCOL_STATUS_IN_OTA;
 #if (CONFIG_IDF_TARGET_ESP32S3)
-                {
-                    // 4 颗电源灯同步显示协议状态：OK=橙、NO_DATA/IDLE/ERROR=红、OTA=蓝
-                    // OK 时按电压渐变显示电量；其他状态 4 颗全亮闪烁
-                    uint8_t protocol_color = RGB_COLOR_NONE;
-                    uint16_t protocol_cycle = 888;  // 888=不闪烁
-                    switch(sertrf.fc_protocol_status)
-                    {
-                        case PROTOCOL_STATUS_OK:
-                            protocol_color = RGB_COLOR_ORANGE;
-                            break;
-                        case PROTOCOL_STATUS_NO_DATA:
-                        case PROTOCOL_STATUS_TYPE_IDLE:
-                        case PROTOCOL_STATUS_ANALYSIS_ERROR:
-                            protocol_color = RGB_COLOR_RAD;
-                            protocol_cycle = 500;  // 500ms 闪烁
-                            break;
-                        case PROTOCOL_STATUS_IN_OTA:
-                            protocol_color = RGB_COLOR_BLUE;
-                            protocol_cycle = 100;  // 100ms 闪烁
-                            break;
-                        default:
-                            break;
-                    }
-                    power_rgb_set_force_full(sertrf.fc_protocol_status != PROTOCOL_STATUS_OK);
-                    uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
-                    for(uint8_t i = 0; i < led_count; i++){
-                        power_rgb_color_change(i, protocol_color);
-                        power_update_cyle(i, protocol_cycle);
-                    }
-                }
+                sertrf_apply_protocol_color_s3();
 #endif
 #if (CONFIG_IDF_TARGET_ESP32C3)
                 switch(sertrf.fc_protocol_status)
@@ -668,6 +657,11 @@ void resend_user_parse(void *resend_device)
             sertrf.last_app_upgrade_msg_time = os_get_sys_time(); // 启动升级超时计时
             //设置协议状态，为了后续灯颜色变化
             protocol_set_message_status(MESSAGE_OTA);
+            sertrf.fc_protocol_status = get_protocol_status();
+#if (CONFIG_IDF_TARGET_ESP32S3)
+            // 立即应用协议色（不等 task_thread 2 秒刷新）
+            sertrf_apply_protocol_color_s3();
+#endif
             // if(!sertrf.resend_device.status.resend_flag)
             //初始化ota会占用大量系统资源，需要先把飞控获取数据关闭，不然会导致栈溢出
             sb_data_port_stop(sertrf.device.embedded_device);
@@ -722,12 +716,54 @@ void resend_user_parse(void *resend_device)
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_FC_ISP_START:
+#if USB_ENABLE
+            // DFU 烧录必须走 USB,若 embedded 当前仍在 UART,需先关 UART 切 USB
+            // (S3 上 USB_ENABLE=1 且 DFU_ENABLE=1,STMISP 路径不会编进来)
+            if (sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB)
+            {
+                SYS_LOG_INF("FC ISP_START: switch UART -> USB before DFU");
+                // 0. 先让 embedded_thread 退出当前 get_rx_length 调用栈
+                //    (firmware_update_flag 已置 1,embedded_thread 下一轮即跳过端口访问)
+                //    embedded_thread 主循环 sleep 1ms,这里 sleep 10ms 留足余量
+                os_thread_sleep(10);
+                // 1. 开 USB 电源开关(参考 RESEND_CMD_FC_USB_ON 动作序列)
+                usb_switch_on();
+                // 2. 关闭 UART,避免与 USB 同时持有飞控串口造成缓存溢出
+                sb_data_port_stop(sertrf.device.init_device.uart_port);
+                // 3. embedded 通道切到 USB
+                    if (embedded_device_choice(&sertrf.device, DATA_PORT_TYPE_USB) != DEVICE_OK) {
+                    SYS_LOG_WRN("FC ISP_START: switch to USB fail");
+                }
+                // 4. 协议重识别(USB 上飞控以 CDC-ACM 出现)
+                set_protocol_type(PROTOCOL_IDLE);
+                os_thread_sleep(3000);  // 等待3s，识别系统协议
+                // 5. 轮询等待飞控 CDC-ACM 句柄就绪,最长 3s
+                //    DFU_firmware_upgrade_start 进入即取 usb_dev,NULL 会直接失败
+                for (uint32_t wait_cnt = 0; wait_cnt < 30; wait_cnt++) {
+                    if (sertrf.device.init_device.usb_dev != NULL
+                        && *(sertrf.device.init_device.usb_dev) != NULL) {
+                        break;
+                    }
+                    os_thread_sleep(100);
+                }
+            }
+#endif
             sertrf.last_app_upgrade_msg_time = os_get_sys_time(); // 启动升级超时计时
+            sertrf.firmware_update_flag = 1; // 提前置位,失败路径统一清回
+            protocol_set_message_status(MESSAGE_FC_ISP);
+            sertrf.fc_protocol_status = get_protocol_status();
+#if (CONFIG_IDF_TARGET_ESP32S3)
+            // 立即应用协议色（不等 task_thread 2 秒刷新）
+            sertrf_apply_protocol_color_s3();
+#endif
 
+            // 通知 APP:即将进入 FC 固件升级(DFU/STMISP)
+            app_send_device_status(DEVICE_STATUS_DFU_STARTED);
 #if STMISP_ENABLE
-            if(!ispbaudRatePairingErasesMemory()){ 
+            if(!ispbaudRatePairingErasesMemory()){
 
             }else {
+                sertrf.firmware_update_flag = 0;
                 break;
             }
 #endif
@@ -735,8 +771,9 @@ void resend_user_parse(void *resend_device)
             if(!DFU_firmware_upgrade_start()){
 
             } else {
+                sertrf.firmware_update_flag = 0;
                 break;
-            } 
+            }
 #endif
 
             sertrf.mode_status.task_state = DATA_HANDLE_ISP_DATA;
@@ -984,10 +1021,11 @@ int ispFirmwareWriteEnd(void)
     } else {
         SYS_LOG_DBG("stmisp: firmware size ok %d %d\n", sertrf.firmware_upgrade_param.firmware_size, sertrf.stmisp_device.adder_offset);
     }
+    os_thread_sleep(1000);
     // ISP下跳转到应用层运行地址
     if(cmd_go(&sertrf.stmisp_device, sertrf.fc_address))
     {
-        SYS_LOG_DBG("stmisp: go ok\n");
+        SYS_LOG_INF("stmisp: go ok\n");
     }
     else
     {
@@ -1034,6 +1072,16 @@ int app_send_error_code(uint8_t error_code)
 
     return resend_send_data(&sertrf.resend_device, RESEND_CMD_ERROR_CODE, &sertrf.mode_status.sertrf_error_code, sizeof(sertrf_mode_status_t), 1000);
 }
+
+int app_send_device_status(uint8_t status)
+{
+    device_status_t device_status = {
+        .status = status,
+        .reserved = {0, 0, 0},
+    };
+    return resend_send_data(&sertrf.resend_device, RESEND_CMD_STATUS,
+                            &device_status, sizeof(device_status_t), 1000);
+}
 /*************************DFU固件烧录函数开始*******************************/
 int DFU_firmware_upgrade_start(void)
 {
@@ -1045,8 +1093,9 @@ int DFU_firmware_upgrade_start(void)
         SYS_LOG_WRN("No USB device connected");
         return -1;
     }
-    sertrf.firmware_update_flag = 1;
-    
+
+    // firmware_update_flag 已在 RESEND_CMD_FC_ISP_START 中提前置位,此处无需重复
+
     if(HARD_RESET_FLAG){ // 硬复位
         hard_reset_set(0);
         boot_set(0);
@@ -1229,12 +1278,13 @@ int DFU_firmware_upgrade_end(void)
         app_send_error_code(SERTRF_ERROR_FC_ISP_LEN_FAIL);
         goto dfu_error;
     } else {
-        SYS_LOG_DBG("DFU: firmware size ok %d %d\n", sertrf.firmware_upgrade_param.firmware_size, usb_dev->data.dfu_msg.adder_offset);
+        SYS_LOG_INF("DFU: firmware size ok %d %d\n", sertrf.firmware_upgrade_param.firmware_size, usb_dev->data.dfu_msg.adder_offset);
     }
+    os_thread_sleep(1000);
     // DFU下跳转到应用层运行地址
     if(!dfu_goto_app(usb_dev))
     {
-        SYS_LOG_DBG("DFU: go ok\n");
+        SYS_LOG_INF("DFU: go ok\n");
     }
     else
     {
@@ -1301,3 +1351,44 @@ void show_tasks() {
     printf("Run-time stats:\n%s\n", rtbuf);
     #endif
 }
+
+#if (CONFIG_IDF_TARGET_ESP32S3)
+// S3 板：根据 sertrf.fc_protocol_status 设置 4 颗电源灯颜色和闪烁
+// 协议状态 → 灯色映射：
+//   OK         → 橙色  888 (按电压渐变，由 power_rgb_voltage_display 接管)
+//   NO_DATA/IDLE/ERROR → 红色  500ms 闪烁（报错指示）
+//   IN_OTA（OTA/DFU/force_update）→ 蓝色 100ms 闪烁（升级指示）
+// 调用方：
+//   1. task_thread 2 秒一次循环（保持刷新）
+//   2. resend_user_parse 的 RESEND_CMD_OTA_START / RESEND_CMD_FC_ISP_START
+//      进入 OTA/DFU 时立即调用（不等 2 秒）
+void sertrf_apply_protocol_color_s3(void)
+{
+    uint8_t protocol_color = RGB_COLOR_NONE;
+    uint16_t protocol_cycle = 888;  // 888=不闪烁
+    switch(sertrf.fc_protocol_status)
+    {
+        case PROTOCOL_STATUS_OK:
+            protocol_color = RGB_COLOR_ORANGE;
+            break;
+        case PROTOCOL_STATUS_NO_DATA:
+        case PROTOCOL_STATUS_TYPE_IDLE:
+        case PROTOCOL_STATUS_ANALYSIS_ERROR:
+            protocol_color = RGB_COLOR_RAD;
+            protocol_cycle = 500;  // 500ms 闪烁
+            break;
+        case PROTOCOL_STATUS_IN_OTA:
+            protocol_color = RGB_COLOR_BLUE;
+            protocol_cycle = 100;  // 100ms 闪烁
+            break;
+        default:
+            break;
+    }
+    power_rgb_set_force_full(sertrf.fc_protocol_status != PROTOCOL_STATUS_OK);
+    uint8_t led_count = g_cfg_board->led_total.rgb_one_led[1].led_count;
+    for(uint8_t i = 0; i < led_count; i++){
+        power_rgb_color_change(i, protocol_color);
+        power_update_cyle(i, protocol_cycle);
+    }
+}
+#endif
