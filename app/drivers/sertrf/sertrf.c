@@ -149,8 +149,7 @@ void embedded_thread(void* arg)
             }
         }
 #if USB_ENABLE
-        // usb_switch_mode_e mode = app_cfg_get_usb_switch_mode();
-        usb_switch_mode_e mode = USB_SWITCH_MODE_5S_NO_DATA;
+        usb_switch_mode_e mode = app_cfg_get_usb_switch_mode();
         if (mode == USB_SWITCH_MODE_APP_CTRL) {
             // 模式1：默认保持串口，仅在收到 RESEND_CMD_FC_USB_ON 时才切 USB(BLE断开时回 UART)
             if (sertrf.device.connect_pc != CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_UART) {
