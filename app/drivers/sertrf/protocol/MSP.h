@@ -58,7 +58,10 @@
 
 // v2 commands
 #define MSP2_INAV_STATUS 0x2000
-#define MSP2_INAV_BATTERY_STATE 0x2005 // 获取电源状态
+#define MSP2_INAV_ANALOG 0x2002
+#define MSP2_INAV_BATTERY_CONFIG 0x2005 // 获取电源状态
+
+
 #define MSP2_ESP32 0x2040
 #define MSP2_COMMON_SET_RADAR_POS 0x100B // SET radar position information
 #define MSP2_COMMON_SET_RADAR_GCS 0x7537 // SET radar position information
@@ -191,6 +194,22 @@ typedef struct msp2_inav_status_s{
     uint32_t arming_flags;           // 解锁/禁用解锁等标志位（INAV armingFlags 位图）
     uint32_t active_modes;           // 当前激活的 BOX/模式位图（低 32 位）
 } msp2_inav_status_t;
+  typedef struct __attribute__((packed)) msp2_inav_analog_s {
+      /* 0  */ uint8_t  flags;       // bit0: full when plugged in                                                                                                                                                                                                                                                                            
+                                      // bit1: uses capacity threshold                                                                                                                                                                                                                                                                                                              // bit2-3: battery state (0=ok, 1=warn, 2=crit, 3=charging)
+                                      // bit4-7: battery cell count                                                                                                                                                                                                                                                                           
+  
+      /* 1  */ uint16_t voltage;     // 0.01 V 单位 (例: 850 = 8.50V)
+      /* 3  */ int16_t  amperage;    // 0.01 A 单位, 有符号 (例: -50 = -0.5A 回流)
+      /* 5  */ uint32_t power;       // 功率 (单位取决于固件，通常 cW 或 W)
+      /* 9  */ uint32_t mAhDrawn;    // 已消耗 mAh
+      /* 13 */ uint32_t mWhDrawn;    // 已消耗 mWh
+      /* 17 */ uint32_t capacity;    // 剩余容量 mAh
+      /* 21 */ uint8_t  percentage;  // 剩余百分比 0-100
+      /* 22 */ uint16_t rssi;        // 0-1023
+                                      // 总 24 字节
+  } msp2_inav_analog_t;
+
 typedef struct msp2_inav_battery_state_s{
     uint16_t voltage_scale;
     uint8_t id;
@@ -409,6 +428,7 @@ void fc_put_ack(void);
 void msp_send_reboot(msp_port_t *msp);
 void msp_request_arm(msp_port_t *msp);
 void msp_request_analog(msp_port_t *msp);
+void msp_request_batconfig(msp_port_t *msp);
 // 请求飞控类型
 void msp_request_type(msp_port_t *msp);
 // 接口层

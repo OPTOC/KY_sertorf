@@ -134,7 +134,7 @@ void mavlik_packet_processing(mavlink_device_t* mavlink_device, mavlink_message_
                 vbat_sum_mV = 0;
                 vbat_sample_count = 0;
             }
-            get_fc_powerStatus(cell_voltage, cell_voltage);
+            get_fc_powerStatus(cell_voltage, mavlink_device->current_messages.battery_status.current_battery);
             break;
         }
 

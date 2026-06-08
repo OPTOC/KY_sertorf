@@ -44,6 +44,9 @@ typedef struct
 
     struct 
     {
+        float voltage;  //电池电压
+        float current;  //电池电流
+        float voltage_cells; //电池芯数量
         float voltage_min;  //电池最小电压
         float voltage_max;  //电池最大电压
     }power;
@@ -136,7 +139,11 @@ void get_fc_status(void);
 /**
  * @brief 获取飞控电源状态
  */
-void get_fc_powerStatus(float voltage_min, float voltage_max);
+void get_fc_powerStatus(float voltage, float current);
+/**
+ * @brief 设置飞控电源状态
+ */
+void set_fc_powerconfig(uint8_t voltage_cells, float voltage_min, float voltage_max);
 /**
  * @brief 设置协议类型
  */

@@ -3,7 +3,7 @@
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
 
 protocol_t protocol;
 
@@ -112,7 +112,7 @@ int Protocol_buf_search(void* data, uint32_t size)
         if(mavlink_message(&protocol.mavlink_device, &message,c)){
             mavlik_packet_processing(&protocol.mavlink_device, &message);
             memcpy(&protocol.message,&message,sizeof(mavlink_message_t));
-            SYS_LOG_DBG("discern is MAVLINK\n");
+            SYS_LOG_INF("discern is MAVLINK\n");
             return PROTOCOL_MAVLINK;
         }
         // MSP 解析
@@ -122,7 +122,7 @@ int Protocol_buf_search(void* data, uint32_t size)
             {
                 msp_process_received_command(&protocol.msp);
                 if((strncmp((char*)protocol.msp.FC_type, "INAV", 4) == 0)){
-                    SYS_LOG_DBG("discern is MSP\n");
+                    SYS_LOG_INF("discern is MSP\n");
                     return PROTOCOL_MSP;
                 }
             }
@@ -243,7 +243,7 @@ void get_fc_status(void)
         {
             msp_request_analog(&protocol.msp);
             // 记录模块自己发送的MSP命令
-            protocol.module_msp_cmd = MSP2_INAV_BATTERY_STATE;
+            protocol.module_msp_cmd = MSP2_INAV_ANALOG;
             protocol.module_msp_waiting = 1;
         }
 
@@ -256,15 +256,24 @@ void get_fc_arm_status(uint8_t arm)
 {
     protocol.parse_data.arm = arm;
 }
-
-void get_fc_powerStatus(float voltage_min, float voltage_max)
+void get_fc_powerStatus(float voltage, float current)
 {
+    protocol.parse_data.power.voltage = voltage;
+    protocol.parse_data.power.current = current;
+    SYS_LOG_DBG("voltage = %f, current = %f\n", protocol.parse_data.power.voltage, protocol.parse_data.power.current);
+#if (CONFIG_IDF_TARGET_ESP32S3)
+    power_rgb_voltage_display(protocol.parse_data.power.voltage);
+#endif
+}
+
+void set_fc_powerconfig(uint8_t voltage_cells, float voltage_min, float voltage_max)
+{
+    protocol.parse_data.power.voltage_cells = voltage_cells;
     protocol.parse_data.power.voltage_min = voltage_min;
     protocol.parse_data.power.voltage_max = voltage_max;
-    SYS_LOG_DBG("voltage_min = %f, voltage_max = %f\n", protocol.parse_data.power.voltage_min, protocol.parse_data.power.voltage_max);
-#if (CONFIG_IDF_TARGET_ESP32S3)
-    power_rgb_voltage_display(protocol.parse_data.power.voltage_min);
-#endif
+
+    SYS_LOG_DBG("voltage_cells = %f, voltage_min = %f, voltage_max = %f\n", protocol.parse_data.power.voltage_cells, protocol.parse_data.power.voltage_min, protocol.parse_data.power.voltage_max);
+    
 }
 void set_protocol_type(uint8_t type)
 {

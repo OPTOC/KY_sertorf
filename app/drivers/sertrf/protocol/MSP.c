@@ -444,13 +444,26 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
         }
     }
     break;
-    case MSP2_INAV_BATTERY_STATE:
+    case MSP2_INAV_ANALOG:
+    {
+        const msp2_inav_analog_t *pkt = (const msp2_inav_analog_t *)src->ptr;
+            // printf("MSP2_INAV_ANALOG %d %d\n",pkt->voltage_battery,pkt->current_battery);
+        uint8_t cells = (pkt->flags >> 4) & 0x0F;
+        get_fc_powerStatus((float)(pkt->voltage) * 0.01 / cells, (float)(pkt->amperage) * 0.01);
+        if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP2_INAV_ANALOG)
+        {
+            protocol.module_msp_waiting = 0;
+            protocol.module_msp_cmd = 0;
+        }
+    }
+    break;
+    case MSP2_INAV_BATTERY_CONFIG:
     {   
         const msp2_inav_battery_state_t *pkt = (const msp2_inav_battery_state_t *)src->ptr;
         // printf("MSP2_INAV_BATTERY_STATE %d %d\n",pkt->voltage_cellMin,pkt->voltage_cellMax);
-        get_fc_powerStatus((float)(pkt->voltage_cellMin) * 0.01, (float)(pkt->voltage_cellMax) * 0.01);
+        set_fc_powerconfig((pkt->voltage_cells), (float)(pkt->voltage_cellMin) * 0.01, (float)(pkt->voltage_cellMax) * 0.01);
         // 如果是模块请求的响应，清除等待标志
-        if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP2_INAV_BATTERY_STATE)
+        if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP2_INAV_BATTERY_CONFIG)
         {
             protocol.module_msp_waiting = 0;
             protocol.module_msp_cmd = 0;
@@ -525,7 +538,12 @@ void msp_request_arm(msp_port_t *msp)
 // MSP请求电源信息
 void msp_request_analog(msp_port_t *msp)
 {
-    msp_send2(msp, MSP2_INAV_BATTERY_STATE, NULL, 0);
+    msp_send2(msp, MSP2_INAV_ANALOG, NULL, 0);
+}
+// MSP请求电源配置
+void msp_request_batconfig(msp_port_t *msp)
+{
+    msp_send2(msp, MSP2_INAV_BATTERY_CONFIG, NULL, 0);
 }
 // MSP数据读取,并根据读取的数据进行处理
 void msp_recv_loop(msp_port_t *msp)
