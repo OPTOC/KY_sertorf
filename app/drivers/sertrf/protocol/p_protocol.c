@@ -3,7 +3,7 @@
 #ifdef CONFIG_SYS_LOG_LEVEL
 #undef CONFIG_SYS_LOG_LEVEL
 #endif
-#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_DBG
+#define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_INF
 
 protocol_t protocol;
 
