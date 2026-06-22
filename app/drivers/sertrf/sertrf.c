@@ -293,6 +293,15 @@ void app_thread(void* arg)
                 resend_send_data(&sertrf.resend_device, RESEND_CMD_FC_ISP_GET_PARAM, &firmware_upgrade_param, sizeof(fc_firmware_upgrade_param_t), 1000);
                 sertrf.resend_device.handle_flag = 0;//标志位清零
                 break;
+            case RESEND_CMD_GET_CONN_CFG:
+            {
+                conn_cfg_pkt_t pkt = {0};
+                pkt.mode = app_cfg_get_usb_switch_mode();
+                pkt.rf_armed2close_rf_sw = app_cfg_get_armed2close_rf_sw();
+                resend_send_data(&sertrf.resend_device, RESEND_CMD_GET_CONN_CFG, &pkt, sizeof(conn_cfg_pkt_t), 1000);
+                sertrf.resend_device.handle_flag = 0;
+                break;
+            }
             default:
                 break;
         }
@@ -389,7 +398,8 @@ void task_thread(void* arg)
 #endif
         }
         // 飞控解锁并且模块未被连接的情况下，会断开射频
-        if(0 && protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
+        uint8_t rf_armed2close_rf_sw = app_cfg_get_armed2close_rf_sw();
+        if(rf_armed2close_rf_sw && protocol.parse_data.arm == 1 && sertrf.device.connect_pc == DISCONNECT ){
             rf_stop(&sertrf.device);
         } else if(protocol.parse_data.arm == 0){
             rf_start(&sertrf.device);
@@ -826,6 +836,21 @@ void resend_user_parse(void *resend_device)
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             os_thread_sleep(1000);
             esp_restart();
+            break;
+
+        case RESEND_CMD_SET_CONN_CFG:
+            if(sizeof(conn_cfg_pkt_t) != resend_parse->rx_frame.len)
+            {
+                SYS_LOG_DBG("RESEND_CMD_SET_CONN_CFG len error\r\n");
+            }
+            else
+            {
+                conn_cfg_pkt_t* pkt = (conn_cfg_pkt_t*)resend_parse->rx_frame.payload;
+                app_cfg_set_usb_switch_mode((usb_switch_mode_e)pkt->mode);
+                app_cfg_set_armed2close_rf_sw(pkt->rf_armed2close_rf_sw);
+                SYS_LOG_DBG("RESEND_CMD_SET_CONN_CFG: mode=%d armed2close=%d\n", pkt->mode, pkt->rf_armed2close_rf_sw);
+            }
+            resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
 
         default:

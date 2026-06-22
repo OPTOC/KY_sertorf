@@ -51,6 +51,10 @@ typedef enum
 
     RESEND_CMD_FC_USB_ON = 0x030,        // 开启FC连接USB
     RESEND_CMD_STATUS = 0x031,           // 设备状态通知包(模块主动发送)
+    RESEND_CMD_GET_CONN_CFG = 0x032,     // 获取连接配置(USB切换模式/解锁关闭射频)
+    RESEND_CMD_SET_CONN_CFG = 0x033,     // 设置连接配置(USB切换模式/解锁关闭射频)
+
+    
 }resend_cmd_type_e;
 //  帧解析状态
 typedef enum
@@ -184,6 +188,14 @@ typedef struct __attribute__((packed))
     uint8_t status;                   // @ref device_status_e
     uint8_t reserved[3];              // 预留,固定 0
 } device_status_t;
+
+// 连接配置包(4 字节,packed)
+typedef struct __attribute__((packed))
+{
+    uint8_t mode;                     // @ref usb_switch_mode_e, USB切换模式
+    uint8_t rf_armed2close_rf_sw;     // 解锁后自动关闭射频开关, 0:关(默认), 1:开
+    uint8_t reserved[2];              // 预留,固定 0
+} conn_cfg_pkt_t;
 
 /* 接口函数 */
 int resend_send(void* data, uint16_t len, int timeout);

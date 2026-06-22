@@ -300,6 +300,12 @@ int resend_parse_data(resend_device_t *resend_device)
         case RESEND_CMD_FC_USB_ON:
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
+        case RESEND_CMD_GET_CONN_CFG:
+            resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
+            resend_device->handle_flag = RESEND_CMD_GET_CONN_CFG;
+            break;
+        case RESEND_CMD_SET_CONN_CFG:
+            break;
         default:
             break;
     }
