@@ -449,7 +449,7 @@ MSPCommandResult msp_process_sensor_command(uint16_t cmd_msp, sbuf_t *src)
         const msp2_inav_analog_t *pkt = (const msp2_inav_analog_t *)src->ptr;
             // printf("MSP2_INAV_ANALOG %d %d\n",pkt->voltage_battery,pkt->current_battery);
         uint8_t cells = (pkt->flags >> 4) & 0x0F;
-        get_fc_powerStatus((float)(pkt->voltage) * 0.01 / cells, (float)(pkt->amperage) * 0.01);
+        get_fc_powerStatus((float)(pkt->voltage) * 0.01 / (cells > 0 ? cells : 1), (float)(pkt->amperage) * 0.01);
         if(protocol.module_msp_waiting && protocol.module_msp_cmd == MSP2_INAV_ANALOG)
         {
             protocol.module_msp_waiting = 0;

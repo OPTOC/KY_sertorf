@@ -16,6 +16,7 @@
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_WRN
 #define SYS_LOG_DOMAIN "UART"
 #include "sys_log.h"
+#define CONS_ABORT()    
 
 #define _MAX_UART_NUM 3
 

@@ -195,6 +195,7 @@ int app_cfg_set_fc_protocol_type(uint8_t type);
 int app_cfg_set_led_strip_sw(uint8_t sw);
 
 int app_cfg_set_armed2close_rf_sw(bool sw);
+uint8_t app_cfg_get_armed2close_rf_sw(void);
 
 int app_cfg_set_rf_parameters(const void *wifi_parameters, size_t size);
 int app_cfg_set_wifi_ap_ssid(const void *ssid);

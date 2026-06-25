@@ -39,7 +39,7 @@ static cfg_board_t const s_cfg_board_default = {
 
     .hardware_version = 0x01,
     .software_version = 0x02,
-    .product_identification = 0xc3,
+    .product_identification = 0xc4,
     .equipment_manufacturer = 0x32,
 
     .enableModuleTerminal = 1, // 开启 shell 终端功能

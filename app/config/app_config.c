@@ -507,6 +507,11 @@ int app_cfg_set_armed2close_rf_sw(bool sw)
     return 0;
 }
 
+uint8_t app_cfg_get_armed2close_rf_sw(void)
+{
+    return s_cfg_app.armed2close_rf_sw;
+}
+
 int app_cfg_set_mac_tab(uint8_t mac[6])
 {
     for (int i = 0; i < __ARRAY_SIZE(s_cfg_app.mac_tab); i++)

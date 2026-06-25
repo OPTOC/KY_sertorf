@@ -19,6 +19,11 @@
 #define WORD_TIME_MS                50  //工作队列循环时间
 
 #define COLOR_BRIG 5 // 颜色亮度
+
+// 如何计算呼吸一整个周期耗时时间
+// (((255/COLOR_BRIG)* WORD_TIME_MS) * 颜色变换次数) / colortoggle_speed = 周期时间
+// 例子 绿白 呼吸 = (((255/5)* 50) * 2) / 2 = 2550ms 周期时间  也就是一个完整的变换周期
+
 typedef struct rgb_color_s
 {
     uint8_t ledChip_index;              // 灯号
