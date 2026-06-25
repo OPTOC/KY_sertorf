@@ -15,6 +15,7 @@
 #define CONFIG_SYS_LOG_DUMP_ON 0
 #define CONFIG_SYS_LOG_LEVEL SYS_LOG_LEVEL_WRN
 #define SYS_LOG_DOMAIN "UART"
+#define CONS_ABORT() // 与其它数据端口驱动一致：SYS_LOG_ERR 仅打印，不触发死循环。pipe写满等可恢复错误不应挂死系统
 #include "sys_log.h"
 
 #define _MAX_UART_NUM 3

@@ -129,6 +129,8 @@ void embedded_thread(void* arg)
             }
         }
 #if USB_ENABLE
+        // OTA / 固件升级期间不做 USB/UART 自动切换，避免重新打开 OTA 已关闭的端口导致飞控数据流回
+        if(!sertrf.otau.flag && !sertrf.firmware_update_flag && !sertrf.force_update)
         // 如果BLE被连接，则切换embedded连接方式为CDC USB连接 否则切换为UART
         if(sertrf.device.connect_pc == CONNECT_BLE && sertrf.device.embedded_device_type != DATA_PORT_TYPE_USB){
             // 开启USB连接
@@ -400,20 +402,27 @@ void data_handle_thread(void* arg)
                 size_t data_size = rb_size(&sertrf.data_handle_buffer);
                 if(data_size > 0)
                 {
-                    uint8_t *data = malloc(data_size);
+                    // 分块写，避免一次性分配大块内存在堆紧张时失败；处理完所有残留数据后才转 IDLE
+                    size_t chunk = data_size > 1024 ? 1024 : data_size;
+                    uint8_t *data = malloc(chunk);
                     if (!data) {
-                        SYS_LOG_WRN("OTA end malloc failed, size=%zu", data_size);
+                        // 分配失败必须退出，否则会与 RESEND_CMD_OTA_END 的等待形成死锁
+                        SYS_LOG_WRN("OTA end malloc failed, size=%zu", chunk);
+                        sertrf.otau.flag = 0;
+                        app_send_error_code(SERTRF_ERROR_OTA_DATA);
+                        sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                     } else {
-                        rb_get_bulk(&sertrf.data_handle_buffer, data, data_size);
-                        if (otau_write(&sertrf.otau, data, data_size))
+                        rb_get_bulk(&sertrf.data_handle_buffer, data, chunk);
+                        if (otau_write(&sertrf.otau, data, chunk))
                         {
                             sertrf.otau.flag = 0;
+                            app_send_error_code(SERTRF_ERROR_OTA_DATA);
+                            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                             SYS_LOG_DBG("OTA write error");
                         }
                         else
                         {
                             SYS_LOG_DBG("OTA write ok");
-                            sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
                         }
                         free(data);
                     }
@@ -610,9 +619,11 @@ void resend_user_parse(void *resend_device)
             {
                 rb_put_bulk(&sertrf.data_handle_buffer, sertrf.resend_device.rx_frame.payload, sertrf.resend_device.rx_frame.len);
             }
-            else 
+            else
             {
-                SYS_LOG_DBG("RESEND_CMD_OTA_DATA buffer full");
+                // 缓冲满说明数据处理线程未及时消费，继续会丢帧导致镜像损坏，主动上报让 APP 感知失败
+                SYS_LOG_WRN("RESEND_CMD_OTA_DATA buffer full");
+                app_send_error_code(SERTRF_ERROR_OTA_DATA);
             }
         }
             break;
@@ -620,10 +631,19 @@ void resend_user_parse(void *resend_device)
         {
             SYS_LOG_DBG("RESEND_CMD_OTA_END\r\n");
             sertrf.mode_status.task_state = DATA_HANDLE_OTA_DATA_END;
+            // 等待残留数据写完，加超时兜底，避免数据处理线程异常时永久阻塞
+            size_t ota_end_wait_start = os_get_sys_time();
             while (sertrf.mode_status.task_state != DATA_HANDLE_IDLE){
-                os_thread_sleep(10);} 
-            if(otau_end(&sertrf.otau)){
-                sertrf.otau.flag = 0;
+                if(os_get_sys_time() - ota_end_wait_start > 5000){
+                    SYS_LOG_WRN("OTA end wait timeout");
+                    sertrf.otau.flag = 0;
+                    sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                    break;
+                }
+                os_thread_sleep(10);
+            }
+            // 仅在 OTA 仍然有效（未中途失败/被 abort）时才收尾，避免对已 abort 的 handle 调用 otau_end
+            if(sertrf.otau.flag && otau_end(&sertrf.otau)){
                 app_send_error_code(SERTRF_ERROR_OTA_END);
             }
             protocol_set_message_status(MESSAGE_IDLE);
@@ -692,8 +712,16 @@ void resend_user_parse(void *resend_device)
             sertrf.mode_status.task_state = DATA_HANDLE_ISP_DATA_END;
             // 等待数据处理线程写入完成
             SYS_LOG_DBG("RESEND_CMD_FC_ISP_END1");
+            // 等待数据处理线程写入完成，加超时兜底，避免永久阻塞
+            size_t isp_end_wait_start = os_get_sys_time();
             while(sertrf.mode_status.task_state != DATA_HANDLE_IDLE){
-                os_thread_sleep(10);}
+                if(os_get_sys_time() - isp_end_wait_start > 5000){
+                    SYS_LOG_WRN("ISP end wait timeout");
+                    sertrf.mode_status.task_state = DATA_HANDLE_IDLE;
+                    break;
+                }
+                os_thread_sleep(10);
+            }
 #if STMISP_ENABLE
             if(!ispFirmwareWriteEnd())
             {
