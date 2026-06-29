@@ -76,7 +76,10 @@ menu "APP 配置"
 		
 		config PRODUCT_ID_EXTESE
 			bool "识别号: EXTESE 蓝牙无线调参板发布"
-			
+
+		config PRODUCT_ID_EXTES3
+			bool "识别号: EXTES3 蓝牙无线调参板 S3 发布"
+
 	endchoice
 
 	menuconfig CAP_LED_STRIP

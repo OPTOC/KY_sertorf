@@ -16,4 +16,4 @@ FW_VERSION_MAIN=1
 FW_VERSION_MINOR=0
 FW_VERSION_BUILD=0
 
-. .sub-release.sh
+. .ky-release.sh

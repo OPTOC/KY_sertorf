@@ -32,3 +32,7 @@
 app/config/version_build.h
 sdkconfig
 sdkconfig.defaults
+
+# 安全启动签名私钥，禁止提交
+Key_storage/
+*.pem

@@ -143,7 +143,7 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
     }
     return 1;
 }
-
+// 目前该处理仍旧存在缺陷，后续可以修改为，每识别出一个命令帧，将完成帧单独存到一个列表缓存中，不然可能存在发送过快，导致协议无法识别的情况
 int resend_recv_data(resend_device_t *resend_device, int timeout)
 {
     uint8_t data[RESEND_FRAME_SIZE];
