@@ -105,9 +105,10 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
                 //超过允许的字节数
                 if(resend_device->rx_frame.len > RESEND_DATA_SIZE)
                     resend_device->status.c_state = RESEND_IDLE;
-            }
-            else
+            }else{
                 resend_device->status.c_state = RESEND_CRC_1;
+            }
+                
             break;
         case RESEND_DATA:
             resend_device->rx_frame.payload[resend_device->status.data_offset ++] = c;
@@ -115,7 +116,7 @@ int resend_decode(resend_device_t *resend_device, uint8_t c)
             if(resend_device->rx_frame.len == resend_device->status.data_offset){
                 resend_device->status.data_offset = 0;
                 resend_device->status.c_state = RESEND_CRC_1;
-            }
+            } 
             break;
         case RESEND_CRC_1:
             if((uint8_t)(frame_crc) == c){
@@ -250,6 +251,24 @@ int resend_send_data(resend_device_t *resend_device, uint8_t cmd, void* data, ui
     // return resend_device->send(out, resend_frame_encode(resend_device, out, data, len), timeout);
 } 
 
+void resend_handle_push(resend_device_t *resend_device, uint8_t cmd)
+{
+    uint8_t next = (resend_device->handle_q_tail + 1) % RESEND_HANDLE_QUEUE_SIZE;
+    if(next == resend_device->handle_q_head)    // 队列满,丢弃本条(深度足够,正常不会触发)
+        return;
+    resend_device->handle_queue[resend_device->handle_q_tail] = cmd;
+    resend_device->handle_q_tail = next;
+}
+
+uint8_t resend_handle_pop(resend_device_t *resend_device)
+{
+    if(resend_device->handle_q_head == resend_device->handle_q_tail)
+        return 0;
+    uint8_t cmd = resend_device->handle_queue[resend_device->handle_q_head];
+    resend_device->handle_q_head = (resend_device->handle_q_head + 1) % RESEND_HANDLE_QUEUE_SIZE;
+    return cmd;
+}
+
 int resend_parse_data(resend_device_t *resend_device)
 {
     switch(resend_device->rx_frame.cmd){
@@ -265,7 +284,8 @@ int resend_parse_data(resend_device_t *resend_device)
             break;
         case RESEND_CMD_GET_PARAM:
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-            resend_device->handle_flag = RESEND_CMD_GET_PARAM;
+            resend_handle_push(resend_device, RESEND_CMD_GET_PARAM);
+            resend_device->status.ack_flag = 0;// 无需应答
             break;
         case RESEND_CMD_SET_PARAM:
             break;
@@ -273,14 +293,14 @@ int resend_parse_data(resend_device_t *resend_device)
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
             break;
         case RESEND_CMD_GET_MAC:
-            resend_device->handle_flag = RESEND_CMD_GET_MAC;
+            resend_handle_push(resend_device, RESEND_CMD_GET_MAC);
             break;
         case RESEND_CMD_OTA_GET_PARAM:
             //针对OTA的应答
             resend_device->status.ack_flag = 0;
             break;
         case RESEND_CMD_OTA_START:
-            resend_device->handle_flag = RESEND_CMD_OTA_GET_PARAM;  //发送OTA开始标志位后，会自动请求ISP参数
+            resend_handle_push(resend_device, RESEND_CMD_OTA_GET_PARAM);  //发送OTA开始标志位后，会自动请求ISP参数
             break;
         case RESEND_CMD_OTA_DATA:
             break;
@@ -291,7 +311,7 @@ int resend_parse_data(resend_device_t *resend_device)
             resend_device->status.ack_flag = 0;
             break;
         case RESEND_CMD_FC_ISP_START:
-            resend_device->handle_flag = RESEND_CMD_FC_ISP_GET_PARAM;  //发送ISP开始标志位后，会自动请求ISP参数
+            resend_handle_push(resend_device, RESEND_CMD_FC_ISP_GET_PARAM);  //发送ISP开始标志位后，会自动请求ISP参数
             break;
         case RESEND_CMD_FC_ISP_DATA:
             break;
@@ -302,7 +322,8 @@ int resend_parse_data(resend_device_t *resend_device)
             break;
         case RESEND_CMD_GET_CONN_CFG:
             resend_send_cmd(resend_device, RESEND_CMD_ACK, 0);
-            resend_device->handle_flag = RESEND_CMD_GET_CONN_CFG;
+            resend_handle_push(resend_device, RESEND_CMD_GET_CONN_CFG);
+            resend_device->status.ack_flag = 0;// 无需应答
             break;
         case RESEND_CMD_SET_CONN_CFG:
             break;

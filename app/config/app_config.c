@@ -617,7 +617,7 @@ int app_cfg_set_bat_led_color(uint32_t color)
 
 usb_switch_mode_e app_cfg_get_usb_switch_mode(void)
 {
-    if (s_cfg_app.usb_switch_mode > USB_SWITCH_MODE_5S_NO_DATA)
+    if (s_cfg_app.usb_switch_mode > USB_SWITCH_MODE_BLE_CONNECTED)
     {
         return USB_SWITCH_MODE_BLE_CONNECTED; // 非法值回退到默认
     }
@@ -626,7 +626,7 @@ usb_switch_mode_e app_cfg_get_usb_switch_mode(void)
 
 int app_cfg_set_usb_switch_mode(usb_switch_mode_e mode)
 {
-    if ((uint8_t)mode > USB_SWITCH_MODE_5S_NO_DATA)
+    if ((uint8_t)mode > USB_SWITCH_MODE_BLE_CONNECTED)
     {
         SYS_LOG_WRN("invalid usb_switch_mode: %d", (uint8_t)mode);
         return -1;

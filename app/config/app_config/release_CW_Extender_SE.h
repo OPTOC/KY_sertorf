@@ -31,6 +31,7 @@ static cfg_app_t const s_cfg_app_default = {
     .udp_port_passthrough_broadcast = 14550, // udp 透传端口（广播端口） TODO
     .tcp_port_command = 4278,                // tcp 命令端口（本地端口）
 
+    .usb_switch_mode = USB_SWITCH_MODE_BLE_CONNECTED, // USB切换模式
     .armed2close_rf_sw = 0,   // 解锁后自动关闭射频功能的开关，0:关, 1:开
     .product_id = PRODUCT_ID, // 产品 ID
 };

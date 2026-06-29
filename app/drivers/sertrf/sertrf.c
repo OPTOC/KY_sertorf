@@ -262,6 +262,14 @@ void app_thread(void* arg)
 {
     while (true)
     {
+        uint32_t app_size = app_device_get_rx_length(&sertrf.device);
+        if(app_size > 0)
+            resend_recv_data(&sertrf.resend_device, 0);
+
+        // 从待处理 FIFO 取出一条命令(解决粘包多命令只处理最后一条的问题)
+        if(sertrf.resend_device.handle_flag == 0)
+            sertrf.resend_device.handle_flag = resend_handle_pop(&sertrf.resend_device);
+
         switch(sertrf.resend_device.handle_flag)
         {
             case RESEND_CMD_GET_PARAM:
@@ -273,8 +281,8 @@ void app_thread(void* arg)
                 strcpy(sertrf_stauct.wifi_sta_ssid, g_cfg_app->app_config_wifi_para.wifi_sta_ssid);
                 strcpy(sertrf_stauct.wifi_sta_password, g_cfg_app->app_config_wifi_para.wifi_sta_password);
                 memcpy(sertrf_stauct.efuse_mac_encrypt, sertrf.efuse_mac_encrypt, 6);
-                resend_send_data(&sertrf.resend_device, RESEND_CMD_GET_PARAM, &sertrf_stauct, sizeof(sertrf_stauct_t), 1000);
-
+                resend_send_data(&sertrf.resend_device, RESEND_CMD_GET_PARAM, &sertrf_stauct, sizeof(sertrf_stauct_t), 0);
+                SYS_LOG_DBG("RESEND_CMD_GET_PARAM\r\n");
                 sertrf.resend_device.handle_flag = 0;//标志位清零
                 break;
             case RESEND_CMD_GET_MAC:    // 发送MAC地址 用于判断模块是否为合法模块
@@ -298,16 +306,14 @@ void app_thread(void* arg)
                 conn_cfg_pkt_t pkt = {0};
                 pkt.mode = app_cfg_get_usb_switch_mode();
                 pkt.rf_armed2close_rf_sw = app_cfg_get_armed2close_rf_sw();
-                resend_send_data(&sertrf.resend_device, RESEND_CMD_GET_CONN_CFG, &pkt, sizeof(conn_cfg_pkt_t), 1000);
+                resend_send_data(&sertrf.resend_device, RESEND_CMD_GET_CONN_CFG, &pkt, sizeof(conn_cfg_pkt_t), 0);
                 sertrf.resend_device.handle_flag = 0;
+                SYS_LOG_DBG("RESEND_CMD_GET_CONN_CFG mode=%d rf_armed2close_rf_sw=%d\n", pkt.mode, pkt.rf_armed2close_rf_sw);
                 break;
             }
             default:
                 break;
         }
-        uint32_t app_size = app_device_get_rx_length(&sertrf.device);
-        if(app_size > 0)
-            resend_recv_data(&sertrf.resend_device, 0);
 
         os_thread_sleep(1);
     }

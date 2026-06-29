@@ -36,6 +36,11 @@ static cfg_board_t const s_cfg_board_default = {
         .rgb_one_pin_count = 2,
     },
 
+    .hardware_version = 0x01,
+    .software_version = 0x02,
+    .product_identification = 0xc4,
+    .equipment_manufacturer = 0x32,
+
     .key_mode_switch = {.pin  = 35,.en_lev = 1},
     .fc_boot = {.pin = 6, .en_lev = 0},  
     .fc_reset = {.pin = ~0, .en_lev = 0}, 

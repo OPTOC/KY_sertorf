@@ -23,6 +23,8 @@
 #define RESEND_HEADER_1 0xFE
 
 #define RESEND_MAX_RETRY_CNT 0
+//  待 app_thread 处理的请求命令 FIFO 深度(粘包时一次可解析出多条)
+#define RESEND_HANDLE_QUEUE_SIZE 8
 //  命令类型
 typedef enum
 {
@@ -97,7 +99,12 @@ typedef struct
     resend_frame_t tx_frame;                // 发送帧
     resend_status_t status;                 // 帧状态
 
-    uint8_t handle_flag;                    // 接收请求帧处理标志
+    uint8_t handle_flag;                    // 当前正在处理的请求帧命令(0=空闲)
+    // 粘包时一次可解析出多条需 app_thread 处理的命令,单个 handle_flag 会被后一条覆盖,
+    // 用 FIFO 暂存所有待处理命令,app_thread 每轮出队一条
+    uint8_t handle_queue[RESEND_HANDLE_QUEUE_SIZE];
+    uint8_t handle_q_head;
+    uint8_t handle_q_tail;
 
     int (*send)(void* data, uint16_t len, int timeout);  // 发送数据
     int (*recv)(void* data, uint16_t len, int timeout);  // 接收数据
@@ -172,6 +179,20 @@ int resend_recv_data(resend_device_t *resend_device, int timeout);
  * @return 解析状态 0 为成功
  */
 int resend_parse_data(resend_device_t *resend_device);
+
+/**
+ * @brief 将待 app_thread 处理的请求命令压入 FIFO(粘包时可缓存多条)
+ * @param resend_device 协议设备句柄
+ * @param cmd 命令
+ */
+void resend_handle_push(resend_device_t *resend_device, uint8_t cmd);
+
+/**
+ * @brief 从 FIFO 取出一条待处理命令
+ * @param resend_device 协议设备句柄
+ * @return 命令,队列空返回 0
+ */
+uint8_t resend_handle_pop(resend_device_t *resend_device);
 
 
 // 设备状态码(模块通过 RESEND_CMD_STATUS 主动通知 APP)
