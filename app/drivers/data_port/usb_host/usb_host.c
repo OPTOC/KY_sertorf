@@ -52,6 +52,9 @@ cdc_acm_dev_hdl_t cdc_dev = NULL;
 
 // 全局连接状态
 uint8_t globalConnectionStatus = 0;
+// 当前已连接兼容设备的 VID/PID,用于区分机型(如 H743=0x1209:0x5740)
+static uint16_t s_connected_vid = 0;
+static uint16_t s_connected_pid = 0;
 
 /******************************CDC功能开始********************************/
 /**
@@ -193,6 +196,8 @@ static void drvice_handle_event(cdc_host_event_t cdc_eventv, void *arg)
                     SYS_LOG_INF("Failed to open device");
             }
             globalConnectionStatus = 1;
+            s_connected_vid = (uint16_t)cdc_eventv.vendor_id;
+            s_connected_pid = (uint16_t)cdc_eventv.product_id;
         }
         break;
     // 注销CDC设备
@@ -203,6 +208,8 @@ static void drvice_handle_event(cdc_host_event_t cdc_eventv, void *arg)
             SYS_LOG_INF("Compatible USB device disconnected: Type=%d, VID=0x%04X, PID=0x%04X",
                     cdc_eventv.type, (int)cdc_eventv.vendor_id, (int)cdc_eventv.product_id);
             globalConnectionStatus = 0;
+            s_connected_vid = 0;
+            s_connected_pid = 0;
             ESP_ERROR_CHECK(cdc_acm_host_close(cdc_acm_host_dev_event->data.cdc_hdl));
             os_pipe_clr(&s_usb_data.pipe_obj);
             bufferException = 0;
@@ -468,5 +475,15 @@ void fine_usb_device_host(void)
         fine_usb_device();
         new = os_get_sys_time();
     }
+}
+
+uint16_t usb_host_get_connected_vid(void)
+{
+    return s_connected_vid;
+}
+
+uint16_t usb_host_get_connected_pid(void)
+{
+    return s_connected_pid;
 }
 

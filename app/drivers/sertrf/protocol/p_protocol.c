@@ -220,6 +220,43 @@ int fc_reboot(void)
     }
     return 1;
 }
+int fc_reboot_to_dfu(void)
+{
+    switch(protocol.pro_type)
+    {
+        case PROTOCOL_MAVLINK:
+        {
+            mavlink_message_t msg;
+            uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+            // ArduPilot 进 STM32 ROM DFU 的魔法序列(见 GCS_Common.cpp handle_preflight_reboot):
+            // param1=42, param2=24, param3=71, param4=99 -> hal.util->boot_to_dfu()
+            // 需飞控固件编译时开启 HAL_ENABLE_DFU_BOOT 且非 AP_SIGNED_FIRMWARE
+            mavlink_msg_command_long_pack(
+                255, 0, &msg,
+                /* target_system */ protocol.message.sysid,
+                /* target_component */ protocol.message.compid,
+                /* command */ MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+                /* confirmation */ 0,
+                /* param1 */ 42,
+                /* param2 */ 24,
+                /* param3 */ 71,
+                /* param4 */ 99,
+                /* param5 */ 0,
+                /* param6 */ 0,
+                /* param7 */ 0
+            );
+
+            uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
+            int size = Protocol_write(buf, len, 0);
+            printf("reboot to DFU sys:%d com:%d size:%d\n", protocol.message.sysid, protocol.message.compid, size);
+        }
+            break;
+        default:
+            // 非 MAVLINK 无此魔法命令,退回普通重启
+            return fc_reboot();
+    }
+    return 1;
+}
 void get_fc_status(void)
 {
     static uint32_t time_end = 0;

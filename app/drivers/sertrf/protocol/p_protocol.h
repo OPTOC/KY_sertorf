@@ -129,6 +129,13 @@ protocol_status_e get_protocol_status(void);
 int fc_reboot(void);
 
 /**
+ * @brief 让飞控进入 DFU (STM32 ROM bootloader)
+ *        MAVLINK: 发送 ArduPilot 进 DFU 的魔法命令(param 42/24/71/99),
+ *        用于 H743 等软复位+BOOT0 进 DFU 不可靠的机型;非 MAVLINK 退回 fc_reboot()。
+ */
+int fc_reboot_to_dfu(void);
+
+/**
  * @brief 获取飞控武装状态
  */
 void get_fc_arm_status(uint8_t arm);

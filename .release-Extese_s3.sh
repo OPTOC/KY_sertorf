@@ -10,7 +10,7 @@ CHIP_NAME=esp32s3
 ADDITIONAL=
 
 # 对应固件名称
-FIRMWARE_NAME="CoreWing_Extender_SE"
+FIRMWARE_NAME="CoreWing_Extender_S3"
 # 文件名识别版本号（需要与实际版本严格对应）
 FW_VERSION_MAIN=1
 FW_VERSION_MINOR=0

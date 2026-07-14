@@ -1133,9 +1133,16 @@ int DFU_firmware_upgrade_start(void)
         hard_reset_set(1);
     } else { // 软复位
         // 当使用强制软件烧录的时候关闭复位功能
-        if(!sertrf.force_update)
-            fc_reboot();
         boot_set(0);
+        if(!sertrf.force_update){
+            // H743(0x1209:0x5740) 软复位+BOOT0 进 STM32 ROM DFU 不可靠,
+            // 改用 ArduPilot DFU 魔法命令让固件软件跳转;F405 等其他机型仍走普通重启+BOOT0
+            if(usb_host_get_connected_vid() == 0x1209 && usb_host_get_connected_pid() == 0x5740)
+                fc_reboot_to_dfu();
+            else
+                fc_reboot();
+        }
+        
     }
 
     os_thread_sleep(3000);
