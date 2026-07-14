@@ -727,6 +727,7 @@ static void _init_thread(void *arg)
     sertrf_key_init();
     UPDATE_PROGRESS(2);
 
+    os_thread_sleep(500); // 因为ch9434初始化需要时间，延时500ms再继续初始化
     /* step 2: CH9434 初始化 */
 #if WOTEST_ENABLE_FZ235_SERVO || WOTEST_ENABLE_FZ235_FC || WOTEST_ENABLE_FZ235_ESC
     ch9434_manager_init();

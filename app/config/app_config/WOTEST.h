@@ -1,5 +1,7 @@
 #if (CONFIG_PRODUCT_ID_WOTEST)
 
+#include "wotest.h"   /* 工厂测试默认参考值/容差宏（WOTEST_DEFAULT_*、WOTEST_DYNAMIC_DEFAULT_*） */
+
 #define _DEFAULT_DEVICE_NAME_BLE "Worktest"
 #define _DEFAULT_DEVICE_NAME_WIFI "Worktest"
 #define _DEFAULT_DRONE_DATA "MODE1_1.0"
@@ -45,14 +47,23 @@ static cfg_app_t const s_cfg_app_default = {
     .tcp_port_msc = 4281,                    // tcp 黑匣子服务端口（本地端口）
 
     .wotest_reference = {
-        /* 静态测试参考值（未开启负载） */
-        .reference = {5.0f, 0.5f, 12.0f, 1.0f, 12.0f, 2.0f},
-        /* 动态测试参考值（开启负载后，通常电压略低） */
-        .dynamic_reference = {4.8f, 0.5f, 11.5f, 1.0f, 11.5f, 2.0f},
+        /* 静态测试参考值（未开启负载），取自 wotest.h「默认参考值 静态」
+         * 顺序：飞控电压, 飞控电流, 舵机电压, 舵机电流, 总电压, 总电流 */
+        .reference = {
+            WOTEST_DEFAULT_FC_VOLTAGE_REF,    WOTEST_DEFAULT_FC_CURRENT_REF,
+            WOTEST_DEFAULT_SERVO_VOLTAGE_REF, WOTEST_DEFAULT_SERVO_CURRENT_REF,
+            WOTEST_DEFAULT_TOTAL_VOLTAGE_REF, WOTEST_DEFAULT_TOTAL_CURRENT_REF,
+        },
+        /* 动态测试参考值（开启负载后），取自 wotest.h「默认参考值 动态」 */
+        .dynamic_reference = {
+            WOTEST_DYNAMIC_DEFAULT_FC_VOLTAGE_REF,    WOTEST_DYNAMIC_DEFAULT_FC_CURRENT_REF,
+            WOTEST_DYNAMIC_DEFAULT_SERVO_VOLTAGE_REF, WOTEST_DYNAMIC_DEFAULT_SERVO_CURRENT_REF,
+            WOTEST_DYNAMIC_DEFAULT_TOTAL_VOLTAGE_REF, WOTEST_DYNAMIC_DEFAULT_TOTAL_CURRENT_REF,
+        },
         .esc_load_current = 1.0f,
-        /* 静态容差值（每项独立，电压用绝对值V，电流用百分比） */
+        /* 容差不再逐项配置：电压统一用 WOTEST_VOLTAGE_TOLERANCE_ABS，
+         * 电流统一用 WOTEST_CURRENT_TOLERANCE_PCT（见 wotest_factory.c:_check_tolerance） */
         .static_tolerance = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
-        /* 动态容差值（每项独立，电压用绝对值V，电流用百分比） */
         .dynamic_tolerance = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
     },
     /* 功能模块开关 */

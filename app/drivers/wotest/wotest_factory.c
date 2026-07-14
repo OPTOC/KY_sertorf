@@ -235,9 +235,15 @@ static void _open_loads(void)
  */
 static bool _check_tolerance(wotest_test_item_t item, float measured, float reference, bool is_static)
 {
-    float tolerance = is_static
-        ? s_factory_config.static_tolerance[item]
-        : s_factory_config.dynamic_tolerance[item];
+    (void)is_static;  /* 静态/动态统一使用同一套容差规则 */
+
+    /* 偶数项为电压（绝对容差 V），奇数项为电流（百分比容差） */
+    float tolerance;
+    if ((item & 0x01) == 0) {
+        tolerance = WOTEST_VOLTAGE_TOLERANCE_ABS;
+    } else {
+        tolerance = fabsf(reference) * WOTEST_CURRENT_TOLERANCE_PCT;
+    }
 
     float diff = fabsf(measured - reference);
     return diff <= tolerance;
@@ -359,8 +365,6 @@ static uint8_t _process_static_test(void)
                 wotest_set_esc_load_current(s_factory_config.esc_load_current);
                 wotest_esc_load_on();
 
-                os_thread_sleep(2000);  /* 确保状态发送完成 ,并等待负载启动*/
-
                 /* 静态测试全部完成，准备进入动态测试阶段1 */
                 s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_1;
                 s_factory_state.current_item = 4;  /* 从 TOTAL_VOLTAGE 开始 */
@@ -370,6 +374,7 @@ static uint8_t _process_static_test(void)
                 s_factory_state.sample_fail_count = 0;
                 s_factory_state.item_passed = true;
 
+                os_thread_sleep(2000);  /* 确保状态发送完成 ,并等待负载启动*/
                 /* 发送状态：静态测试全部完成 */
                 FACTORY_SEND_STATUS(1,
                                                WOTEST_TEST_ITEM_COUNT,
@@ -484,13 +489,13 @@ static uint8_t _process_dynamic_test_1(void)
                 os_thread_sleep(300);
                 s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
 
-                os_thread_sleep(2000);  /* 确保状态发送完成 ,并等待负载启动*/
-
                 /* 动态阶段1全部完成（2项），进入动态阶段2 */
                 s_factory_state.phase = WOTEST_FACTORY_PHASE_DYNAMIC_TEST_2;
                 s_factory_state.current_item = 0;  /* 从 FC_VOLTAGE 开始 */
                 s_factory_state.item_start_time = os_get_sys_time() + WOTEST_TEST_LOAD_STABLE_MS;
                 s_factory_state.sample_count = 0;  /* 清零采样计数 */
+
+                os_thread_sleep(2000);  /* 确保状态发送完成 ,并等待负载启动*/
 
                 /* 发送状态：动态阶段1完成 */
                 FACTORY_SEND_STATUS(2,
@@ -761,8 +766,14 @@ void wotest_factory_stop(bool close_load)
     if (s_factory_state.phase == WOTEST_FACTORY_PHASE_IDLE) {
         return;
     }
+    /* 1. 停止错误上报：清除待发送结果码 */
+    s_pending_result_code = 0;
+    s_init_error_send_index = 0;
 
-    /* 关闭所有负载 */
+    /* 2. 停止状态上报：重置发送节流计数器 */
+    s_status_send_tick = 0;
+
+    /* 3. 关闭所有负载 */
     if (close_load) {
         _close_all_loads();
     } else {
@@ -776,7 +787,7 @@ void wotest_factory_stop(bool close_load)
         if (fc && s_factory_state.fc_load_was_on) fz235_load_on(fc);
     }
 
-    /* 复位状态 */
+    /* 4. 复位状态 */
     _reset_state();
 
     SYS_LOG_DBG("Factory test stopped");

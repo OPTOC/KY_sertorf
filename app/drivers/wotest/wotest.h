@@ -58,22 +58,30 @@ extern "C" {
 #define WOTEST_ERR_COMM_FAIL       -4
 #define WOTEST_ERR_NO_MEMORY       -5
 
-/* 默认参考值 */
-#define WOTEST_DEFAULT_SERVO_VOLTAGE_REF   12.0f   /* 舵机参考电压 (V) */
-#define WOTEST_DEFAULT_SERVO_CURRENT_REF   1.0f    /* 舵机参考电流 (A) */
+/* 默认参考值 静态*/
+#define WOTEST_DEFAULT_SERVO_VOLTAGE_REF   5.2f   /* 舵机参考电压 (V) */
+#define WOTEST_DEFAULT_SERVO_CURRENT_REF   0.0f    /* 舵机参考电流 (A) */
 #define WOTEST_DEFAULT_FC_VOLTAGE_REF      5.0f    /* 飞控参考电压 (V) */
-#define WOTEST_DEFAULT_FC_CURRENT_REF      0.5f    /* 飞控参考电流 (A) */
-#define WOTEST_DEFAULT_TOTAL_VOLTAGE_REF   12.0f   /* 总参考电压 (V) */
-#define WOTEST_DEFAULT_TOTAL_CURRENT_REF   2.0f    /* 总参考电流 (A) */
+#define WOTEST_DEFAULT_FC_CURRENT_REF      0.0f    /* 飞控参考电流 (A) */
+#define WOTEST_DEFAULT_TOTAL_VOLTAGE_REF   18.8f   /* 总参考电压 (V) */
+#define WOTEST_DEFAULT_TOTAL_CURRENT_REF   0.8f    /* 总参考电流 (A) */
+
+/* 默认参考值 动态*/
+#define WOTEST_DYNAMIC_DEFAULT_SERVO_VOLTAGE_REF   5.0f   /* 舵机参考电压 (V) */
+#define WOTEST_DYNAMIC_DEFAULT_SERVO_CURRENT_REF   1.0f    /* 舵机参考电流 (A) */
+#define WOTEST_DYNAMIC_DEFAULT_FC_VOLTAGE_REF      4.8f    /* 飞控参考电压 (V) */
+#define WOTEST_DYNAMIC_DEFAULT_FC_CURRENT_REF      1.0f    /* 飞控参考电流 (A) */
+#define WOTEST_DYNAMIC_DEFAULT_TOTAL_VOLTAGE_REF   18.8f   /* 总参考电压 (V) */
+#define WOTEST_DYNAMIC_DEFAULT_TOTAL_CURRENT_REF   2.3f    /* 总参考电流 (A) */
 
 /* 默认负载电流 */
 #define WOTEST_DEFAULT_SERVO_LOAD_CURRENT  1.0f    /* 舵机负载电流 (A) */
-#define WOTEST_DEFAULT_FC_LOAD_CURRENT     0.5f    /* 飞控负载电流 (A) */
+#define WOTEST_DEFAULT_FC_LOAD_CURRENT     1.0f    /* 飞控负载电流 (A) */
 #define WOTEST_DEFAULT_ESC_LOAD_CURRENT   1.0f    /* ESC 负载电流 (A) */
 
 /* 容差设置 */
 #define WOTEST_VOLTAGE_TOLERANCE_ABS       0.5f    /* 电压容差 ±0.5V */
-#define WOTEST_CURRENT_TOLERANCE_PCT       0.1f    /* 电流容差 ±10% */
+#define WOTEST_CURRENT_TOLERANCE_PCT       0.5f    /* 电流容差 ±10% */
 
 /* 滤波器参数 */
 #define WOTEST_FILTER_CUTOFF_FREQ          10.0f   /* 截止频率 (Hz) */

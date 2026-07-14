@@ -14,6 +14,10 @@ static bool s_key_factory_trigger_mode = true; // 默认开启
 static bool s_key_trigger_executed = false;
 // 创建按键类
 static key_instance_t key1;
+
+// 原始信号数字滤波：连续采样一致的次数阈值（每次采样间隔为按键扫描周期 10ms）
+// 4 次 => 约 40ms 稳定后才翻转，过滤按键机械抖动产生的瞬时毛刺
+#define KEY_RAW_FILTER_SAMPLES  4
 // 需要设置的回调函数
 static int gpio_key_init(void *user_data)
 {
@@ -31,8 +35,27 @@ static void gpio_key_deinit(void *user_data)
 }
 static bool gpio_key_read(void *user_data)
 {
-    uint8_t state = pin_get_valid((cfg_board_pin_io_t *)user_data);
-    return state;
+    // 读取原始有效电平
+    bool raw = (pin_get_valid((cfg_board_pin_io_t *)user_data) != 0);
+
+    /*
+     * 原始信号数字积分滤波（消抖）
+     * 本函数由按键扫描线程以 KEY_SCAN_INTERVAL_MS_DEFAULT(10ms) 周期调用。
+     * 仅当原始电平连续 KEY_RAW_FILTER_SAMPLES 次采样保持一致时，才翻转
+     * 对外返回的稳定电平，过滤掉按键抖动带来的瞬时毛刺。
+     * 注意：本模块只有一个模式切换按键使用该读取函数，故用静态状态即可。
+     */
+    static bool s_stable = false;   // 滤波后的稳定电平（上电默认松开）
+    static uint8_t s_cnt = 0;       // 与稳定状态相反的连续采样计数
+
+    if (raw == s_stable) {
+        s_cnt = 0;                  // 与稳定状态一致，清零计数
+    } else if (++s_cnt >= KEY_RAW_FILTER_SAMPLES) {
+        s_stable = raw;             // 连续一致达到阈值，翻转稳定状态
+        s_cnt = 0;
+    }
+
+    return s_stable;
 }
 
 static void key_event_callback(uint8_t key_id, key_event_t event, void *user_data)
