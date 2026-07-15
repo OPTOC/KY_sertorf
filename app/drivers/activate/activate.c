@@ -770,7 +770,7 @@ void factory_master_thread(void *arg)
 
     // 主循环：定期清理过期缓存条目
     // ACTIVATION 已发送但 APP_ACTIVATE_SEND_TO_APP S 内未收到 ACTIVATED 的条目，标记为可重发
-    // 注意：临界区内禁止调用 printf/SYS_LOG（会死锁），只做状态标记
+    // 注意：临界区内禁止调用 SYS_LOG_DBG/SYS_LOG（会死锁），只做状态标记
     while (true) {
         if (activate_master.is_paused) {
             os_thread_sleep(100);
@@ -822,20 +822,25 @@ int8_t Verify_mac_data()
     //获取加密后的efuse MAC 地址
     ret = esp_efuse_mac_get_default_id(efuse_mac);
     if (ret != ESP_OK) {
-        printf("Failed to get efuse MAC: %d\n", ret);
+        SYS_LOG_DBG("Failed to get efuse MAC: %d\n", ret);
         return -1;
     }
 
     const uint8_t *key = key_map ? key_map->internal_key : NULL;
     if (encrypt_mac_with_key(efuse_mac, key, factory_activation_mac) != 0) {
-        printf("Failed to encrypt MAC\n");
+        SYS_LOG_DBG("Failed to encrypt MAC\n");
         return -1;
     }
 
-    printf("flag %d efuse mac: %02X:%02X:%02X:%02X:%02X:%02X\n",
+    SYS_LOG_DBG("flag %d efuse mac: %02X:%02X:%02X:%02X:%02X:%02X\n",
            g_cfg_app->factory_activation, efuse_mac[0], efuse_mac[1], efuse_mac[2],
            efuse_mac[3], efuse_mac[4], efuse_mac[5]);
-    printf("factory activation mac: %02X:%02X:%02X:%02X:%02X:%02X\n",
+    SYS_LOG_DBG("me factory activation mac: %02X:%02X:%02X:%02X:%02X:%02X\n",
+           factory_activation_mac[0], factory_activation_mac[1],
+           factory_activation_mac[2], factory_activation_mac[3],
+           factory_activation_mac[4], factory_activation_mac[5]);
+
+    SYS_LOG_DBG("factory activation mac: %02X:%02X:%02X:%02X:%02X:%02X\n",
            g_cfg_app->factory_activation_mac[0], g_cfg_app->factory_activation_mac[1],
            g_cfg_app->factory_activation_mac[2], g_cfg_app->factory_activation_mac[3],
            g_cfg_app->factory_activation_mac[4], g_cfg_app->factory_activation_mac[5]);
@@ -843,11 +848,11 @@ int8_t Verify_mac_data()
     if(g_cfg_app->factory_activation == true &&
        memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, MAC_ADDR_SIZE) == 0)
     {
-        printf("factory_activation success \n");
+        SYS_LOG_DBG("factory_activation success \n");
         return 0;
     } else {
 
-        printf("factory_activation failed %d  %d \n",g_cfg_app->factory_activation, memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, MAC_ADDR_SIZE));
+        SYS_LOG_DBG("factory_activation failed %d  %d \n",g_cfg_app->factory_activation, memcmp(factory_activation_mac, g_cfg_app->factory_activation_mac, MAC_ADDR_SIZE));
     }
     return -1;
 }

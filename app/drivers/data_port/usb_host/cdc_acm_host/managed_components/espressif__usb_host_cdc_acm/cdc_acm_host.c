@@ -1656,7 +1656,7 @@ esp_err_t dfu_total_erasure(cdc_acm_dev_hdl_t cdc_hdl)
                 uint32_t poll =
                     status[1] | (status[2] << 8) | (status[3] << 16);
                 // vTaskDelay(pdMS_TO_TICKS(poll ? poll : 10));
-                vTaskDelay(pdMS_TO_TICKS(20000));       // 这里需要等待20s，待全擦除完成
+                vTaskDelay(pdMS_TO_TICKS(15000));       // 这里需要等待15s，待全擦除完成
                 ESP_LOGD(TAG,"DFU erase busy, wait %d ms\r\n", poll);
                 continue;
             }
