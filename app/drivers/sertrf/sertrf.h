@@ -71,6 +71,8 @@ typedef enum
     SERTRF_ERROR_FC_DFU_SYNC,                   // 飞控DFU 无法与ISP建立连接，需判断BOOT键是否有效
     SERTRF_ERROR_FC_DFU_DATA,                   // 飞控DFU 写数据失败
     SERTRF_ERROR_FC_DFU_GO,                     // 飞控DFU 跳转应用层失败
+    SERTRF_ERROR_FC_DFU_LEN_FAIL,               // 飞控DFU 写数据长度错误
+    SERTRF_ERROR_FC_DFU_TIMEOUT,                // 飞控DFU 升级超时(APP 长时间无响应)
 
 }sertrf_error_code_e;
 typedef struct __attribute__((packed))

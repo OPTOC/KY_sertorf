@@ -1120,6 +1120,7 @@ int DFU_firmware_upgrade_start(void)
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
 
     if(usb_dev == NULL){
+        app_send_error_code(SERTRF_ERROR_FC_DFU_UART_TYPE);
         SYS_LOG_WRN("No USB device connected");
         return -1;
     }
@@ -1162,6 +1163,7 @@ int DFU_firmware_upgrade_start(void)
             while_time_cont++;
             os_thread_sleep(100);
         } else {
+            app_send_error_code(SERTRF_ERROR_FC_DFU_SYNC);
             sertrf.firmware_update_flag = 0;
             SYS_LOG_WRN("FIND DFU TIME_OUT\n");
             return -1;
@@ -1192,15 +1194,21 @@ int DFU_firmware_upgrade_start(void)
     if (ret == ESP_OK){
         SYS_LOG_INF("DFU total erase successful");
     } else {
-        SYS_LOG_INF("DFU total erase failed: %s", esp_err_to_name(ret));
+        app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+        sertrf.firmware_update_flag = 0;
+        SYS_LOG_WRN("DFU total erase failed: %s", esp_err_to_name(ret));
+        return -1;
     }
 
-    // 设置地址 
+    // 设置地址
     ret = dfu_set_address_pointer(*(sertrf.device.init_device.usb_dev),0x08000000);
     if (ret == ESP_OK){
         SYS_LOG_INF("DFU set pointer successful");
     } else {
-        SYS_LOG_INF("DFU set pointer failed: %s", esp_err_to_name(ret));
+        app_send_error_code(SERTRF_ERROR_FC_DFU_DATA);
+        sertrf.firmware_update_flag = 0;
+        SYS_LOG_WRN("DFU set pointer failed: %s", esp_err_to_name(ret));
+        return -1;
     }
 
     // 清除DFU偏移缓存
@@ -1312,7 +1320,7 @@ int DFU_firmware_upgrade_end(void)
     cdc_acm_dev_hdl_t usb_dev = *(sertrf.device.init_device.usb_dev);
     if(usb_dev->data.dfu_msg.adder_offset != sertrf.firmware_upgrade_param.firmware_size){
         SYS_LOG_WRN("DFU: firmware size error %d %d\n", sertrf.firmware_upgrade_param.firmware_size, usb_dev->data.dfu_msg.adder_offset);
-        app_send_error_code(SERTRF_ERROR_FC_ISP_LEN_FAIL);
+        app_send_error_code(SERTRF_ERROR_FC_DFU_LEN_FAIL);
         goto dfu_error;
     } else {
         SYS_LOG_INF("DFU: firmware size ok %d %d\n", sertrf.firmware_upgrade_param.firmware_size, usb_dev->data.dfu_msg.adder_offset);
@@ -1350,7 +1358,11 @@ static void upgrade_timeout_recover(uint8_t is_ota)
         app_send_error_code(SERTRF_ERROR_OTA_TIMEOUT);
     } else {
         sertrf.firmware_update_flag = 0;
+#if DFU_ENABLE
+        app_send_error_code(SERTRF_ERROR_FC_DFU_TIMEOUT);
+#else
         app_send_error_code(SERTRF_ERROR_FC_ISP_TIMEOUT);
+#endif
     }
     sertrf.force_update = 0; // 强刷模式一并退出
 
