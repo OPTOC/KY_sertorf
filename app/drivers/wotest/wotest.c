@@ -621,6 +621,7 @@ static void _ads1115_poll_thread(void *arg)
     /* ADS1115 ±4.096V 量程对应的 raw 值范围（±FS 对应 ±32767） */
     const int16_t ADC_RAW_MAX = 32767;
     const int16_t ADC_RAW_MIN = -32768;
+    ads1115_set_pga(s_ads1115, ADS1115_PGA_4_096V);
 
     while (g_ads_poll_running) {
         uint32_t now = os_get_sys_time();
@@ -629,7 +630,7 @@ static void _ads1115_poll_thread(void *arg)
             /* 读取 A0 通道（总电压） - 使用 ±4.096V 量程 */
             ads1115_set_pga(s_ads1115, ADS1115_PGA_4_096V);
             ads1115_set_mux(s_ads1115, ADS1115_MUX_0_GND);
-            os_thread_sleep(2);  /* 等待 ADC 通道切换稳定 */
+            os_thread_sleep(10);  /* 等待 ADC 通道切换稳定 */
             if (ads1115_read_raw(s_ads1115, &raw_voltage) == ADS1115_OK) {
                 /* 过滤明显异常的 raw 值（如 I2C 通信失败导致的上一次残留值） */
                 if (raw_voltage >= ADC_RAW_MIN && raw_voltage <= ADC_RAW_MAX) {
@@ -642,9 +643,9 @@ static void _ads1115_poll_thread(void *arg)
             }
 
             /* 读取 A1 通道（总电流） - 使用 ±0.512V 量程 */
-            ads1115_set_pga(s_ads1115, ADS1115_PGA_0_512V);
+            ads1115_set_pga(s_ads1115, ADS1115_PGA_4_096V);
             ads1115_set_mux(s_ads1115, ADS1115_MUX_1_GND);
-            os_thread_sleep(2);  /* 等待 ADC 通道切换稳定 */
+            os_thread_sleep(10);  /* 等待 ADC 通道切换稳定 */
             if (ads1115_read_raw(s_ads1115, &raw_current) == ADS1115_OK) {
                 /* 过滤明显异常的 raw 值 */
                 if (raw_current >= ADC_RAW_MIN && raw_current <= ADC_RAW_MAX) {
@@ -1123,23 +1124,32 @@ int wotest_set_esc_load_current(float current)
 
 int wotest_load_esc_start(void)
 {
+#if WOTEST_ENABLE_FZ235_ESC
     if (!s_wotest_state.is_initialized || !s_fz235_esc) {
         return WOTEST_ERR_NOT_INIT;
     }
     return fz235_start(s_fz235_esc);
+#else
+    return WOTEST_ERR_NO_DEVICE;
+#endif
 }
 
 int wotest_load_esc_stop(void)
 {
+#if WOTEST_ENABLE_FZ235_ESC
     if (!s_wotest_state.is_initialized || !s_fz235_esc) {
         return WOTEST_ERR_NOT_INIT;
     }
     fz235_stop(s_fz235_esc);
     return WOTEST_OK;
+#else
+    return WOTEST_ERR_NO_DEVICE;
+#endif
 }
 
 int wotest_esc_load_on(void)
 {
+#if WOTEST_ENABLE_FZ235_ESC
     if (!s_wotest_state.is_initialized || !s_fz235_esc) {
         return WOTEST_ERR_NOT_INIT;
     }
@@ -1148,10 +1158,14 @@ int wotest_esc_load_on(void)
         SYS_LOG_INF("ESC load enabled");
     }
     return ret;
+#else
+    return WOTEST_ERR_NO_DEVICE;
+#endif
 }
 
 int wotest_esc_load_off(void)
 {
+#if WOTEST_ENABLE_FZ235_ESC
     if (!s_wotest_state.is_initialized || !s_fz235_esc) {
         return WOTEST_ERR_NOT_INIT;
     }
@@ -1160,6 +1174,9 @@ int wotest_esc_load_off(void)
         SYS_LOG_INF("ESC load disabled");
     }
     return ret;
+#else
+    return WOTEST_ERR_NO_DEVICE;
+#endif
 }
 
 int wotest_init(void)

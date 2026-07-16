@@ -72,7 +72,7 @@ extern "C" {
 #define WOTEST_DYNAMIC_DEFAULT_FC_VOLTAGE_REF      4.8f    /* 飞控参考电压 (V) */
 #define WOTEST_DYNAMIC_DEFAULT_FC_CURRENT_REF      1.0f    /* 飞控参考电流 (A) */
 #define WOTEST_DYNAMIC_DEFAULT_TOTAL_VOLTAGE_REF   18.8f   /* 总参考电压 (V) */
-#define WOTEST_DYNAMIC_DEFAULT_TOTAL_CURRENT_REF   2.3f    /* 总参考电流 (A) */
+#define WOTEST_DYNAMIC_DEFAULT_TOTAL_CURRENT_REF   0.8f    /* 总参考电流 (A) */
 
 /* 默认负载电流 */
 #define WOTEST_DEFAULT_SERVO_LOAD_CURRENT  1.0f    /* 舵机负载电流 (A) */
